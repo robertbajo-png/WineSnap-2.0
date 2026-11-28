@@ -1054,6 +1054,19 @@ export function isolatedPlanningBackend(
       assert.ok(privateJournal && networkId && serviceRelay);
       return sql(query);
     },
+    journalJobPin(journalId) {
+      assert.ok(privateJournal && serviceRelay && idPattern.test(networkId));
+      const container = containers.find(({ service }) => service === "db")?.id;
+      assert.match(container, idPattern);
+      return {
+        mode: "fixture",
+        backendId: run + run,
+        journalId,
+        container,
+        image: databaseImage,
+        network: networkId,
+      };
+    },
     journalDeliveryFixture() {
       assert.ok(privateJournal && mealPhotos && networkId);
       return {

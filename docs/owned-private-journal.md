@@ -77,11 +77,12 @@ power loss or locked file can delay physical deletion until a successful
 retry. This does not make an expired archive restorable. No promise covers
 administrator/OS compromise or rollback of the entire machine and its clock.
 
-Before real collection, connect the reviewed operator and retention tick to
-an explicitly enrolled Windows job with a pinned local database executor.
-Rehearse periodic execution, restart, outage and retry in a disposable setup
-before enabling the maintenance job on the owned host. The active role,
-loopback bridge and automatic job are not installed. Verify real host
+The maintenance code has a one-shot job runner and an unregistered Windows
+task definition. It is not connected to the current supervisor. Before real
+collection, an approved activation must stage a reviewed copy of the job
+outside the mutable checkout, enroll it on the local host and verify actual
+start, retry and retention. The active role, loopback bridge and automatic
+job are not installed. Verify real host
 paths and database/WAL encryption, rule out sync and host snapshots bypassing
 the control store, close the impact and controller decisions in the design
 review and approve the local notice before real activation.
@@ -115,6 +116,36 @@ earlier when they refresh; no server can recall a response already delivered.
 Restore is a separate operator action with the journal locked and current
 permits intact, never part of periodic maintenance. Absence of the entire
 private stack must not interrupt ordinary Kitchen or account erasure.
+
+## Windows Job Boundary
+
+The job executable uses a CurrentUser DPAPI enrollment file in a separate
+owner/System-only retention root. It refuses the checkout entry and expects
+the future staged entry under `dev11-retention/bin/scripts`. The enrollment
+contains exact installation and container pins and the verified Node binary
+path/digest, not database credentials or measurement content. There is no
+enrollment writer or task registration in the production runner. Only the
+synthetic test creates an enrollment, in its own disposable root.
+
+Each database operation rechecks the immutable container ID, image, network,
+runtime scope and no-public-port/logging constraints. The worker uses the local
+Docker Desktop named pipe and the verified PostgreSQL Unix socket. It never
+accepts an external database URL, container name fallback, SQL text from the
+job pipe, or a restore command. SQL and private results stay in private pipes.
+Failure to reach the database still permits the independent encrypted-file
+sweep after enrollment is verified. The job exits nonzero when it cannot
+publish a successful maintenance result.
+
+The independent task definition is limited to the current interactive Windows
+user, at sign-in and hourly, with one instance at a time, a four-minute
+execution limit and three ten-minute retries. Constructing the definition
+does not register, start or change a Windows task. A separately approved
+installation must verify the exact staged source, owner-only paths, actual
+task settings and execution before enabling the application feature. If the
+runtime needs rollback, keep journal access off while preserving the
+independent control state; scheduled work must never do an automatic restore.
+Changes to the database container, image, network or Node binary require a
+new reviewed binding. The job does not discover a replacement on its own.
 
 ## Guarded Delivery And Rollback
 
@@ -221,6 +252,19 @@ contents anyway.
   successful cycle. An initial fixture failure was traced to restoration of
   the synthetic ACL; the final run removed the exact added rule, verified
   the original private access boundary, then passed and cleaned up.
+- `node scripts/check-isolated-private-journal-job.mjs` passed with all 42
+  ordinary migrations and the two isolated private SQL steps. Native Windows
+  accepted the unregistered task definition for the exact current account.
+  The checkout runner refused to operate and the pinned executor refused a
+  mismatched Docker image. The first new PowerShell process pruned a row and
+  created an encrypted archive. A missing fixture anchor and a too-early new
+  process both left database health closed. After the fixture made the
+  incomplete attempt old, a new process succeeded without a duplicate daily
+  archive. Database and Windows fixtures were removed. The first attempt
+  failed in the fixture's name-versus-SID comparison; the retry checked the
+  resolved SID. These timing simulations do not prove actual OS registration,
+  reboot or automatic launch. All 24 focused script tests passed; the separate
+  Windows vault regression again passed independent storage-outage cleanup.
 - The default synthetic Node build, typecheck, Node smoke and client bundle
   budget passed. The smoke checks require 404 for both journal endpoints.
 - Full lint passed with two existing Chef warnings. The full Vitest attempt
