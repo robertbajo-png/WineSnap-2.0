@@ -246,7 +246,65 @@ export async function verifyPrivateJournalBrowser({
     await enableGoal.waitFor();
     assert.equal(await enableGoal.isDisabled(), true);
     assert.equal(await enableJournal.isDisabled(), true);
-    await goal.getByRole("checkbox").check();
+    const goalChoice = goal.getByRole("checkbox");
+    const journalChoice = journal.getByRole("checkbox");
+    const notice = panel.getByRole("region", { name: "Innan du väljer" });
+    report.phase = "browser_preconsent_disclosure";
+    assert.equal(
+      await notice.getByText(/Resten av WineSnap fungerar även om du avstår/).isVisible(),
+      true,
+    );
+    assert.equal(await notice.getByText(/sju dagar från kopieringen/).isVisible(), true);
+    assert.equal(await notice.getByText(/Filen är inte krypterad i sig/).isVisible(), true);
+    assert.equal(await goal.getByText(/inte med vad du faktiskt har ätit/).isVisible(), true);
+    assert.equal(await journal.getByText(/90 dagar från mättiden/).isVisible(), true);
+    for (const choice of [goalChoice, journalChoice]) {
+      assert.equal(await choice.isChecked(), false);
+      assert.ok(
+        await choice.evaluate((node) => {
+          const ids = node.getAttribute("aria-describedby")?.split(/\s+/) ?? [];
+          return (
+            ids.length === 4 &&
+            ids.every((id) => {
+              const description = document.getElementById(id);
+              return (
+                description?.getClientRects().length &&
+                description.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING
+              );
+            })
+          );
+        }),
+      );
+    }
+    const details = notice.locator("summary");
+    await details.focus();
+    await details.press("Enter");
+    await notice.getByText(/En teknisk kontokoppling finns kvar/).waitFor();
+    for (const [width, height] of [
+      [320, 760],
+      [1280, 900],
+    ]) {
+      await page.setViewportSize({ width, height });
+      assert.ok(
+        await panel.evaluate(
+          (node) =>
+            node.scrollWidth <= node.clientWidth + 1 &&
+            document.documentElement.scrollWidth <= innerWidth + 1,
+        ),
+      );
+      await page.screenshot({
+        path: join(directory, `synthetic-notice-${width}.png`),
+        fullPage: true,
+      });
+    }
+    await page.setViewportSize({ width: 360, height: 844 });
+    await details.press("Enter");
+    await goalChoice.focus();
+    await goalChoice.press("Space");
+    assert.equal(await goalChoice.isChecked(), true);
+    assert.equal(await journalChoice.isChecked(), false);
+    assert.equal(await enableJournal.isDisabled(), true);
+    report.preconsentDisclosurePassed = true;
     report.phase = "browser_goal_comparison";
     await enableGoal.click();
     await goal.getByLabel("Tillgängliga kolhydrater (g)").fill("41,53");

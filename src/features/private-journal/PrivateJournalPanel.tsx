@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type FormEvent } from "react";
+import { lazy, Suspense, useId, useState, type FormEvent } from "react";
 import { Pencil, Save, Trash2, X } from "lucide-react";
 import type { RecipeVersion } from "../kitchen/domain";
 import {
@@ -32,6 +32,38 @@ const categories = {
 type Run = (command: JournalCommand) => Promise<boolean>;
 type Method = (typeof readingMethods)[number];
 
+function JournalChoiceNotice() {
+  return (
+    <section aria-labelledby="journal-choice-notice">
+      <h2 id="journal-choice-notice">Innan du väljer</h2>
+      <p id="journal-choice-scope">
+        Valen är frivilliga och oberoende av varandra. Resten av WineSnap fungerar även om du
+        avstår. Uppgifterna hör till ditt lokala konto. De delas inte med familjen, via publika
+        länkar eller med AI.
+      </p>
+      <p id="journal-choice-recovery">
+        <strong>Återställning.</strong> En krypterad lokal kopia kan användas för återställning i
+        högst sju dagar från kopieringen. Den kan inte återställa raderade uppgifter eller ett val
+        som du har stängt av. Gamla kopior tas bort när underhållet lyckas.
+      </p>
+      <p id="journal-choice-export">
+        <strong>Export.</strong> Exporten sparar en separat JSON-fil i den privata mappen på den här
+        datorn. Filen är inte krypterad i sig. Den finns kvar även om du raderar uppgifterna i
+        WineSnap.
+      </p>
+      <details className="journal-notice-details">
+        <summary>Vad sparas om mina val?</summary>
+        <p>
+          WineSnap sparar när du valde att aktivera en funktion och vilken text du då godkände. När
+          du stänger av tas de uppgifterna bort för det valet. En teknisk kontokoppling finns kvar
+          tills kontot raderas. WineSnap sparar också vilka mätposter som fortfarande får
+          återställas, utan att lägga själva mätvärdena i den listan.
+        </p>
+      </details>
+    </section>
+  );
+}
+
 function Consent({
   feature,
   revision,
@@ -44,21 +76,22 @@ function Consent({
   busy: boolean;
 }) {
   const [accepted, setAccepted] = useState(false);
+  const purpose = useId();
   const goal = feature === "goal";
   return (
     <div className="journal-consent">
-      <p>
+      <p id={purpose}>
         {goal
-          ? "Ditt eget kolhydratmål sparas på den här datorn tills du byter det, raderar det eller stänger av."
-          : "Egna, manuellt uppmätta värden är tillgängliga i högst 90 dagar från mättiden. När du stänger av raderas alla mätvärden."}
+          ? "Du väljer ditt eget kolhydratmål. Ett måltidsmål kan jämföras med en uppskattad receptportion, inte med vad du faktiskt har ätit. Bara ditt nuvarande mål sparas tills du ersätter eller raderar det eller stänger av."
+          : "Dina manuellt inmatade mätningar sparas med metod, enhet eller kategori och mättid. Blod, utandning och urin visas var för sig. Värdena är tillgängliga i högst 90 dagar från mättiden, eller tills du raderar dem eller stänger av."}
       </p>
-      <p>Uppgifterna delas inte med familjen eller AI. Du kan exportera eller radera dem här.</p>
       {!goal && <p>Journalen är inte avsedd för diagnos, behandling eller medicinska beslut.</p>}
       <label className="journal-choice">
         <input
           type="checkbox"
           checked={accepted}
           disabled={busy}
+          aria-describedby={`${purpose} journal-choice-scope journal-choice-recovery journal-choice-export`}
           onChange={(event) => setAccepted(event.target.checked)}
         />
         {goal
@@ -387,6 +420,9 @@ export function PrivateJournalPanel({
               </button>
             </div>
           )}
+          {!maintenancePaused && (!state.goalChoice.enabled || !state.readingsChoice.enabled) && (
+            <JournalChoiceNotice />
+          )}
           <section aria-labelledby="journal-goal">
             <h2 id="journal-goal">Måltidsmål</h2>
             {state.goalChoice.enabled ? (
@@ -424,7 +460,13 @@ export function PrivateJournalPanel({
             ) : maintenancePaused ? (
               <p className="journal-muted">Avstängt</p>
             ) : (
-              <Consent feature="goal" revision={state.goalChoice.revision} run={run} busy={busy} />
+              <Consent
+                key={state.goalChoice.revision}
+                feature="goal"
+                revision={state.goalChoice.revision}
+                run={run}
+                busy={busy}
+              />
             )}
           </section>
           <section aria-labelledby="journal-readings">
@@ -458,6 +500,7 @@ export function PrivateJournalPanel({
               <p className="journal-muted">Avstängt</p>
             ) : (
               <Consent
+                key={state.readingsChoice.revision}
                 feature="readings"
                 revision={state.readingsChoice.revision}
                 run={run}

@@ -280,11 +280,20 @@ prior consultation is required.
   folder. The file itself is not encrypted. Removing data from the journal
   does not remove any file you have exported or copied."
 
+The [Swedish in-app draft](../src/features/private-journal/PrivateJournalPanel.tsx)
+shows the technical handling before either separate choice. It distinguishes
+recovery eligibility from removal of old files, and local exports from data
+that WineSnap can erase. The draft is reviewable in the synthetic browser
+build, not a complete notice or permission for real use. No controller,
+contact or legal basis was inferred. Version `1` is the existing synthetic
+contract and is not evidence that an actual account saw or approved this copy.
+
 Before delivery, fill in the approved responsibility and rights contact,
 purposes and basis where applicable, recipients and transfers, retention of
 the control metadata, and how to make a request or complain where applicable.
 Review the exact Swedish notice in the app before presenting either checkbox.
-Bind the approved notice to the version accepted by the client and SQL;
-the current version number alone is not sign-off. Check disclosure and export
-on a narrow screen with synthetic data only. Do not publish placeholder
-contact information or enable the feature on the strength of this draft.
+Use a distinct consent version for that approved copy, enforced by the client,
+server and installed SQL. Check disclosure and export again with the approved
+copy on a narrow screen and with synthetic data only. Do not publish
+placeholder contact information or enable the feature on the strength of this
+draft.

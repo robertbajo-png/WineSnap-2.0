@@ -62,6 +62,21 @@
 .journal-consent {
   justify-items: start;
 }
+.journal-notice-details {
+  width: 100%;
+  max-width: 54ch;
+  min-width: 0;
+  border-block: 1px solid var(--k-line);
+}
+.journal-notice-details summary {
+  padding-block: 0.8rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.journal-notice-details[open] > p {
+  padding-bottom: 0.8rem;
+}
 .journal-form fieldset,
 .journal-methods {
   border: 0;
