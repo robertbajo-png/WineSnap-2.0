@@ -52,11 +52,13 @@ including real disposable PostgreSQL capture and selective restore. The bound
 operator adapter, one Windows maintenance tick, stale-health denial and paused
 mobile withdrawal passed the combined disposable run. The pinned Windows
 executor, unregistered task definition and failed/early/new-process retry
-passed in isolation. Next source work is the protected staged job bundle and
-host/impact evidence. No job or runtime bridge is installed. Keep DEV-11 off
-in the installed app. Do not
-invoke the installer or apply its private SQL to that app without separate
-approval; real collection has its own gate. Never add its SQL to the ledger.
+passed in isolation. The protected staged job bundle from `448d664` matched
+Git, rejected changes, and passed the disposable job rehearsal. The read-only
+host probe did not verify volume protection. Next: separately authorize the
+dormant local window, then freshly verify ordinary backup/restore and the
+retained DEV-10 image before `PrivateJournalUpdate`. No job or runtime bridge
+is installed; leave DEV-11 off and never add its SQL to the ordinary ledger.
+Host/impact evidence, separate approval and opt-in gate any real collection.
 
 Previous handoff: DEV-08 was installed and accepted on the owned Windows app.
 The approved window on November 24 verified a fresh encrypted backup and its

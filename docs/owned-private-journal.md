@@ -292,6 +292,20 @@ contents anyway.
   resolved SID. These timing simulations do not prove actual OS registration,
   reboot or automatic launch. All 24 focused script tests passed; the separate
   Windows vault regression again passed independent storage-outage cleanup.
+- The job package built from reviewed checkout `448d66468c4280efb6210097d7b941e218294334`
+  has manifest SHA-256 `eb82d7f281eb3a71d75da7247bdae6203e29d47054eccca5491ef5acc429e270`.
+  All eight files matched their Git objects. The staged entry refused normal
+  launch; modified script/manifest, extra file and broader ACL were refused.
+  The independent scratch copy was removed. `check-isolated-private-journal-job.mjs`
+  with that exact revision and digest exercised the packaged worker in every
+  tick, including protected capture, failure and fresh-process retry against
+  all 42 isolated migrations. Database and Windows fixtures were removed.
+- The read-only host preflight returned `unknown` for the identified Windows,
+  project and profile volumes on November 29. Neither provider query yielded
+  affirmative protection evidence. Actual Docker backing volume, WAL/temp/swap
+  and sync/snapshot exclusions remain unverified. This is not evidence that
+  the volumes are unencrypted. No settings, credentials or installed data
+  were changed. It blocks real activation, not preparation of dormant delivery.
 - The default synthetic Node build, typecheck, Node smoke and client bundle
   budget passed. The smoke checks require 404 for both journal endpoints.
 - Full lint passed with two existing Chef warnings. The full Vitest attempt
