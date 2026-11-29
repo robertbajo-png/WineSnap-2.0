@@ -6,9 +6,11 @@ import {
   deliverDormantJournal,
   inspectJournalDeliveryState,
   journalDeliveryLabel,
+  journalDeliveryTransition,
+  journalExportPriorWebImage,
   journalInstallationTransaction,
   journalLabelKey,
-  journalWebRevision,
+  journalPriorWebImage,
 } from "./lib/owned-private-journal-delivery.mjs";
 import {
   assertOrdinaryJournalFree,
@@ -16,11 +18,15 @@ import {
 } from "./lib/owned-dev11-archive.mjs";
 
 assert.equal(process.platform, "win32");
+const mode = process.argv[2];
 assert.ok(
-  process.argv.length === 2 ||
-    (process.argv.length === 3 && process.argv[2] === "--ordinary-recovery-only"),
+  process.argv.length <= 3 &&
+    [undefined, "--ordinary-recovery-only", "--protected-export"].includes(mode),
 );
-const archiveOnly = process.argv[2] === "--ordinary-recovery-only";
+const archiveOnly = mode === "--ordinary-recovery-only";
+const refresh = mode === "--protected-export";
+const base = refresh ? journalExportPriorWebImage : journalPriorWebImage;
+const { webRevision, priorLabel, mayCreateSchema } = journalDeliveryTransition(base);
 const report = {
   checkedAt: new Date().toISOString(),
   synthetic: true,
@@ -60,8 +66,9 @@ async function rehearse() {
   await backend.boot();
   assert.equal(report.isolatedMigrationsApplied, 42);
   stage("verify_image_ids_and_baseline");
-  const fixture = backend.journalDeliveryFixture();
-  report.appSource = journalWebRevision;
+  const fixture = backend.journalDeliveryFixture(base);
+  report.appSource = webRevision;
+  report.refreshOfDormantInstallation = refresh;
   const sources = [];
   const migrations = new URL("supabase/migrations/", root);
   for (const name of (await readdir(migrations)).filter((file) => file.endsWith(".sql")).sort())
@@ -130,7 +137,7 @@ async function rehearse() {
     assert.equal(web.Config.Labels[journalLabelKey], label);
     assert.equal(web.Config.Labels["winesnap.meal-photo"], mealPhotoWebLabel);
     assert.equal(web.HostConfig.NetworkMode, "none");
-    assert.ok(!web.Config.Env.some((entry) => entry.startsWith("WINESNAP_OWNED_DEV11_ENABLED=")));
+    assert.ok(!web.Config.Env.some((entry) => entry.startsWith("WINESNAP_OWNED_DEV11_")));
     if (label === journalDeliveryLabel) await fixture.verifyGuardedRuntime(id);
     assert.equal((await backend.requestWeb("/api/health")).status, 200);
     assert.equal((await backend.requestWeb("/kitchen")).status, 200);
@@ -147,8 +154,8 @@ async function rehearse() {
       }
     }
   };
-  const originalId = await fixture.startWeb(prior);
-  await verifyWeb(prior);
+  const originalId = await fixture.startWeb(prior, priorLabel);
+  await verifyWeb(prior, priorLabel);
   const runner = async (mode) =>
     deliverDormantJournal({
       previous: await fixture.readWeb(),
@@ -157,6 +164,7 @@ async function rehearse() {
         if (required) assert.equal(retained, prior);
         await verifyBackend();
         const state = await assess();
+        if (state.schema !== "absent" || !mayCreateSchema) return state;
         return {
           ...state,
           transaction: journalInstallationTransaction(source, fixture.installation, state.ledger),
@@ -179,7 +187,7 @@ async function rehearse() {
       startWeb: fixture.startWeb,
       async verifyWeb(id, label) {
         await verifyWeb(id, label);
-        if (mode === "web_failure" && label === journalDeliveryLabel) {
+        if (mode === "web_failure" && id === candidate) {
           await save("B synthetic during update");
           throw new Error("injected_candidate_failure");
         }
@@ -193,18 +201,42 @@ async function rehearse() {
       },
     });
 
-  stage("simulate_interrupted_schema_transaction");
-  await assert.rejects(runner("ddl_failure"), (error) => error.code === "22012");
-  assert.equal(recovery, "previous_web_unchanged");
-  assert.equal((await fixture.readWeb()).Id, originalId);
-  assert.deepEqual(await assess(), baseline);
-  report.interruptedDdlRolledBack = true;
+  if (refresh) {
+    stage("reject_refresh_without_existing_schema");
+    await assert.rejects(runner("unprepared_refresh"), /reviewed empty dormant schema/);
+    assert.equal((await fixture.readWeb()).Id, originalId);
+    assert.equal(retained, undefined);
+    assert.equal(applied, 0);
+    assert.deepEqual(await assess(), baseline);
+    report.refreshRefusedMissingSchema = true;
+    stage("prepare_dormant_schema_in_clone");
+    await sql(journalInstallationTransaction(source, fixture.installation, baseline.ledger));
+    assert.equal((await assess()).schema, "dormant");
+    stage("reject_refresh_with_a_fixture_account_binding");
+    assert.match(owner.id, /^[a-f0-9-]{36}$/);
+    await sql(`INSERT INTO winesnap_dev11_control.account(owner) VALUES ('${owner.id}');`);
+    await assert.rejects(runner("nonempty_refresh"), /Journal is not empty/);
+    assert.equal((await fixture.readWeb()).Id, originalId);
+    assert.equal(retained, undefined);
+    assert.equal(applied, 0);
+    await sql(`DELETE FROM winesnap_dev11_control.account WHERE owner = '${owner.id}';`);
+    assert.equal((await assess()).schema, "dormant");
+    report.refreshRefusedNonemptySchema = true;
+  } else {
+    stage("simulate_interrupted_schema_transaction");
+    await assert.rejects(runner("ddl_failure"), (error) => error.code === "22012");
+    assert.equal(recovery, "previous_web_unchanged");
+    assert.equal((await fixture.readWeb()).Id, originalId);
+    assert.deepEqual(await assess(), baseline);
+    report.interruptedDdlRolledBack = true;
+  }
 
   stage("simulate_failure_after_candidate_started");
   await assert.rejects(runner("web_failure"), /injected_candidate_failure/);
   assert.equal(recovery, "exact_web_fallback_verified");
   const fallback = await fixture.readWeb();
   assert.equal(fallback.Image, prior);
+  assert.equal(fallback.Config.Labels[journalLabelKey], priorLabel);
   assert.notEqual(fallback.Id, originalId);
   assert.equal(tagged, prior);
   assert.equal((await assess()).schema, "dormant");
@@ -223,7 +255,8 @@ async function rehearse() {
   stage("retry_with_known_empty_schema");
   assert.equal(await runner("success"), candidate);
   assert.equal(tagged, candidate);
-  assert.equal(applied, 2); // One failed transaction, one success; the retry applies nothing.
+  assert.equal(applied, refresh ? 0 : 2);
+  if (refresh) report.refreshAppliedNoDdl = true;
   assert.equal((await fixture.readWeb()).Config.Labels[journalLabelKey], journalDeliveryLabel);
   await checkData(["A synthetic before update", "B synthetic during update"]);
   await backend.checkJournalArchive(ordinaryJournalExclusions, assertOrdinaryJournalFree);

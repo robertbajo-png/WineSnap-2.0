@@ -768,6 +768,14 @@ DEV-11 or real measurements.
   browser run with two synthetic accounts passed. At 320/1280 px the owner
   got only a filename receipt, and no browser download occurred. Cleanup
   passed. No installed export directory, runtime or account choice changed.
+- **Dormant export refresh prepared:** the existing maintenance action now
+  supports a separate reviewed transition from `e08facb38737` to `dc0c4f3`.
+  It requires a fresh restored archive of that exact image and an already
+  empty dormant schema. It performs no database migration or activation.
+  The isolated update and exact web fallback passed; a newer ordinary fixture
+  write survived, no DDL ran, the 42 migrations and non-web services stayed
+  unchanged, and both ingress modes denied journal access. Cleanup passed.
+  No live backup, restore or refresh is authorized by this rehearsal.
 - Next: keep both choices off. Before real activation, resolve host and
   impact evidence, prove the installed export destination/rights process,
   approve the actual notice and obtain separate owner approval.

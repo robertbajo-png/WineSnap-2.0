@@ -41,6 +41,7 @@ import {
 } from "./owned-meal-photo-delivery.mjs";
 import {
   journalDeliveryLabel,
+  journalDeliveryTransition,
   journalLabelKey,
   journalPriorWebImage,
   journalWebRevision,
@@ -897,11 +898,11 @@ export function isolatedPlanningBackend(
     return id;
   }
 
-  async function rehearsalJournalImage() {
-    const tag = "winesnap-planning-rehearsal:dev11-" + journalWebRevision.slice(0, 7);
+  async function rehearsalJournalImage(webRevision = journalWebRevision) {
+    const tag = "winesnap-planning-rehearsal:dev11-" + webRevision.slice(0, 7);
     const candidate = await inspect(["image", "inspect", tag]);
     assert.equal(candidate.Config.Labels["winesnap.rehearsal"], "dev11");
-    assert.equal(candidate.Config.Labels["winesnap.rehearsal-source"], journalWebRevision);
+    assert.equal(candidate.Config.Labels["winesnap.rehearsal-source"], webRevision);
     assert.match(candidate.Id, /^sha256:[a-f0-9]{64}$/);
     return candidate.Id;
   }
@@ -1210,17 +1211,17 @@ export function isolatedPlanningBackend(
         network: networkId,
       };
     },
-    journalDeliveryFixture() {
+    journalDeliveryFixture(prior = journalPriorWebImage) {
       assert.ok(privateJournal && mealPhotos && networkId);
+      const { webRevision } = journalDeliveryTransition(prior);
       return {
         installation: run + run,
         readWeb: readRehearsalWeb,
         removeWeb: removeRehearsalWeb,
         startWeb: (id, label) => replaceRehearsalWeb(id, mealPhotoWebLabel, label),
         async images() {
-          const prior = journalPriorWebImage;
           assert.equal(await output(["image", "inspect", prior, "--format", "{{.Id}}"]), prior);
-          return { prior, candidate: await rehearsalJournalImage() };
+          return { prior, candidate: await rehearsalJournalImage(webRevision) };
         },
         async verifyGuardedRuntime(image) {
           const web = await readRehearsalWeb();

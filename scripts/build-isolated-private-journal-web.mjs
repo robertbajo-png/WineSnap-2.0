@@ -4,11 +4,19 @@ import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { finishOwnedInput } from "./lib/owned-process-input.mjs";
-import { journalWebRevision } from "./lib/owned-private-journal-delivery.mjs";
+import {
+  journalDeliveryTransition,
+  journalExportPriorWebImage,
+  journalPriorWebImage,
+} from "./lib/owned-private-journal-delivery.mjs";
 import { ownedWebBuildFlags } from "./lib/owned-web-build.mjs";
 
 assert.equal(process.platform, "win32");
-assert.equal(process.argv.length, 2);
+const mode = process.argv[2];
+assert.ok(process.argv.length <= 3 && [undefined, "--protected-export"].includes(mode));
+const { webRevision } = journalDeliveryTransition(
+  mode === "--protected-export" ? journalExportPriorWebImage : journalPriorWebImage,
+);
 const root = await realpath(fileURLToPath(new URL("../", import.meta.url)));
 assert.ok(!/(?:^|[\\/])OneDrive[^\\/]*(?:[\\/]|$)/i.test(root));
 const env = Object.fromEntries(
@@ -47,7 +55,7 @@ const run = (file, args, input, timeout = 60_000) =>
     finishOwnedInput(child.stdin, input);
   });
 const command = (args, input, timeout) => run(docker, ["--host", engine, ...args], input, timeout);
-const tag = "winesnap-planning-rehearsal:dev11-" + journalWebRevision.slice(0, 7);
+const tag = "winesnap-planning-rehearsal:dev11-" + webRevision.slice(0, 7);
 const flags = ownedWebBuildFlags({
   anon: "sb_publishable_runtime_check_not_a_real_key",
   pantryEnabled: true,
@@ -60,7 +68,7 @@ assert.match(
     .trim(),
   /^sha256:[a-f0-9]{64}$/,
 );
-const archive = await run("git.exe", ["archive", "--format=tar", journalWebRevision]);
+const archive = await run("git.exe", ["archive", "--format=tar", webRevision]);
 await command(
   [
     "build",
@@ -72,7 +80,7 @@ await command(
     "--label",
     "winesnap.rehearsal=dev11",
     "--label",
-    "winesnap.rehearsal-source=" + journalWebRevision,
+    "winesnap.rehearsal-source=" + webRevision,
     ...Object.entries(flags).flatMap(([key, value]) => ["--build-arg", `${key}=${value}`]),
     "--file",
     "Dockerfile",
@@ -94,5 +102,5 @@ const [image, source] = (
   .trim()
   .split(" ");
 assert.match(image, /^sha256:[a-f0-9]{64}$/);
-assert.equal(source, journalWebRevision);
+assert.equal(source, webRevision);
 console.log(JSON.stringify({ tag, image, source, synthetic: true, journalEnabled: false }));

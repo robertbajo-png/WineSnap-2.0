@@ -9,6 +9,9 @@ import {
 export const journalWebRevision = "e24c42d3d3b7d3606c20e4d1aeeb7b11818b512e";
 export const journalPriorWebImage =
   "sha256:f8b99303c8f8063a464d8dcd9ec3a1514d4f359a0800262c433794bc52b63da3";
+export const journalExportPriorWebImage =
+  "sha256:e08facb38737334042c677a71da01c11e2caeb14eab9a0e486e9af9188457501";
+export const journalExportWebRevision = "dc0c4f3f9990312b767a802f9544b5e71b96692a";
 export const journalDeliveryLabel = "dev11-dormant";
 export const journalLabelKey = "winesnap.private-journal";
 const schemaHash = "520c7c1d8c3bfcf5b61a6cf324364c49714a427b00752f6bbe1b024ff03a07a2";
@@ -30,8 +33,20 @@ export function journalRollbackTag(image) {
   return "winesnap-owned:private-journal-rollback-" + image.slice(7, 19);
 }
 
+export function journalDeliveryTransition(image) {
+  if (image === journalPriorWebImage)
+    return { webRevision: journalWebRevision, priorLabel: undefined, mayCreateSchema: true };
+  if (image === journalExportPriorWebImage)
+    return {
+      webRevision: journalExportWebRevision,
+      priorLabel: journalDeliveryLabel,
+      mayCreateSchema: false,
+    };
+  assert.fail("Unreviewed private journal base image");
+}
+
 export function requireJournalRecovery(observation, backup, evidence, now = Date.now()) {
-  assert.equal(evidence.previousImage, journalPriorWebImage, "Unrehearsed DEV-10 base image");
+  journalDeliveryTransition(evidence.previousImage);
   requireMealPhotoRecovery(observation, backup, evidence, now);
   assert.equal(observation.reports.backup.backupIncludesPrivateJournal, false);
   assert.equal(observation.reports.restore.ordinaryJournalExclusionVerified, true);
@@ -178,14 +193,21 @@ export async function deliverDormantJournal({
 }) {
   assert.match(previous.Id, containerId);
   assert.match(previous.Image, imageId);
-  assert.equal(previous.Config.Labels[journalLabelKey], undefined);
+  const { priorLabel, mayCreateSchema } = journalDeliveryTransition(previous.Image);
+  assert.equal(previous.Config.Labels[journalLabelKey], priorLabel);
   const unchanged = (web) =>
-    web?.Id === previous.Id && web.Image === previous.Image && web.State.Running === true;
+    web?.Id === previous.Id &&
+    web.Image === previous.Image &&
+    web.Config.Labels[journalLabelKey] === priorLabel &&
+    web.State.Running === true;
   const exactPrevious = async () =>
     assert.ok(unchanged(await readWeb()), "Previous web container changed");
   const requireGuard = async (retained) => {
     const plan = await guard({ retained });
-    assert.ok(["absent", "dormant"].includes(plan.schema));
+    assert.ok(
+      plan.schema === "dormant" || (mayCreateSchema && plan.schema === "absent"),
+      "Refresh requires the reviewed empty dormant schema",
+    );
     await exactPrevious();
     return plan;
   };
@@ -204,8 +226,8 @@ export async function deliverDormantJournal({
   const plan = await requireGuard(true);
   assert.equal(plan.schema, initial.schema, "Journal changed before installation");
   try {
-    stage("private_journal_install_dormant_schema");
     if (plan.schema === "absent") {
+      stage("private_journal_install_dormant_schema");
       assert.equal(typeof plan.transaction, "string");
       await apply(plan.transaction);
     }
@@ -221,7 +243,7 @@ export async function deliverDormantJournal({
     stage("private_journal_recovery");
     const current = await readWeb();
     if (unchanged(current)) {
-      await verifyWeb(previous.Image, undefined, { unchanged: true });
+      await verifyWeb(previous.Image, priorLabel, { unchanged: true });
       recovery("previous_web_unchanged");
       throw failure;
     }
@@ -234,8 +256,8 @@ export async function deliverDormantJournal({
       );
       await removeWeb(current.Id);
     }
-    await startWeb(previous.Image);
-    await verifyWeb(previous.Image);
+    await startWeb(previous.Image, priorLabel);
+    await verifyWeb(previous.Image, priorLabel);
     await dormant();
     await tagWeb(previous.Image);
     recovery("exact_web_fallback_verified");

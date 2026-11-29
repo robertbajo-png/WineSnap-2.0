@@ -70,11 +70,10 @@ import {
   deliverDormantJournal,
   inspectJournalDeliveryState,
   journalDeliveryLabel,
+  journalDeliveryTransition,
   journalInstallationTransaction,
   journalLabelKey,
-  journalPriorWebImage,
   journalRollbackTag,
-  journalWebRevision,
   requireJournalRecovery,
 } from "./lib/owned-private-journal-delivery.mjs";
 
@@ -146,7 +145,7 @@ if (journalUpdate) {
   assert.match(journalBackup, pantryBackupPattern);
   assert.match(journalRevision, /^[a-f0-9]{40}$/);
   assert.match(journalPreviousImage, /^sha256:[a-f0-9]{64}$/);
-  assert.equal(journalPreviousImage, journalPriorWebImage);
+  journalDeliveryTransition(journalPreviousImage);
   for (const option of [
     "WINESNAP_OWNED_PUBLIC_ORIGIN",
     "WINESNAP_OWNED_ORIGIN_RESET",
@@ -155,9 +154,13 @@ if (journalUpdate) {
     "WINESNAP_OWNED_AI_TEXT_MODEL",
     "WINESNAP_OWNED_REQUIRE_PLANNING_MIGRATION",
     "WINESNAP_OWNED_PANTRY_BACKUP",
-    "WINESNAP_OWNED_DEV11_ENABLED",
   ])
     assert.equal(process.env[option], undefined);
+  assert.ok(
+    !Object.keys(process.env).some((name) =>
+      name.toUpperCase().startsWith("WINESNAP_OWNED_DEV11_"),
+    ),
+  );
 }
 assert.equal(nutritionBackup !== undefined, nutritionUpdate);
 if (nutritionUpdate) assert.match(nutritionBackup, pantryBackupPattern);
@@ -858,21 +861,19 @@ async function updateGuardedMealPhoto(previous, { originSettings, pilotUi, textA
 async function updateDormantPrivateJournal(previous, { originSettings, pilotUi, textAi }) {
   assert.ok(previous?.State.Running);
   assert.equal(previous.Image, journalPreviousImage);
+  const { priorLabel, mayCreateSchema, webRevision } = journalDeliveryTransition(previous.Image);
   const labels = previous.Config.Labels;
   assert.equal(labels["winesnap.pantry"], pantryWebLabel);
   assert.equal(labels["winesnap.recipe-nutrition"], nutritionWebLabel);
   assert.equal(labels["winesnap.meal-photo"], mealPhotoWebLabel);
-  assert.equal(labels[journalLabelKey], undefined);
-  assert.ok(
-    !previous.Config.Env.some((entry) => entry.startsWith("WINESNAP_OWNED_DEV11_ENABLED=")),
-  );
+  assert.equal(labels[journalLabelKey], priorLabel);
+  assert.ok(!previous.Config.Env.some((entry) => entry.startsWith("WINESNAP_OWNED_DEV11_")));
   const { git, requireRevision } = await reviewedOwnedCheckout(journalRevision);
-  await git(["merge-base", "--is-ancestor", journalWebRevision, journalRevision]);
+  await git(["merge-base", "--is-ancestor", webRevision, journalRevision]);
   const sources = await readMigrationSources();
-  const source = await readFile(
-    new URL("../config/owned-windows/dev11.sql", import.meta.url),
-    "utf8",
-  );
+  const source = mayCreateSchema
+    ? await readFile(new URL("../config/owned-windows/dev11.sql", import.meta.url), "utf8")
+    : undefined;
   const before = await nonWebServiceSnapshot();
   const rollback = journalRollbackTag(previous.Image);
   const assess = () =>
@@ -906,8 +907,11 @@ async function updateDormantPrivateJournal(previous, { originSettings, pilotUi, 
       assert.equal(await inspectWebImage("winesnap-owned:local"), previous.Image);
       if (retained) assert.equal(await inspectWebImage(rollback), previous.Image);
       const state = await assess();
-      const transaction = journalInstallationTransaction(source, keys.installationId, state.ledger);
-      return { ...state, transaction };
+      if (state.schema !== "absent" || !mayCreateSchema) return state;
+      return {
+        ...state,
+        transaction: journalInstallationTransaction(source, keys.installationId, state.ledger),
+      };
     },
     async build() {
       await buildOwnedWeb({
@@ -915,7 +919,7 @@ async function updateDormantPrivateJournal(previous, { originSettings, pilotUi, 
         mealPhotoEnabled: true,
         tag: candidateTag,
         webOnly: true,
-        sourceArchive: await git(["archive", "--format=tar", journalWebRevision]),
+        sourceArchive: await git(["archive", "--format=tar", webRevision]),
       });
       return inspectWebImage(candidateTag);
     },
@@ -942,7 +946,7 @@ async function updateDormantPrivateJournal(previous, { originSettings, pilotUi, 
       ]) {
         assert.equal(web.Config.Labels["winesnap." + label], labels["winesnap." + label]);
       }
-      assert.ok(!web.Config.Env.some((entry) => entry.startsWith("WINESNAP_OWNED_DEV11_ENABLED=")));
+      assert.ok(!web.Config.Env.some((entry) => entry.startsWith("WINESNAP_OWNED_DEV11_")));
       await verify({ syncWebKeys: !unchanged });
       assert.equal((await probe("/kitchen")).status, 200);
       assert.equal(
@@ -973,7 +977,8 @@ async function updateDormantPrivateJournal(previous, { originSettings, pilotUi, 
   });
   report.privateJournalDormantInstall = true;
   report.privateJournalDataCollectionEnabled = false;
-  report.privateJournalWebSource = journalWebRevision;
+  report.privateJournalExportRefresh = !mayCreateSchema;
+  report.privateJournalWebSource = webRevision;
   report.publicTunnelPausedVerified = true;
 }
 
@@ -1139,14 +1144,7 @@ try {
   if (installedJournal !== undefined) {
     assert.equal(installedJournal, journalDeliveryLabel);
     assert.ok(
-      ![
-        "Start",
-        "Update",
-        "NutritionUpdate",
-        "TextAiUpdate",
-        "MealPhotoUpdate",
-        "PrivateJournalUpdate",
-      ].includes(action),
+      !["Start", "Update", "NutritionUpdate", "TextAiUpdate", "MealPhotoUpdate"].includes(action),
       "Private journal requires its reviewed forward path",
     );
   }

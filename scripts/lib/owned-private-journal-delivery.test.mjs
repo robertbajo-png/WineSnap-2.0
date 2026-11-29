@@ -5,9 +5,13 @@ import {
   assessJournalCatalog,
   deliverDormantJournal,
   journalDeliveryLabel,
+  journalDeliveryTransition,
+  journalExportPriorWebImage,
+  journalExportWebRevision,
   journalInstallationTransaction,
   journalLabelKey,
   journalPriorWebImage,
+  journalWebRevision,
   requireJournalRecovery,
 } from "./owned-private-journal-delivery.mjs";
 import { ownedWebBuildFlags } from "./owned-web-build.mjs";
@@ -75,7 +79,7 @@ describe("dormant journal delivery safety", () => {
         { ...binding, previousImage: "sha256:" + "3".repeat(64) },
         now,
       ),
-    ).toThrow("Unrehearsed");
+    ).toThrow("Unreviewed");
     expect(() =>
       requireJournalRecovery(
         evidence(),
@@ -91,6 +95,26 @@ describe("dormant journal delivery safety", () => {
     changed.reports.restore.ordinaryJournalExclusionVerified = true;
     changed.reports.backup.backupIncludesPrivateJournal = true;
     expect(() => requireJournalRecovery(changed, archive, binding, now)).toThrow();
+  });
+
+  it("pins both delivery transitions and cannot reuse the DEV-10 archive for an export refresh", () => {
+    expect(journalDeliveryTransition(journalPriorWebImage)).toEqual({
+      webRevision: journalWebRevision,
+      priorLabel: undefined,
+      mayCreateSchema: true,
+    });
+    expect(journalDeliveryTransition(journalExportPriorWebImage)).toEqual({
+      webRevision: journalExportWebRevision,
+      priorLabel: journalDeliveryLabel,
+      mayCreateSchema: false,
+    });
+    const refresh = { ...binding, previousImage: journalExportPriorWebImage };
+    expect(() => requireJournalRecovery(evidence(), archive, refresh, now)).toThrow(
+      "different web image",
+    );
+    const current = evidence();
+    current.reports.backup.backupWebImage = journalExportPriorWebImage;
+    expect(() => requireJournalRecovery(current, archive, refresh, now)).not.toThrow();
   });
 
   it("does not silently adopt a manually created or partially removed schema", () => {
@@ -152,6 +176,83 @@ describe("dormant journal delivery safety", () => {
     ).rejects.toThrow("changed during build");
     expect(apply).not.toHaveBeenCalled();
     expect(retain).not.toHaveBeenCalled();
+  });
+
+  it("refuses a refresh with no existing dormant schema before building or writing anything", async () => {
+    const previous = {
+      Id: "1".repeat(64),
+      Image: journalExportPriorWebImage,
+      State: { Running: true },
+      Config: { Labels: { [journalLabelKey]: journalDeliveryLabel } },
+    };
+    const apply = vi.fn(),
+      build = vi.fn(),
+      retain = vi.fn(),
+      removeWeb = vi.fn();
+    await expect(
+      deliverDormantJournal({
+        previous,
+        guard: async () => ({ schema: "absent" }),
+        build,
+        retain,
+        apply,
+        removeWeb,
+      }),
+    ).rejects.toThrow("reviewed empty dormant schema");
+    for (const action of [build, retain, apply, removeWeb]) expect(action).not.toHaveBeenCalled();
+  });
+
+  it("reboots the precise dormant baseline with its label on refresh failure without running DDL", async () => {
+    const previous = {
+      Id: "1".repeat(64),
+      Image: journalExportPriorWebImage,
+      State: { Running: true },
+      Config: { Labels: { [journalLabelKey]: journalDeliveryLabel } },
+    };
+    const candidate = "sha256:" + "3".repeat(64);
+    const apply = vi.fn(),
+      tagWeb = vi.fn(),
+      recovery = vi.fn();
+    let web = previous;
+    const startWeb = vi.fn(async (Image, label) => {
+      web = {
+        ...previous,
+        Id: (Image === candidate ? "2" : "4").repeat(64),
+        Image,
+        Config: { Labels: { [journalLabelKey]: label } },
+      };
+    });
+    const verifyWeb = vi.fn(async (image) => {
+      if (image === candidate) throw new Error("injected refresh failure");
+    });
+    await expect(
+      deliverDormantJournal({
+        previous,
+        guard: async () => ({ schema: "dormant" }),
+        build: async () => candidate,
+        retain: vi.fn(),
+        apply,
+        assess: async () => ({ schema: "dormant" }),
+        verifyBackend: vi.fn(),
+        readWeb: async () => web,
+        removeWeb: async () => {
+          web = undefined;
+        },
+        startWeb,
+        verifyWeb,
+        tagWeb,
+        recovery,
+        stage: vi.fn(),
+      }),
+    ).rejects.toThrow("injected refresh failure");
+    expect(startWeb.mock.calls).toEqual([
+      [candidate, journalDeliveryLabel],
+      [previous.Image, journalDeliveryLabel],
+    ]);
+    expect(verifyWeb).toHaveBeenLastCalledWith(previous.Image, journalDeliveryLabel);
+    expect(tagWeb).toHaveBeenCalledWith(previous.Image);
+    expect(recovery).toHaveBeenCalledWith("exact_web_fallback_verified");
+    expect(apply).not.toHaveBeenCalled();
   });
 
   it("never removes a foreign web container during a failed replacement", async () => {

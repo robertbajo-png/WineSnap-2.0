@@ -239,18 +239,30 @@ inputs are `-ConfirmPrivateJournalMaintenance`,
 `-ExpectedPrivateJournalPreviousImage`. Do not run it during the synthetic
 source checkpoint. It neither acquires the approval nor starts the journal.
 
-The installer checks a clean, reviewed checkout, the rehearsed DEV-10 web
-image, the exact 42-migration ledger, the current non-web containers, a
-paused connector, and the freshly restored encrypted archive matched to
-its bytes, installation and previous image. The new backup/restore reports
-must affirm exclusion of both private schemas. It builds web source
-`e24c42d` with the existing owned profile and a forced-off browser flag. This
-revision uses only the maintenance-guarded journal database calls; the
-older dormant artifact is not used for delivery.
-It then checks the inputs again, retains the prior image, and applies the
-pinned private DDL separately and transactionally. An unmarked or partial
-schema, login, membership, health record or installation identity blocks
-the action. There is no change to the ordinary migration ledger.
+The installer checks a clean, reviewed checkout, the exact predecessor web
+image, the 42-migration ledger, the current non-web containers, a paused
+connector, and a freshly restored encrypted archive matched to its bytes,
+installation and predecessor. Both backup/restore reports must affirm
+exclusion of the private schemas. It builds the pinned web revision with
+the existing owned profile and a forced-off browser flag. Both revisions
+below use only the maintenance-guarded journal database calls.
+
+- **First delivery:** only from exact DEV-10 image `f8b99303c8f8` with no journal
+  label. The source pin is `e24c42d`. The installer reapplies its guards and
+  retains the prior image before applying the exact private DDL separately
+  and transactionally, if the schema is absent.
+- **Dormant export refresh:** only from exact current dormant image
+  `e08facb38737` with label `dev11-dormant`; the source pin is `dc0c4f3`.
+  This path needs a new approved window and a fresh archive of that exact
+  predecessor, restored in isolation. The previous DEV-10 archive and
+  approval do not qualify. The schema must already match the approved,
+  empty dormant state. The refresh does not load the private install SQL or
+  run any DDL. Failure returns to the exact prior image with its dormant label.
+
+An unmarked or partial schema, login, membership, account binding, health
+record or installation identity blocks delivery. There is no change to the
+ordinary migration ledger. No bridge, task or export directory is configured
+as part of the refresh; activating and operating those pieces are separate.
 
 The new container must serve the existing Kitchen and meal-photo boundaries
 while both journal endpoints deny requests. The installer supplies no
@@ -283,6 +295,20 @@ Local health and Kitchen returned 200, the anonymous meal-photo check
 returned 401, and both journal posts returned the expected no-store 404.
 No retention job or runtime bridge was installed; the connector stayed paused.
 This is not approval or evidence for live measurements or activation.
+
+### Dormant Export Refresh Rehearsal
+
+The exact installed base `e08facb38737` ran without networking in a disposable
+fixture. The synthetic candidate `eb7f0e31dc17` was built from `dc0c4f3`, with
+both journal flags off. Missing schema, a synthetic account binding and an
+enabled API role were refused. After an injected candidate failure, the
+exact predecessor booted with its dormant label and a new ordinary test wine
+was still accessible only to its owner. The retry ran no DDL. It preserved
+all 42 ordinary migration hashes and other services, kept ordinary dumps
+free of both private schemas and passed both blocked ingress modes. Cleanup
+passed. The candidate uses synthetic build settings, so its image digest is
+not the expected digest of a future owned build. No live archive was taken and
+the owned app was not replaced; the refresh needs its own approval window.
 
 ## Synthetic Checks
 
@@ -436,3 +462,7 @@ This is not approval or evidence for live measurements or activation.
   replacement functions in a disposable stack. It does not launch the
   Windows wrapper or connect to the installed app. It is not a
   byte-identical build with the eventual installed publishable key.
+- For the dormant export refresh rehearsal, add `--protected-export` to both
+  the build and delivery fixture commands. The candidate is built from the
+  pinned `dc0c4f3` archive with synthetic public settings. The older local
+  image is started only in the disposable networkless fixture.

@@ -75,8 +75,11 @@ separate from the ordinary ledger. The activation impact and notice draft in
 separate activation approval, resolve host/impact evidence and verify the
 actual notice and protected local export destination. The new bounded Windows
 writer and receipt passed isolated Windows and browser tests; the installed
-app is unchanged. Verified installed retention and each account's opt-in are
-required before real collection.
+app is unchanged. The dormant export refresh from `e08facb38737` to `dc0c4f3`
+passed an isolated web replacement and exact fallback with new ordinary data
+preserved. No DDL ran. Do not take a live archive or run the refresh without
+its own approved window. Verified installed retention and each account's
+opt-in are required before real collection.
 
 Previous handoff: DEV-08 was installed and accepted on the owned Windows app.
 The approved window on November 24 verified a fresh encrypted backup and its
