@@ -81,6 +81,11 @@ placement. VSS reported copies; their coverage remains unknown. Synthetic
 cases passed, and the non-elevated check kept the empty scoped result
 unknown when the overall inventory was unavailable. A live elevated scope
 result is still needed.
+Both running containers route core capture to WSL even with zero soft limits
+on the sampled web and database processes. The documented default directory
+is on the protected Windows volume but absent. That is not proof of a
+protected active destination, retention, or exclusion from sync and backup.
+The narrow WER registry check does not cover application crash reporters.
 No job or runtime bridge is installed; leave DEV-11 off and keep its SQL
 separate from the ordinary ledger. The activation impact and notice draft in
 `docs/dev-11-safety-and-data-protection.md` is not approved. The Swedish draft

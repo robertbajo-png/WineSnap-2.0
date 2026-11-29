@@ -817,6 +817,13 @@ DEV-11 or real measurements.
   [read-only result](owned-private-journal.md#running-docker-filesystem-and-swap-candidates).
   Candidate placement does not establish active backing. Keep DEV-11 off
   and retain the separate review and approval gates.
+- **Application crash capture remains an activation blocker:** the live web
+  and database containers both route system core capture to WSL despite zero
+  process soft limits. The documented default Windows destination maps to
+  the encrypted volume, but an absent directory and a narrow WER registry
+  check do not prove prevention, retention or backup/sync exclusions.
+  See the [read-only check](owned-private-journal.md#application-crash-capture).
+  No process was crashed and no OS configuration changed.
 - **Swedish technical notice prepared for review:** source `3a047fd` explains
   local recovery, retained export files and saved choice metadata before the
   two independent controls. The [draft](dev-11-safety-and-data-protection.md#notice-draft-for-review)

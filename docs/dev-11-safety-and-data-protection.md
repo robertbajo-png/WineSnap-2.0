@@ -241,9 +241,13 @@ other or permission for broader use. See [GDPR Articles 2, 4, 6, 7, 9 and 13](ht
 - **Residual risk:** installed denial in the dormant configuration and the
   synthetic role, restore and expiry checks are evidence of those cases,
   not of protected real use. The [host check](owned-private-journal.md#host-evidence)
-  did not prove encryption, swap, snapshot or sync protection. The runtime
-  job and its independent recovery state are not enrolled. Missing protection
-  or stale control state is a no-go for live data, not an accepted residual risk.
+  verified encryption on the Windows volume, not the actual Docker and WSL
+  backing or snapshot and sync protection. The running web and database
+  containers have a WSL crash collector route; a zero core limit or a
+  currently absent dump folder does not establish protected handling.
+  The runtime job and its independent recovery state are not enrolled.
+  Missing protection or stale control state is a no-go for live data,
+  not an accepted residual risk.
 - **Export destination must be verified on the installed host.** The
   browser-selected download was replaced in source by the
   [protected local save](owned-private-journal.md#protected-local-export).

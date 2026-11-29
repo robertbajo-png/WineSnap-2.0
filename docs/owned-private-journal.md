@@ -323,6 +323,39 @@ for all three swap candidates. The link between each active guest device and
 its Windows backing file remains unverified. This result does not establish
 snapshot placement, backup or sync exclusions, or application dump coverage.
 
+### Application Crash Capture
+
+A read-only check of the running owned web and database containers observed
+the WSL crash collector configured in both Linux core patterns. One Node
+process and nine PostgreSQL processes reported a zero soft core limit.
+That limit is not a no-capture guarantee: the observed kernel
+[`6.18.58.1`](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.58.1/fs/coredump.c#L917)
+treats limits differently when sending a core to a pipe handler.
+
+The Windows WSL version check returned `3.0.5.0`.
+[Microsoft documents a default under the user's temporary directory](https://learn.microsoft.com/en-us/windows/wsl/wsl-config);
+the [matching WSL release source](https://github.com/microsoft/WSL/blob/3.0.5/src/windows/service/exe/WslCoreVm.cpp#L1061)
+can create the configured folder when it receives a dump. No user
+`.wslconfig` was present. The documented default resolved to the protected
+Windows volume in this check, with no dump directory at that location.
+This is a candidate destination, not observation of an actual dump or
+proof of the active destination, permissions, retention or copy exclusion.
+
+The 64-bit Windows Error Reporting `LocalDumps` key existed without a
+recognized global value or an override for the scoped Windows browser,
+PowerShell and Docker/WSL executables; the 32-bit key was absent. This
+does not establish that crash reporting is off.
+[Windows local dumps and reporting are separate](https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps),
+and apps with their own crash reporters are outside that check.
+No crash was induced and no process arguments, dump files or reports were read.
+
+Before enabling real use, establish how active WSL and relevant Windows
+app captures are prevented or kept private, bounded in retention and excluded
+from backup/sync. Confirm the effective behavior separately from a config
+file or empty directory. A change to the shared WSL VM would affect more than
+WineSnap and requires its own approved maintenance window and rollback; no
+Windows or WSL setting was changed.
+
 The installed journal stayed dormant and the connector stayed paused.
 
 ## Guarded Delivery And Rollback
