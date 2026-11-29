@@ -1,16 +1,29 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, realpath } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isolatedPlanningBackend } from "./lib/isolated-planning-backend.mjs";
-import { journalWebRevision } from "./lib/owned-private-journal-delivery.mjs";
+import {
+  journalExportWebRevision,
+  journalWebRevision,
+} from "./lib/owned-private-journal-delivery.mjs";
 import { createOwnedJournalOperator } from "./lib/owned-private-journal-operator.mjs";
+import { openPrivateJournalExportFixture } from "./lib/private-journal-export-fixture.mjs";
 
-assert.ok(process.platform === "win32" && process.argv.length === 2);
+const mode = process.argv[2];
+assert.ok(
+  process.platform === "win32" &&
+    process.argv.length <= 3 &&
+    [undefined, "--protected-export"].includes(mode),
+);
+const protectedExport = mode === "--protected-export";
+const webRevision = protectedExport ? journalExportWebRevision : journalWebRevision;
 const report = {
   synthetic: true,
   installedAppTouched: false,
   productionTouched: false,
   hostedTestTouched: false,
-  appSource: journalWebRevision,
+  appSource: webRevision,
   completed: false,
   phase: "boot",
 };
@@ -38,6 +51,73 @@ async function signIn(account) {
   return session.access_token;
 }
 
+async function verifyCompiledProtectedExport(
+  runtime,
+  { token, peerToken, input, snapshot, expireMaintenance },
+) {
+  const root = await realpath(fileURLToPath(new URL("../", import.meta.url)));
+  assert.ok(!/(?:^|[\\/])OneDrive[^\\/]*(?:[\\/]|$)/i.test(root));
+  const directory = join(root, "dist");
+  await mkdir(directory).catch((error) => {
+    if (error.code !== "EEXIST") throw error;
+  });
+  const storage = await openPrivateJournalExportFixture(directory);
+  let bridge,
+    expireOnConfirm = false,
+    expiredDuringExport = false;
+  let writes = 0,
+    rechecks = 0;
+  try {
+    bridge = await runtime.openExportBridge((bytes, options) => {
+      writes++;
+      return storage.write(bytes, {
+        ...options,
+        async confirm() {
+          rechecks++;
+          if (expireOnConfirm) {
+            await expireMaintenance();
+            expireOnConfirm = false;
+            expiredDuringExport = true;
+          }
+          return options.confirm();
+        },
+      });
+    });
+    const request = async (account, status) => {
+      const response = await bridge.export(account, input);
+      assert.equal(response.status, status);
+      assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+      assert.equal(response.headers.get("content-disposition"), null);
+      if (status === 200) return response.json();
+      assert.equal(await response.text(), "");
+    };
+    const receipt = await request(token, 200);
+    assert.deepEqual(Object.keys(receipt), ["file"]);
+    assert.deepEqual(await storage.read(receipt.file), snapshot);
+    report.compiledProtectedExportSavedOnlyWithReceipt = true;
+    await request(peerToken, 403);
+    assert.equal(writes, 1);
+    assert.equal(rechecks, 1);
+    report.compiledProtectedExportPeerRefused = true;
+    stage("compiled_maintenance_expires_between_file_checks");
+    expireOnConfirm = true;
+    await request(token, 409);
+    assert.equal(writes, 2);
+    assert.equal(rechecks, 2);
+    assert.equal(expiredDuringExport, true);
+    // Read verifies that the directory still holds just the original completed export.
+    assert.deepEqual(await storage.read(receipt.file), snapshot);
+    report.compiledLateMaintenanceRefusedNewFile = true;
+  } finally {
+    try {
+      await bridge?.close();
+    } finally {
+      await storage.close();
+    }
+    report.compiledProtectedExportFixtureCleaned = true;
+  }
+}
+
 async function accept() {
   await backend.boot();
   assert.equal(report.isolatedMigrationsApplied, 42);
@@ -51,7 +131,7 @@ async function accept() {
   await sql(`INSERT INTO winesnap_dev11_control.installation DEFAULT VALUES;
     INSERT INTO winesnap_dev11_control.account(owner) VALUES ('${owner.id}');`);
   stage("compiled_runtime_without_operations");
-  const runtime = await backend.startJournalRuntime();
+  const runtime = await backend.startJournalRuntime(webRevision);
   assert.equal((await runtime.request("journal", token, { action: "read" }, false)).status, 404);
   async function call(input, { account = token, target = "journal", status = 200 } = {}) {
     const response = await runtime.request(target, account, input);
@@ -125,10 +205,21 @@ async function accept() {
   await call(exportCommand, { target: "export", account: peerToken, status: 403 });
   report.compiledOwnerAuthWritesAndExportPassed = true;
 
+  const expireMaintenance = () =>
+    sql(
+      "UPDATE winesnap_dev11_control.maintenance SET checked_at = clock_timestamp() - interval '76 minutes';",
+    );
+  if (protectedExport) {
+    stage("compiled_export_through_windows_bridge");
+    await verifyCompiledProtectedExport(runtime, {
+      token,
+      peerToken,
+      input: exportCommand,
+      snapshot: exported,
+      expireMaintenance,
+    });
+  } else await expireMaintenance();
   stage("compiled_runtime_stale_and_withdrawal");
-  await sql(
-    "UPDATE winesnap_dev11_control.maintenance SET checked_at = clock_timestamp() - interval '76 minutes';",
-  );
   const stale = await call({ action: "read" });
   assert.equal(stale.maintenancePaused, true);
   assert.deepEqual([stale.state.goal, stale.state.readings, stale.validUntil], [null, [], null]);

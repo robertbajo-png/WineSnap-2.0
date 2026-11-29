@@ -42,10 +42,12 @@ import {
 import {
   journalDeliveryLabel,
   journalDeliveryTransition,
+  journalExportWebRevision,
   journalLabelKey,
   journalPriorWebImage,
   journalWebRevision,
 } from "./owned-private-journal-delivery.mjs";
+import { openCompiledJournalExportBridge } from "./private-journal-export-fixture.mjs";
 
 const scope = "planning-database-check";
 const prefix = "winesnap-planning-check";
@@ -907,9 +909,10 @@ export function isolatedPlanningBackend(
     return candidate.Id;
   }
 
-  async function startJournalRuntime() {
+  async function startJournalRuntime(webRevision = journalWebRevision) {
     assert.ok(journalRuntime && privateJournal && serviceRelay && !webRelay);
-    const image = await rehearsalJournalImage();
+    assert.ok([journalWebRevision, journalExportWebRevision].includes(webRevision));
+    const image = await rehearsalJournalImage(webRevision);
     const authProxy = `
       import { createServer } from 'node:http';
       createServer(async (req,res) => {
@@ -994,6 +997,7 @@ export function isolatedPlanningBackend(
           if (bytes.length > 256*1024) throw Error();
           process.stdout.write(JSON.stringify({id,status:reply.status,headers:{
             'cache-control':reply.headers.get('cache-control'),
+            'content-type':reply.headers.get('content-type'),
             'content-disposition':reply.headers.get('content-disposition')
           },bytes:bytes.toString('base64')})+'\n');
         } catch { process.stdout.write(JSON.stringify({id,failure:true})+'\n'); }
@@ -1003,10 +1007,15 @@ export function isolatedPlanningBackend(
     await ready(async () =>
       assert.equal((await webRelay.request({ target: "health" })).status, 200),
     );
+    const request = (target, token, input, trusted = true) => {
+      assert.ok(["journal", "export"].includes(target));
+      return webRelay.request({ target, token, input, ...(trusted ? { proof } : {}) });
+    };
     return {
-      request(target, token, input, trusted = true) {
-        assert.ok(["journal", "export"].includes(target));
-        return webRelay.request({ target, token, input, ...(trusted ? { proof } : {}) });
+      request,
+      openExportBridge(writeExport) {
+        assert.equal(webRevision, journalExportWebRevision);
+        return openCompiledJournalExportBridge({ request, proof, writeExport });
       },
     };
   }

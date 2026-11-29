@@ -67,6 +67,17 @@ browser download, no horizontal overflow at 320 and 1280 px, and cleanup.
 The installed `e24c42d` configuration remains dormant; the new bridge and
 export destination are not installed or active.
 
+The compiled `dc0c4f3` server also passed the protected file flow with the
+42-migration disposable PostgreSQL and GoTrue fixture. An owner save gave
+only a filename receipt; the private Windows file matched the server snapshot.
+A synthetic peer never reached the writer. When maintenance became stale
+after the initial server check but before its second authorization, the bridge
+returned denial without publishing another file. Paused reads hid the values,
+while withdrawal removed only the selected readings and kept the meal goal.
+The temporary directory, listeners and containers were removed. Maintenance
+health was simulated; this is not acceptance of an installed Windows job or
+authorization to use real values.
+
 ## Recovery Boundary
 
 The standard backup excludes both private schemas and inspects the actual
@@ -466,3 +477,7 @@ the owned app was not replaced; the refresh needs its own approval window.
   the build and delivery fixture commands. The candidate is built from the
   pinned `dc0c4f3` archive with synthetic public settings. The older local
   image is started only in the disposable networkless fixture.
+- After that candidate build, `node scripts/check-isolated-private-journal-runtime.mjs --protected-export`
+  checks the compiled server through the local export bridge and actual
+  Windows file writer without connecting to the owned installation. It uses
+  ephemeral loopback listeners and an internal Docker network.

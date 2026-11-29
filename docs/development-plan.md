@@ -776,6 +776,13 @@ DEV-11 or real measurements.
   write survived, no DDL ran, the 42 migrations and non-web services stayed
   unchanged, and both ingress modes denied journal access. Cleanup passed.
   No live backup, restore or refresh is authorized by this rehearsal.
+- **Compiled protected export verified:** the `dc0c4f3` image, disposable
+  GoTrue/PostgreSQL and Windows writer passed together with synthetic data.
+  The owner received a filename and exact private file; the peer was denied
+  before writing. Maintenance expired between the two authorization checks
+  and no second file was saved. Paused reads redacted content and journal
+  withdrawal preserved the independent meal goal. Cleanup passed. This did
+  not run the installed retention job or change local activation gates.
 - Next: keep both choices off. Before real activation, resolve host and
   impact evidence, prove the installed export destination/rights process,
   approve the actual notice and obtain separate owner approval.

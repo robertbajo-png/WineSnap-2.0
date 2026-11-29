@@ -78,8 +78,10 @@ writer and receipt passed isolated Windows and browser tests; the installed
 app is unchanged. The dormant export refresh from `e08facb38737` to `dc0c4f3`
 passed an isolated web replacement and exact fallback with new ordinary data
 preserved. No DDL ran. Do not take a live archive or run the refresh without
-its own approved window. Verified installed retention and each account's
-opt-in are required before real collection.
+its own approved window. The compiled `dc0c4f3` protected export and late
+maintenance refusal also passed with disposable auth, database and Windows
+files only. Verified installed retention and each account's opt-in are
+required before real collection.
 
 Previous handoff: DEV-08 was installed and accepted on the owned Windows app.
 The approved window on November 24 verified a fresh encrypted backup and its
