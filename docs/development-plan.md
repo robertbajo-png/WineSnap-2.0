@@ -808,6 +808,15 @@ DEV-11 or real measurements.
   association with unavailable inventory all preserved the evidence limits.
   No volume or copy identifiers are emitted. An elevated scoped result and
   backup/sync exclusions are still required before real use.
+- **Running Docker filesystem verified; Windows backing still open:** the
+  owned database directory and the active Docker data mount share a
+  filesystem inside WSL 2. WSL swap is active; the default Docker image and
+  three swap candidates are on the protected Windows volume. The
+  non-elevated Windows metadata check denied access to the Docker candidate
+  and did not establish attachment for any swap candidate. See the
+  [read-only result](owned-private-journal.md#running-docker-filesystem-and-swap-candidates).
+  Candidate placement does not establish active backing. Keep DEV-11 off
+  and retain the separate review and approval gates.
 - **Swedish technical notice prepared for review:** source `3a047fd` explains
   local recovery, retained export files and saved choice metadata before the
   two independent controls. The [draft](dev-11-safety-and-data-protection.md#notice-draft-for-review)

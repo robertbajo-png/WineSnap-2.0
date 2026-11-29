@@ -258,11 +258,10 @@ scope limits and redacted output.
   are both on the Windows volume. No dedicated system dump backing file was
   configured. The VSS metadata provider could not be initialized in this
   session; current snapshots and snapshot policy remain unknown. WSL reports
-  an active swap device; neither a user `.wslconfig` nor the
-  [documented default WSL swap file](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)
-  was found. Its actual Windows backing location is not established. VSS and
-  other snapshots, application dumps and backup/sync exclusions remain
-  unverified.
+  an active swap device. The initial search found no user `.wslconfig` or
+  swap file at the temporary directory root. Its actual Windows backing
+  location was not established. VSS and other snapshots, application dumps
+  and backup/sync exclusions remain unverified.
 - The Windows encryption provider denied access from the non-elevated token.
   [Microsoft requires administrator rights for its methods](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume#security-considerations).
   Protection was **unknown** from that token, not off or verified. The next
@@ -298,6 +297,31 @@ empty scoped result with unavailable global inventory must stay unknown.
 The volume-scoped query has not been run elevated on the owned host. Combine
 that review with the other remaining Windows storage checks where practical;
 do not reuse the earlier report as evidence about particular copies.
+
+### Running Docker Filesystem And Swap Candidates
+
+A later read-only check used the already-running Docker distro and owned
+database container. The filesystem ID of the Docker guest data mount matched
+that of the database data directory. Only filesystem metadata was compared;
+the check made no database connection and read no database contents. WSL also
+reported an active swap device.
+
+The documented [Docker data image](https://docs.docker.com/desktop/settings-and-maintenance/backup-and-restore/)
+was present on the protected Windows volume. The bounded search of local
+temporary roots and their direct GUID-named children found three swap-file
+candidates there as well. The search accounts for the temporary location in
+[Microsoft's WSL configuration reference](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)
+and the VM temporary directory used in the
+[WSL implementation](https://github.com/microsoft/WSL/blob/master/src/windows/service/exe/WslCoreVm.cpp).
+Finding those files does not identify the active file.
+
+The non-elevated Windows check used
+[`GetVirtualDiskInformation`](https://learn.microsoft.com/en-us/windows/win32/api/virtdisk/nf-virtdisk-getvirtualdiskinformation)
+with metadata-only access, without mounting or modifying a disk. Windows
+denied metadata access to the Docker candidate. Loaded status was unknown
+for all three swap candidates. The link between each active guest device and
+its Windows backing file remains unverified. This result does not establish
+snapshot placement, backup or sync exclusions, or application dump coverage.
 
 The installed journal stayed dormant and the connector stayed paused.
 
