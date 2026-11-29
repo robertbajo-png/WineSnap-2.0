@@ -147,6 +147,33 @@ independent control state; scheduled work must never do an automatic restore.
 Changes to the database container, image, network or Node binary require a
 new reviewed binding. The job does not discover a replacement on its own.
 
+`scripts/stage-owned-private-journal-job.ps1 -Revision <full-reviewed-HEAD>`
+stages exactly eight runtime source files from Git objects, not worktree file
+contents. It expects a clean repository, private local paths, and a new
+revision-specific destination under `dist`. It validates the exact inventory
+and SHA-256 manifest before publishing. No vault, enrollment or task is created.
+Use the staging receipt's digest from the reviewed build, not a digest derived
+from an untrusted candidate. The scheduled bootstrap requires that digest in
+its protected enrollment, rejects changed or unexpected files, and holds read
+locks through helper execution. Verification-only mode does not import or run
+package code. Keep installation and packaging separate. The owner/System
+access and script hashes do not protect against a compromised OS or an actor
+already able to replace the trusted scheduled entry or the owner's enrollment.
+
+## Host Evidence
+
+`scripts/check-owned-private-journal-host.ps1` reads BitLocker provider metadata
+for the Windows, project and profile volumes only. Protection must be on and
+encryption complete for any positive result. Missing or unavailable provider
+data is unknown, never a pass. The check writes no settings and reads no key
+protectors, installed database contents, credentials or Docker settings. See
+[Microsoft's protection status reference](https://learn.microsoft.com/en-us/windows/win32/secprov/getprotectionstatus-win32-encryptablevolume)
+and [conversion status reference](https://learn.microsoft.com/en-us/windows/win32/secprov/getconversionstatus-win32-encryptablevolume).
+Even a positive drive result would not map the installed Docker disk, WAL,
+temporary paths, Windows/WSL swap, dumps or copies to that volume. Verify each
+actual backing location and exclude cloud sync and stale host snapshots before
+any real collection. A dormant install is not permission to collect health data.
+
 ## Guarded Delivery And Rollback
 
 Do not reuse a DEV-10 maintenance approval. The dedicated

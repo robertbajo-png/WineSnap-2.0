@@ -7,7 +7,15 @@ import { isolatedPlanningBackend } from "./lib/isolated-planning-backend.mjs";
 import { finishOwnedInput } from "./lib/owned-process-input.mjs";
 import { createPinnedJournalExecutor } from "./lib/owned-private-journal-psql.mjs";
 
-assert.ok(process.platform === "win32" && process.argv.length === 2);
+const [revision, manifestSha256] = process.argv.slice(2);
+assert.ok(
+  process.platform === "win32" &&
+    (process.argv.length === 2 ||
+      (process.argv.length === 4 &&
+        /^[a-f0-9]{40}$/.test(revision) &&
+        /^[a-f0-9]{64}$/.test(manifestSha256))),
+);
+const bundleArgs = revision ? ["-BundleRevision", revision, "-ManifestSha256", manifestSha256] : [];
 const report = {
   synthetic: true,
   installedAppTouched: false,
@@ -43,7 +51,7 @@ function run(script, args, data) {
 async function invoke(action, data, expected = 0) {
   const response = await run(
     "./check-owned-private-journal-job.ps1",
-    ["-Action", action, "-Fixture", fixture],
+    ["-Action", action, "-Fixture", fixture, ...bundleArgs],
     data,
   );
   let value;
@@ -59,6 +67,7 @@ async function invoke(action, data, expected = 0) {
       report.fixtureFailureLines = value.failureFrames;
     throw new Error("Private job fixture did not complete");
   }
+  if (revision && action === "Tick") assert.equal(value.stagedWorkerVerified, true);
   return value;
 }
 
@@ -139,6 +148,7 @@ try {
   assert.ok(restored.completed && restored.healthPublished && !restored.archiveWritten);
   assert.equal(await ready(), true);
   report.freshProcessRetryWithoutDuplicateArchivePassed = true;
+  report.stagedWorkerUsedInAllTicks = Boolean(revision);
   report.completed = true;
 } catch (error) {
   report.failure = error instanceof Error ? error.name : "Unknown";

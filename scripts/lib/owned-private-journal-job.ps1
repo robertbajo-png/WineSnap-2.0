@@ -1,5 +1,6 @@
 . (Join-Path $PSScriptRoot 'owned-private-journal-vault.ps1')
 $script:JournalJobEntropy = [Text.Encoding]::UTF8.GetBytes('WineSnap:DEV-11:retention-job:v1')
+$script:JournalJobScripts = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 
 function Read-OwnedJournalJobBinding([string]$Root, [bool]$Isolated) {
   $directory = Assert-OwnedJournalPrivate $Root $true
@@ -8,7 +9,9 @@ function Read-OwnedJournalJobBinding([string]$Root, [bool]$Isolated) {
   try {
     $data = ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString($plain)) -AsHashtable -Depth 6
     $kind = if ($Isolated) { 'fixture' } else { 'owned' }
-    if ($data -isnot [System.Collections.IDictionary] -or $data.Count -ne 4 -or $data.version -ne 1 -or
+    $fields = if ($Isolated) { 4 } else { 5 }
+    if ($data -isnot [System.Collections.IDictionary] -or $data.Count -ne $fields -or $data.version -ne 1 -or
+        (-not $Isolated -and $data.bundleSha256 -cnotmatch '^[a-f0-9]{64}$') -or
         $data.node -isnot [string] -or $data.nodeSha256 -cnotmatch '^[a-f0-9]{64}$' -or
         $data.pin.mode -cne $kind -or $data.pin.journalId -cnotmatch '^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$') {
       throw 'Private journal enrollment refused.'
@@ -22,7 +25,7 @@ function Start-OwnedJournalWorker($Binding, [bool]$Isolated) {
   if ([IO.Path]::GetFileName($node) -ine 'node.exe' -or (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant() -cne $Binding.nodeSha256) {
     throw 'Private journal Node executable mismatch.'
   }
-  $worker = Assert-OwnedJournalPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'owned-private-journal-job-worker.mjs')
+  $worker = Assert-OwnedJournalPath (Join-Path $script:JournalJobScripts 'owned-private-journal-job-worker.mjs')
   $null = Assert-OwnedJournalPath (Join-Path $env:LOCALAPPDATA 'Programs/DockerDesktop/resources/bin/docker.exe')
   $start = [Diagnostics.ProcessStartInfo]::new($node)
   $start.UseShellExecute = $false; $start.CreateNoWindow = $true

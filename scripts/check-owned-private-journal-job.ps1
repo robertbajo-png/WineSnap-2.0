@@ -1,10 +1,13 @@
 param(
   [ValidateSet('Setup','Tick','HideAnchor','ReturnAnchor','Cleanup')][string]$Action,
-  [ValidatePattern('^[a-f0-9]{32}$')][string]$Fixture
+  [ValidatePattern('^[a-f0-9]{32}$')][string]$Fixture,
+  [ValidatePattern('^[a-f0-9]{40}$')][string]$BundleRevision,
+  [ValidatePattern('^[a-f0-9]{64}$')][string]$ManifestSha256
 )
 $ErrorActionPreference = 'Stop'
 $WarningPreference = 'SilentlyContinue'
 if (-not $IsWindows -or -not $Fixture -or -not [Console]::IsInputRedirected -or -not [Console]::IsOutputRedirected) { exit 1 }
+if ([bool]$BundleRevision -ne [bool]$ManifestSha256) { exit 1 }
 . (Join-Path $PSScriptRoot 'lib/owned-private-journal-job.ps1')
 
 function Require([bool]$Value) { if (-not $Value) { throw 'Isolated retention job assertion failed.' } }
@@ -50,6 +53,20 @@ try {
     }
     'Tick' {
       $report.phase = 'maintenance'
+      if ($BundleRevision) {
+        $report.phase = 'verified_staged_worker'
+        $parent = Split-Path -Parent $PSScriptRoot
+        $package = Assert-OwnedJournalPath (Join-Path $parent "dist/dev11-job-bundle-$BundleRevision")
+        $trusted = Join-Path $PSScriptRoot 'run-owned-private-journal-job.ps1'
+        $receipt = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $trusted -VerifyBundle $package -ExpectedBundleSha256 $ManifestSha256
+        Require ($LASTEXITCODE -eq 0 -and $receipt)
+        $checked = $receipt | ConvertFrom-Json
+        Require ($checked.verified -eq $true -and $checked.revision -ceq $BundleRevision)
+        . (Join-Path $package 'scripts/lib/owned-private-journal-job.ps1')
+        Require ($script:JournalJobScripts -ceq [IO.Path]::GetFullPath((Join-Path $package 'scripts')))
+        $report.stagedWorkerVerified = $true
+        $report.phase = 'maintenance'
+      }
       $result = Invoke-OwnedJournalScheduledRun $folder $true
       Require ($result.phase -cin @('vault','retire_files','expire_readings','capture','publish_health','done'))
       $report.tick = @{completed=[bool]$result.completed; healthPublished=[bool]$result.healthPublished;
