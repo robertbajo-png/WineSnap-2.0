@@ -178,13 +178,18 @@ new tick after explicit release, and recovered after the existing lease and
 vault failure drills. Both 42-migration fixtures cleaned up. No scheduled
 task was registered and the held operations SQL was not installed.
 
-The isolated `--retention-browser` attempt passed the 42 migrations,
-operator/vault recovery and late-export checks, then timed out at
-`browser_submit_login` before reaching the journal. Browser and database
-cleanup passed. The new hold was not exercised at mobile width in this
-attempt. Distinguish submit, the fixture Auth reply and navigation on the
-next browser run; do not count the previous maintenance-pause screenshots
-as evidence for the new manual hold.
+The first isolated `--retention-browser` attempt passed the database, vault
+and late-export checks but timed out at synthetic sign-in. The fixture now
+waits for the client-rendered Swedish form, checks the password-grant response
+from disposable Auth, and waits for navigation separately. It records only
+status and phase, never credentials or response contents. The full repeat
+passed 42 migrations, two isolated sign-ins, protected Windows export,
+320/1280px layout, and mobile-width withdrawal during the manual hold.
+The 320px view showed neither values nor export, allowed withdrawal, and
+cleared the prior tab's values when it returned to the foreground. Resetting
+the hold still required a fresh tick. Browser, database and vault cleanup
+all passed. This is responsive browser evidence, not a physical-phone test,
+an installed update or activation. The earlier timeout cause is unproven.
 
 While paused, already signed-in owners can see their existing on/off choices
 and turn off either feature through its existing, revisioned deletion action.

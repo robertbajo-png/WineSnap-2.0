@@ -11,6 +11,7 @@ import { openPrivateJournalExportFixture } from "./private-journal-export-fixtur
 
 const base = "http://127.0.0.1:5291";
 const gate = "http://127.0.0.1:5292";
+const fixtureApi = "http://127.0.0.1:54323";
 const key = "sb_publishable_runtime_check_not_a_real_key";
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function address(server) {
@@ -184,7 +185,7 @@ export async function verifyPrivateJournalBrowser({
     const fixture = await createPlanningDatabaseFixture({
       backend,
       base,
-      origin: "http://127.0.0.1:54323",
+      origin: fixtureApi,
       key,
       report,
       preparedAccounts: [owner, peer],
@@ -243,14 +244,47 @@ export async function verifyPrivateJournalBrowser({
       page.on("pageerror", () => {
         report.browserPageErrors = (report.browserPageErrors ?? 0) + 1;
       });
+      const isPasswordGrant = (request) => {
+        const url = new URL(request.url());
+        return (
+          request.method() === "POST" &&
+          url.origin === fixtureApi &&
+          url.pathname === "/auth/v1/token" &&
+          url.search === "?grant_type=password"
+        );
+      };
+      report.browserLoginGrantRequested = false;
+      report.browserLoginGrantFailed = false;
+      report.browserLoginGrantStatus = 0;
+      page.on("request", (request) => {
+        if (isPasswordGrant(request)) report.browserLoginGrantRequested = true;
+      });
+      page.on("requestfailed", (request) => {
+        if (isPasswordGrant(request)) report.browserLoginGrantFailed = true;
+      });
+      page.on("response", (response) => {
+        if (isPasswordGrant(response.request())) report.browserLoginGrantStatus = response.status();
+      });
       report.phase = "browser_load_login";
-      const loginResponse = await page.goto(base + "/login", { waitUntil: "networkidle" });
+      const loginResponse = await page.goto(base + "/login", { waitUntil: "domcontentloaded" });
       assert.equal(loginResponse.status(), 200);
-      report.phase = "browser_login_fields";
+      report.phase = "browser_wait_for_login_hydration";
+      // The login form switches from English to the stored Swedish locale after React mounts.
+      const submit = page.getByRole("button", { name: "Logga in", exact: true });
+      await submit.waitFor();
       await page.locator("#email").fill(account.email);
       await page.locator("#password").fill(account.password);
       report.phase = "browser_submit_login";
-      await page.locator('form button[type="submit"]').click();
+      const previousLogins = report.realFixtureLogins ?? 0;
+      const [grant] = await Promise.all([
+        page.waitForResponse((response) => isPasswordGrant(response.request())),
+        submit.click().then(() => {
+          report.phase = "browser_wait_for_password_grant";
+        }),
+      ]);
+      assert.equal(grant.status(), 200);
+      assert.equal(report.realFixtureLogins, previousLogins + 1);
+      report.phase = "browser_wait_for_login_navigation";
       await page.waitForURL(
         (url) => url.origin === base && ["/", "/onboarding"].includes(url.pathname),
       );
