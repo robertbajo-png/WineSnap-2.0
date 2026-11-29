@@ -817,6 +817,12 @@ DEV-11 or real measurements.
   [read-only result](owned-private-journal.md#running-docker-filesystem-and-swap-candidates).
   Candidate placement does not establish active backing. Keep DEV-11 off
   and retain the separate review and approval gates.
+- **Windows file use narrowed:** a validated read-only file-use query
+  reported a recognized host process for the default Docker data image and
+  one of three WSL swap candidates. This is stronger than file presence,
+  not proof of the exact guest device mapping. Prepare one separately
+  approved elevated metadata session for the outstanding backing and VSS
+  scope. No Windows settings or installed services were changed.
 - **Application crash capture remains an activation blocker:** the live web
   and database containers both route system core capture to WSL despite zero
   process soft limits. The documented default Windows destination maps to

@@ -356,6 +356,17 @@ for all three swap candidates. The link between each active guest device and
 its Windows backing file remains unverified. This result does not establish
 snapshot placement, backup or sync exclusions, or application dump coverage.
 
+The non-elevated [Restart Manager file-use query](https://learn.microsoft.com/en-us/windows/win32/api/restartmanager/nf-restartmanager-rmgetlist)
+then detected the test process holding a synthetic artifact open. It reported
+two processes for the documented Docker data image, including one recognized
+Docker, WSL or virtualization host process. One of three WSL swap candidates
+also had a recognized host process; the other two had no reported process.
+These are file-use observations, not a match between the files and specific
+guest block devices. An empty result does not establish that a file is
+unused. Queries registered one path at a time and requested closure of each
+temporary session. No process was shut down or restarted, and no paths, process IDs
+or file contents were emitted.
+
 ### Application Crash Capture
 
 A read-only check of the running owned web and database containers observed
@@ -409,6 +420,14 @@ Together, these are point-in-time observations about registered Cloud Files
 roots and this user's File History, not proof of snapshot, disk-image,
 third-party, portable-copy or future sync exclusions. Confirm the actual
 paths again at activation review and identify any independent backup scope.
+
+Combine the next approved read-only Windows checks in one session: collect
+the volume-scoped VSS result and try to match the active guest data and swap
+devices to exact Windows files. Check protection for any newly resolved
+backing or differential-storage volume. An unavailable or indirect result
+stays unknown. This scope authorizes no configuration changes, test crash,
+disconnection, copy, archive, installation or activation. It requires its
+own owner approval before an elevated prompt is opened.
 
 The installed journal stayed dormant and the connector stayed paused.
 

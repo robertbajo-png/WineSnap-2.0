@@ -76,6 +76,10 @@ were on the protected volume, but the non-elevated virtual disk provider
 could not verify their attachment. Exact backing, application dumps and
 backup/sync exclusions still need verification. Do not change Windows
 settings to clear this gate. Keep the detailed report local.
+Windows reported recognized host processes using the default Docker image
+and one swap candidate. This narrows candidate use but does not link either
+file to an exact guest device. Combine the remaining backing and VSS metadata
+checks in one separately approved elevated session.
 The source probe now distinguishes VSS source volumes and differential
 placement. VSS reported copies; their coverage remains unknown. Synthetic
 cases passed, and the non-elevated check kept the empty scoped result
