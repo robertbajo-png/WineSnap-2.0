@@ -245,6 +245,9 @@ other or permission for broader use. See [GDPR Articles 2, 4, 6, 7, 9 and 13](ht
   backing or snapshot and sync protection. The running web and database
   containers have a WSL crash collector route; a zero core limit or a
   currently absent dump folder does not establish protected handling.
+  [Registered Cloud Files and File History checks](owned-private-journal.md#registered-sync-and-file-history)
+  narrowed the known copy paths; they did not establish exclusion from VSS
+  or independent backup and sync.
   The runtime job and its independent recovery state are not enrolled.
   Missing protection or stale control state is a no-go for live data,
   not an accepted residual risk.

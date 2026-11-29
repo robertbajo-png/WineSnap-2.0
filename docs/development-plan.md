@@ -824,6 +824,13 @@ DEV-11 or real measurements.
   check do not prove prevention, retention or backup/sync exclusions.
   See the [read-only check](owned-private-journal.md#application-crash-capture).
   No process was crashed and no OS configuration changed.
+- **Registered Cloud Files and File History checked:** Windows reported the
+  owned directories and existing disk, swap and dump candidates checked were
+  outside a registered sync root. File History had no configuration file
+  for the current Windows user. See
+  [copy-scope evidence](owned-private-journal.md#registered-sync-and-file-history).
+  This does not verify active backing, WSL dump placement, the future vault
+  and export destinations, VSS or independent backup and sync coverage.
 - **Swedish technical notice prepared for review:** source `3a047fd` explains
   local recovery, retained export files and saved choice metadata before the
   two independent controls. The [draft](dev-11-safety-and-data-protection.md#notice-draft-for-review)

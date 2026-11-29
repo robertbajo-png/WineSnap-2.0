@@ -356,6 +356,27 @@ file or empty directory. A change to the shared WSL VM would affect more than
 WineSnap and requires its own approved maintenance window and rollback; no
 Windows or WSL setting was changed.
 
+### Registered Sync And File History
+
+The read-only [Windows Cloud Files query](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfgetsyncrootinfobypath)
+explicitly classified the local repository, owned runtime directory, ordinary
+backup directory, documented default Docker data image and parent directory,
+three WSL swap candidates, local temporary root and configured Windows small
+system dump directory as outside a registered sync root. Only the explicit
+not-under-sync-root result counted as outside; absence, provider failure and
+access denial would not. No file contents, sync identities or paths were
+emitted. The exact Windows backing of the running Docker data mount and swap
+was not established by this check. The default WSL dump directory was absent
+and the journal vault and export destination were not installed or tested.
+
+The [File History reader](https://learn.microsoft.com/en-us/windows/win32/api/fhcfg/nf-fhcfg-ifhconfigmgr-loadconfiguration)
+returned configuration-file-not-found for this Windows user. It did not
+create a configuration, start a backup or inspect old copies or targets.
+Together, these are point-in-time observations about registered Cloud Files
+roots and this user's File History, not proof of snapshot, disk-image,
+third-party, portable-copy or future sync exclusions. Confirm the actual
+paths again at activation review and identify any independent backup scope.
+
 The installed journal stayed dormant and the connector stayed paused.
 
 ## Guarded Delivery And Rollback
