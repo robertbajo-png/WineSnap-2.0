@@ -304,3 +304,39 @@ server and installed SQL. Check disclosure and export again with the approved
 copy on a narrow screen and with synthetic data only. Do not publish
 placeholder contact information or enable the feature on the strength of this
 draft.
+
+### Draft Rights Process During Local Interruptions
+
+This process is a prerequisite for activation, not an alternate way to access
+health data or an approved notice. Confirm the person responsible, a reachable
+private contact and the retention of any request records before including them
+in the actual notice. Do not reuse the published app's contact without review.
+
+1. **Normal local access:** the owner signs in on the owned PC and opens
+   Profile, Your data, then the separate meal-goal and journal entry. Ordinary
+   account export is a different operation. The journal saves a separate file
+   in the verified private folder and shows a filename receipt. No reading or
+   exported file should be sent in chat, email or support attachments.
+2. **Temporary hold:** the journal hides content and refuses export. The
+   operator reviews why it is held without reading journal values. If host and
+   recovery protections can be re-established, release the hold explicitly,
+   require a new successful maintenance run, then ask the same signed-in owner
+   to reload and request a new export. A hold release is not itself availability.
+   Withdrawal is still possible when the database can confirm it; record a failure
+   as unconfirmed, not as deletion. Do not force withdrawal to resolve an export.
+3. **Longer interruption:** use the private contact approved in the actual
+   notice. Collect the minimum needed to verify the requester and track the date,
+   scope and outcome, without copying values or requesting credentials. If GDPR
+   applies, the designated controller must handle the request on its own
+   timeline; a technical interruption does not close it or automatically extend
+   it. See [Article 12](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng#art_12),
+   [IMY's identification guidance](https://www.imy.se/verksamhet/dataskydd/det-har-galler-enligt-gdpr/de-registrerades-rattigheter/identifiering/)
+   and [IMY's response deadlines](https://www.imy.se/privatperson/dataskydd/dina-rattigheter/galler-for-alla-rattigheterna/tidsfrister).
+   Escalate when safe recovery cannot complete; do not turn on public access,
+   dump private tables or recover expired or withdrawn entries for an export.
+
+Record the approved contact, fallback and response responsibility in the
+activation review. Verify the installed local flow with a synthetic owner,
+including a hold, release without a fresh run, recovered receipt and withdrawal.
+The isolated rehearsal does not verify the installed destination, a staffed
+contact or the process for actual requests.

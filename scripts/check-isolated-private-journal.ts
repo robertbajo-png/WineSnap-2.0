@@ -20,9 +20,14 @@ import { createOwnedJournalOperator } from "./lib/owned-private-journal-operator
 const mode = process.argv[2];
 assert.ok(
   process.argv.length <= 3 &&
-    [undefined, "--browser", "--browser-only", "--windows-storage", "--retention-browser"].includes(
-      mode,
-    ),
+    [
+      undefined,
+      "--browser",
+      "--browser-only",
+      "--windows-storage",
+      "--retention-browser",
+      "--rights-browser",
+    ].includes(mode),
 );
 const windowsStorage = mode === "--windows-storage" || mode === "--retention-browser";
 
@@ -46,6 +51,21 @@ const result = async (text: string) => JSON.parse(await sql(text));
 const auth = (token: string) => ({ authorization: "Bearer " + token });
 const at = (daysAgo = 0) =>
   new Date(Date.now() - daysAgo * 86_400_000 - 3000).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+function browserMaintenance(operator: ReturnType<typeof createOwnedJournalOperator>) {
+  return {
+    async hold() {
+      assert.equal(await operator.setAccessHold(true), true);
+    },
+    async release() {
+      assert.equal(await operator.setAccessHold(false), true);
+    },
+    async tick() {
+      const retry = await operator.begin();
+      assert.ok(retry && (await operator.pass(retry)));
+    },
+  };
+}
 
 async function accept() {
   await backend.boot();
@@ -72,6 +92,23 @@ async function accept() {
   await sql(`INSERT INTO winesnap_dev11_control.account(owner) VALUES (${id});`);
   let beforeConfirm: (() => Promise<unknown>) | undefined;
   let useOperations = false;
+  async function configureOperations() {
+    await sql(
+      await readFile(
+        new URL("../config/owned-windows/dev11-operations.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    useOperations = true;
+    const backendId = await sql("SELECT id FROM winesnap_local.installation;");
+    const installation = await sql("SELECT identity FROM winesnap_dev11_control.installation;");
+    const operator = createOwnedJournalOperator({
+      execute: sql,
+      backendId,
+      journalId: installation,
+    });
+    return { installation, operator };
+  }
   const handler = createJournalHandler({
     proof,
     ownerForToken: async (jwt) => {
@@ -134,8 +171,24 @@ async function accept() {
     "f",
   );
   evidence.isolationPassed = true;
-  if (mode === "--browser-only") {
-    await verifyPrivateJournalBrowser({ backend, owner, peer, handler, proof, report: evidence });
+  if (mode === "--browser-only" || mode === "--rights-browser") {
+    let maintenance;
+    if (mode === "--rights-browser") {
+      evidence.phase = "initialize_browser_rights_maintenance";
+      const { operator } = await configureOperations();
+      maintenance = browserMaintenance(operator);
+      await maintenance.release();
+      await maintenance.tick();
+    }
+    await verifyPrivateJournalBrowser({
+      backend,
+      owner,
+      peer,
+      handler,
+      proof,
+      report: evidence,
+      maintenance,
+    });
     return;
   }
 
@@ -259,20 +312,7 @@ async function accept() {
     });
     const expiring = seeded.readings.find((entry) => entry.reading.value === "9.87");
     assert.ok(expiring);
-    await sql(
-      await readFile(
-        new URL("../config/owned-windows/dev11-operations.sql", import.meta.url),
-        "utf8",
-      ),
-    );
-    useOperations = true;
-    const backendId = await sql("SELECT id FROM winesnap_local.installation;");
-    const installation = await sql("SELECT identity FROM winesnap_dev11_control.installation;");
-    const configured = createOwnedJournalOperator({
-      execute: sql,
-      backendId,
-      journalId: installation,
-    });
+    const { operator: configured, installation } = await configureOperations();
     operator = configured;
     const denied = createOwnedJournalOperator({
       execute: sql,
@@ -440,11 +480,7 @@ async function accept() {
         feature: "goal",
         revision: state.goalChoice.revision,
       });
-    const pauseMaintenance = operator
-      ? async () => {
-          assert.equal(await operator.setAccessHold(true), true);
-        }
-      : undefined;
+    const maintenance = operator && browserMaintenance(operator);
     await verifyPrivateJournalBrowser({
       backend,
       owner,
@@ -452,13 +488,12 @@ async function accept() {
       handler,
       proof,
       report: evidence,
-      pauseMaintenance,
+      maintenance,
     });
-    if (operator) {
-      assert.equal(await operator.setAccessHold(false), true);
+    if (maintenance) {
+      await maintenance.release();
       await checkPaused();
-      const retry = await operator.begin();
-      assert.ok(retry && (await operator.pass(retry)));
+      await maintenance.tick();
       evidence.browserManualHoldAndFreshReleasePassed = true;
     }
     state = await command({ action: "read" });

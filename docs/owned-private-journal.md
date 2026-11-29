@@ -191,6 +191,21 @@ the hold still required a fresh tick. Browser, database and vault cleanup
 all passed. This is responsive browser evidence, not a physical-phone test,
 an installed update or activation. The earlier timeout cause is unproven.
 
+The separate browser rights run starts from the ordinary Profile Data view
+at 320px. It observes no journal request before opening the dedicated link,
+keeps readings and export hidden on hold and after release without a tick,
+then checks the restored export's receipt and exact protected Windows file.
+Both expected files and no browser download were verified. The follow-up
+withdrawal after reapplying the hold timed out in one run. The focused
+repeat confirmed the server response, both tabs, two synthetic sign-ins and
+peer denial. The browser, disposable database and temporary export folder
+were removed. Earlier, the exact single-file fixture had rejected the two
+intended exports; it now requires both exact receipts and no other file.
+Use `--rights-browser` with `scripts/check-isolated-private-journal.ts` to
+repeat this path with GoTrue and the 42-migration disposable backend.
+It uses synthetic maintenance publication, not the native installed job,
+and does not repeat the full vault/recovery run.
+
 Before `2312d53`, the isolated browser observed private DOM contents after
 the test's `pagehide` event returned. In the fixed compiled app at 320px,
 the saved reading and unsaved draft both cleared before `pagehide` and the

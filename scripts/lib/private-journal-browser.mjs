@@ -49,7 +49,7 @@ export async function verifyPrivateJournalBrowser({
   handler,
   proof,
   report,
-  pauseMaintenance,
+  maintenance,
 }) {
   const root = new URL("../../", import.meta.url);
   const entry = fileURLToPath(new URL("dist/private-journal-runtime/server/index.mjs", root));
@@ -64,6 +64,10 @@ export async function verifyPrivateJournalBrowser({
   );
   let proxy, upstream, bridge, web, browser, exportFixture;
   let cleanup = true;
+  const stage = (phase) => {
+    report.phase = phase;
+    console.log("DEV11 " + phase);
+  };
   try {
     await stop(await listen(createServer(), 5291));
     const environment = Object.fromEntries(
@@ -382,42 +386,48 @@ export async function verifyPrivateJournalBrowser({
       .getByText("Jämförelsen väntar på kompletta mängder och kolhydratunderlag.")
       .waitFor();
 
-    report.phase = "browser_record_and_export";
+    stage("browser_enable_readings");
     await journal.getByRole("checkbox").check();
     await enableJournal.click();
+    stage("browser_save_reading");
     await journal.getByLabel("Avläst värde (mmol/L)").fill("7,381");
     await journal
       .getByLabel("Mättid")
       .fill(new Date(Date.now() - 120000).toISOString().slice(0, 19));
     await journal.getByRole("button", { name: "Spara mätvärde" }).click();
     await journal.getByText("7,381 mmol/L", { exact: true }).waitFor();
+    stage("browser_switch_reading_method");
     await journal.getByRole("radio", { name: "Utandning" }).check();
     await journal.getByText("Inga sparade mätvärden för metoden.").waitFor();
     assert.equal(await journal.getByText("7,381 mmol/L").count(), 0);
     await journal.getByRole("radio", { name: "Blod" }).check();
+    stage("browser_export_first_reading");
     let browserDownloads = 0;
-    page.on("download", () => {
-      browserDownloads++;
-    });
-    const [exportResponse] = await Promise.all([
-      page.waitForResponse(
-        (response) =>
-          response.url() === gate + "/api/dev11/export" && response.request().method() === "POST",
-      ),
-      panel.getByRole("button", { name: "Exportera privata uppgifter" }).click(),
-    ]);
-    assert.equal(exportResponse.status(), 200);
-    assert.match(exportResponse.headers()["cache-control"], /no-store/);
-    assert.equal(exportResponse.headers()["content-disposition"], undefined);
-    const receipt = await exportResponse.json();
-    assert.deepEqual(Object.keys(receipt), ["file"]);
-    await panel.getByRole("status").filter({ hasText: receipt.file }).waitFor();
-    const data = await exportFixture.read(receipt.file);
-    assert.equal(data.version, 1);
-    assert.equal(data.readings.length, 1);
-    assert.equal(data.readings[0].reading.unit, "mmol/L");
-    assert.equal(data.readings[0].reading.value, "7.381");
-    assert.equal(browserDownloads, 0);
+    const countDownload = () => browserDownloads++;
+    page.on("download", countDownload);
+    async function verifyProtectedExport(view, section, priorFile) {
+      const [response] = await Promise.all([
+        view.waitForResponse(
+          (response) =>
+            response.url() === gate + "/api/dev11/export" && response.request().method() === "POST",
+        ),
+        section.getByRole("button", { name: "Exportera privata uppgifter" }).click(),
+      ]);
+      assert.equal(response.status(), 200);
+      assert.match(response.headers()["cache-control"], /no-store/);
+      assert.equal(response.headers()["content-disposition"], undefined);
+      const receipt = await response.json();
+      assert.deepEqual(Object.keys(receipt), ["file"]);
+      await section.getByRole("status").filter({ hasText: receipt.file }).waitFor();
+      const data = await exportFixture.read(receipt.file, { priorFile });
+      assert.equal(data.version, 1);
+      assert.equal(data.readings.length, 1);
+      assert.equal(data.readings[0].reading.unit, "mmol/L");
+      assert.equal(data.readings[0].reading.value, "7.381");
+      assert.equal(browserDownloads, 0);
+      return receipt.file;
+    }
+    const initialExportFile = await verifyProtectedExport(page, panel);
     report.protectedLocalExportPassed = true;
     const clientStores = await page.evaluate(async () => ({
       local: JSON.stringify(localStorage),
@@ -513,13 +523,13 @@ export async function verifyPrivateJournalBrowser({
     await checkHiddenContent("pagehide", "privateValuesClearedBeforePageHideReturned");
 
     const paused = "Dina värden är tillfälligt dolda i väntan på lokalt underhåll.";
-    if (pauseMaintenance) {
+    if (maintenance) {
       report.phase = "browser_maintenance_pause";
-      await pauseMaintenance();
+      await maintenance.hold();
     }
     report.phase = "browser_persisted_page_revalidation";
     await readOnReturn("pageshow");
-    if (pauseMaintenance) {
+    if (maintenance) {
       await panel.getByText(paused).waitFor();
       assert.equal(await journal.getByText("7,381 mmol/L").count(), 0);
     } else {
@@ -529,10 +539,31 @@ export async function verifyPrivateJournalBrowser({
     report.persistedPageRevalidated = true;
 
     const other = await context.newPage();
-    await other.goto(base + "/kitchen#private-journal");
-    if (pauseMaintenance) {
+    other.setDefaultTimeout(45000);
+    if (maintenance) {
+      stage("browser_profile_rights_while_held");
       await other.setViewportSize({ width: 320, height: 760 });
+      other.on("download", countDownload);
+      let privateProfileRequests = 0;
+      other.on("request", (request) => {
+        if (new URL(request.url()).pathname.startsWith("/api/dev11/")) privateProfileRequests++;
+      });
+      const profile = await other.goto(base + "/me", { waitUntil: "domcontentloaded" });
+      assert.equal(profile.status(), 200);
+      const link = other.getByRole("link", {
+        name: "Måltidsmål och ketonjournal: export och radering",
+      });
+      await link.waitFor();
+      assert.equal(await link.getAttribute("href"), "/kitchen#private-journal");
+      assert.equal(
+        await other.getByRole("button", { name: "Exportera mina uppgifter" }).isVisible(),
+        true,
+      );
+      assert.equal(privateProfileRequests, 0);
+      assert.equal(await other.getByText("7,381 mmol/L").count(), 0);
+      await link.click();
       await other.getByText(paused).waitFor();
+      assert.equal(other.url(), base + "/kitchen#private-journal");
       assert.equal(await other.getByText("7,381 mmol/L").count(), 0);
       assert.equal(
         await other.getByRole("button", { name: "Exportera privata uppgifter" }).count(),
@@ -545,15 +576,73 @@ export async function verifyPrivateJournalBrowser({
         path: join(directory, "synthetic-maintenance-320.png"),
         fullPage: true,
       });
-    }
-    await other.getByRole("button", { name: "Stäng av och radera journalen" }).click();
-    if (pauseMaintenance)
+      report.profileRightsLinkReachedPausedJournal = true;
+
+      async function reloadRights(expectedPaused) {
+        const [response] = await Promise.all([
+          other.waitForResponse(
+            (response) =>
+              response.url() === gate + "/api/dev11/journal" &&
+              response.request().method() === "POST" &&
+              response.request().postDataJSON().action === "read",
+          ),
+          other.getByRole("button", { name: "Läs om", exact: true }).click(),
+        ]);
+        assert.equal(response.status(), 200);
+        assert.match(response.headers()["cache-control"], /no-store/);
+        assert.equal((await response.json()).maintenancePaused === true, expectedPaused);
+      }
+      stage("browser_profile_rights_await_fresh_maintenance");
+      const previousExportCalls = report.browserExportUpstreamCalls;
+      await maintenance.release();
+      await reloadRights(true);
+      assert.equal(
+        await other.getByRole("button", { name: "Exportera privata uppgifter" }).count(),
+        0,
+      );
+      assert.equal(report.browserExportUpstreamCalls, previousExportCalls);
+      stage("browser_profile_rights_export_after_recovery");
+      await maintenance.tick();
+      await reloadRights(false);
+      await other.getByText("7,381 mmol/L", { exact: true }).waitFor();
+      await verifyProtectedExport(
+        other,
+        other.getByRole("region", { name: "Mål och mätningar" }),
+        initialExportFile,
+      );
+      report.profileRightsProtectedExportRecovered = true;
+
+      // Return to the held case so withdrawal is also verified without access.
+      stage("browser_profile_rights_reopen_held_journal");
+      await maintenance.hold();
+      await other.reload({ waitUntil: "domcontentloaded" });
+      await other.getByText(paused).waitFor();
+    } else await other.goto(base + "/kitchen#private-journal");
+    stage("browser_withdrawal_response");
+    const [withdrawal] = await Promise.all([
+      other.waitForResponse(
+        (response) =>
+          response.url() === gate + "/api/dev11/journal" &&
+          response.request().method() === "POST" &&
+          response.request().postDataJSON().action === "disable",
+      ),
+      other.getByRole("button", { name: "Stäng av och radera journalen" }).click(),
+    ]);
+    assert.equal(withdrawal.status(), 200);
+    const revoked = await withdrawal.json();
+    assert.equal(revoked.maintenancePaused === true, Boolean(maintenance));
+    assert.equal(revoked.state.readingsChoice.enabled, false);
+    assert.equal(revoked.state.readings.length, 0);
+    report.browserWithdrawalResponseConfirmed = true;
+    stage("browser_withdrawal_same_tab");
+    if (maintenance)
       await other
         .getByRole("region", { name: "Privat ketonjournal" })
         .getByText("Avstängt")
         .waitFor();
+    stage("browser_withdrawal_other_tab");
     await page.bringToFront();
-    if (pauseMaintenance) {
+    if (maintenance) {
       await panel.getByText(paused).waitFor();
       await journal.getByText("Avstängt").waitFor();
       report.maintenancePausedMobileWithdrawalPassed = true;

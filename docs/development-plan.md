@@ -883,6 +883,19 @@ DEV-11 or real measurements.
   at 320/1280px, and withdrawal with values hidden at 320px. It confirmed
   that resuming requires a fresh tick and cleaned up all fixtures. This
   checks mobile-width behavior, not a physical phone or installed activation.
+- **Profile rights path and export recovery verified in isolation:** at
+  320px, Profile made no journal request before its separate link was used.
+  The link opened a redacted journal during the hold. Explicit release alone
+  did not restore the export button; the subsequent successful synthetic
+  maintenance tick restored a file export with a local receipt. The fixture
+  verified both expected files and no browser download. After reapplying
+  the hold, the server confirmed withdrawal and both tabs showed it. The
+  42-migration fixture passed two synthetic sign-ins, peer denial and
+  complete cleanup. A previous timeout did not recur; no app timeout or
+  protection changed. Twenty focused tests also passed.
+  The [draft rights process](dev-11-safety-and-data-protection.md#draft-rights-process-during-local-interruptions)
+  still needs contact, responsibility and installed verification. No live
+  rights route, retention job or app was changed.
 - **Browser page lifecycle verified in isolation:** the earlier build did
   not clear all private values before `pagehide` returned. With `2312d53`,
   a saved reading and an unsaved goal draft were both absent before the

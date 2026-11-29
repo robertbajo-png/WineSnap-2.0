@@ -108,6 +108,11 @@ client form and verifies Auth and navigation separately. The complete
 repeat passed both test logins, protected export, 320/1280px layout,
 manual hold and withdrawal at 320px, fresh-tick release and cleanup.
 This was not a physical phone or installed-function test.
+The isolated 320px Profile rights path opens the held journal without
+exposing values, denies export until a fresh tick and recovers owner-only
+Windows export. The focused repeat confirmed withdrawal after re-hold in
+both tabs, real synthetic sign-in, peer denial and fixture cleanup.
+The draft interruption process is not a verified contact or live rights route.
 Revision `2312d53` clears readings and drafts before simulated browser
 page-hide and hidden-tab events return; a new server read on return still
 honors the hold. The complete isolated browser run and source CI passed.

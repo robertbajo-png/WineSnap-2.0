@@ -91,9 +91,14 @@ export async function openPrivateJournalExportFixture(parent) {
   }
   return {
     write,
-    async read(name) {
+    async read(name, { priorFile } = {}) {
       assert.ok(privateJournalExportName.test(name));
-      assert.deepEqual((await readdir(directory)).sort(), ["inherited", name]);
+      const expected = ["inherited", name];
+      if (priorFile !== undefined) {
+        assert.ok(privateJournalExportName.test(priorFile) && priorFile !== name);
+        expected.push(priorFile);
+      }
+      assert.deepEqual((await readdir(directory)).sort(), expected.sort());
       const path = join(directory, name);
       await windowsFixture(
         "$null=Assert-OwnedJournalPrivate $env:WINESNAP_FIXTURE_PATH $false",
