@@ -244,12 +244,12 @@ other or permission for broader use. See [GDPR Articles 2, 4, 6, 7, 9 and 13](ht
   did not prove encryption, swap, snapshot or sync protection. The runtime
   job and its independent recovery state are not enrolled. Missing protection
   or stale control state is a no-go for live data, not an accepted residual risk.
-- **Export destination is a delivery gap.** The [current download](../src/features/private-journal/useJournal.ts)
-  is ordinary, unencrypted JSON, and its destination is set by the browser.
-  Consent copy alone cannot prove the location. Before activation, demonstrate
-  a supported local export path on a protected, non-synced volume with a
-  synthetic export, and retain a viable rights process when export is paused.
-  The app cannot withdraw or erase a separately saved copy.
+- **Export destination must be verified on the installed host.** The
+  browser-selected download was replaced in source by the
+  [protected local save](owned-private-journal.md#protected-local-export).
+  Before activation, verify the installed destination on a protected,
+  non-synced volume with a synthetic export, and retain a viable rights
+  process when export is paused. The app cannot erase a separately saved copy.
 
 This is a product release check even if a purely personal use is established.
 If GDPR applies, the operator must record the actual screening decision and
@@ -276,9 +276,9 @@ prior consultation is required.
   Separate encrypted local backups may contain a copy that can be used for
   recovery for up to seven days from capture, but not to bring back withdrawn,
   deleted or expired entries. Cleanup runs when maintenance can complete."
-- **Export:** "A download is a separate, unencrypted JSON file. Save it only
-  in a protected local folder that does not sync. Removing data from the
-  journal does not remove a file that you downloaded."
+- **Export:** "Export saves a separate JSON file in your private local export
+  folder. The file itself is not encrypted. Removing data from the journal
+  does not remove any file you have exported or copied."
 
 Before delivery, fill in the approved responsibility and rights contact,
 purposes and basis where applicable, recipients and transfers, retention of

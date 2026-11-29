@@ -1,15 +1,52 @@
 import { createServer } from "node:http";
+import {
+  createWindowsPrivateJournalExportWriter,
+  privateJournalExportName,
+  privateJournalReplyLimit,
+} from "./owned-private-journal-export.mjs";
 
 export const privateJournalOrigin = "http://127.0.0.1:5218";
 const paths = new Set(["/api/dev11/journal", "/api/dev11/export"]);
 const allowedHeaders = new Set(["authorization", "content-type"]);
 const loopbackOrigin = /^http:\/\/127\.0\.0\.1:\d{1,5}$/;
 
+async function readReply(response) {
+  if (!response.body) throw new Error("Missing private journal response");
+  const reader = response.body.getReader();
+  const chunks = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return Buffer.concat(chunks, bytes);
+      bytes += value.length;
+      if (bytes > privateJournalReplyLimit) throw new Error("Private journal response too large");
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+function isExportReply(response, bytes) {
+  if (response.headers.get("content-type")?.split(";")[0] !== "application/json") return false;
+  const document = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  return (
+    document?.version === 1 &&
+    Object.keys(document).length === 3 &&
+    Object.hasOwn(document, "goal") &&
+    Array.isArray(document.readings) &&
+    document.readings.length <= 600
+  );
+}
+
 export async function openDev11Loopback({
   proof,
   upstream = "http://127.0.0.1:5212",
   pageOrigin = "http://127.0.0.1:5212",
   port = 5218,
+  writeExport,
 }) {
   if (!/^[a-f0-9]{64}$/.test(proof) || ![upstream, pageOrigin].every((s) => loopbackOrigin.test(s)))
     throw new Error("Private journal requires a pinned loopback boundary");
@@ -47,7 +84,13 @@ export async function openDev11Loopback({
     if (!/^Bearer [a-zA-Z0-9._-]{20,4096}$/.test(auth ?? "")) return end(401);
     if (req.headers["content-type"]?.split(";")[0].trim() !== "application/json") return end(415);
     if (Number(req.headers["content-length"]) > 4096) return end(413);
+    const exportRequest = req.url === "/api/dev11/export";
+    if (exportRequest && typeof writeExport !== "function") return end(503);
     const client = new AbortController();
+    const signal = AbortSignal.any([
+      client.signal,
+      AbortSignal.timeout(exportRequest ? 40000 : 20000),
+    ]);
     res.on("close", () => client.abort());
     void (async () => {
       try {
@@ -58,25 +101,50 @@ export async function openDev11Loopback({
           if (bytes > 4096) return end(413);
           chunks.push(chunk);
         }
-        const result = await fetch(upstream + req.url, {
-          method: "POST",
-          headers: {
-            Authorization: auth,
-            "Content-Type": "application/json",
-            "X-WineSnap-Dev11-Proof": proof,
-          },
-          body: Buffer.concat(chunks),
-          cache: "no-store",
-          signal: AbortSignal.any([client.signal, AbortSignal.timeout(20000)]),
-          redirect: "error",
-        });
+        const body = Buffer.concat(chunks);
+        const submit = () =>
+          fetch(upstream + req.url, {
+            method: "POST",
+            headers: {
+              Authorization: auth,
+              "Content-Type": "application/json",
+              "X-WineSnap-Dev11-Proof": proof,
+            },
+            body,
+            cache: "no-store",
+            signal,
+            redirect: "error",
+          });
+        const result = await submit();
         if (![200, 400, 401, 403, 404, 409, 429, 503].includes(result.status)) return end(503);
         if (!result.ok) {
           await result.body?.cancel();
           return end(result.status);
         }
-        const payload = Buffer.from(await result.arrayBuffer());
-        if (payload.length > 256 * 1024 || res.destroyed) return end(503);
+        let payload = await readReply(result);
+        signal.throwIfAborted();
+        if (exportRequest) {
+          if (!isExportReply(result, payload)) return end(503);
+          let confirmed = false;
+          const name = await writeExport(payload, {
+            signal,
+            async confirm() {
+              signal.throwIfAborted();
+              const current = await submit();
+              if (current.status !== 200) {
+                await current.body?.cancel();
+                return false;
+              }
+              const latest = await readReply(current);
+              confirmed = isExportReply(current, latest) && latest.equals(payload);
+              return confirmed;
+            },
+          });
+          if (!confirmed) return end(409);
+          if (typeof name !== "string" || !privateJournalExportName.test(name)) return end(503);
+          payload = JSON.stringify({ file: name });
+        }
+        signal.throwIfAborted();
         res.setHeader("Content-Type", "application/json; charset=utf-8");
         res.writeHead(result.status);
         res.end(payload);
@@ -85,7 +153,7 @@ export async function openDev11Loopback({
       }
     })();
   });
-  server.setTimeout(25000, (socket) => socket.destroy());
+  server.setTimeout(45000, (socket) => socket.destroy());
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen({ host: "127.0.0.1", port, exclusive: true }, () => {
@@ -94,4 +162,9 @@ export async function openDev11Loopback({
     });
   });
   return server;
+}
+
+export function openOwnedWindowsDev11Loopback(proof) {
+  if (process.platform !== "win32") throw new Error("An owned Windows installation is required");
+  return openDev11Loopback({ proof, writeExport: createWindowsPrivateJournalExportWriter() });
 }

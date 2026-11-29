@@ -33,8 +33,39 @@ abandoned hosted test untouched.
   correction cannot extend it. All values and private drafts are cleared on
   browser scope changes rather than queued offline.
 - The Profile rights view links to the local export. The ordinary export is
-  unchanged. The journal export is a separate explicit JSON download, never a
-  share link. A file the owner saves is a separate copy.
+  unchanged. The journal export is a separate explicit local JSON save, never
+  a share link. A saved file is a separate owner-managed copy.
+
+## Protected Local Export
+
+The source bridge uses `openOwnedWindowsDev11Loopback` for the intended Windows
+deployment. The writer is bound to `%USERPROFILE%\WineSnapOwned\private-journal-exports`.
+A request cannot select, create or switch that directory. The operator must
+verify and provision it before an approved activation. The native verifier
+requires a fixed non-redirected local path, a protected owner/System-only ACL
+and inheritable private file permissions. It refuses a missing or unprepared
+folder. This is a directory/access check, not proof of BitLocker or that a
+separate backup agent excludes the file.
+
+The bridge authenticates the export through the existing server path, bounds
+the snapshot in memory, verifies the destination, then asks the server to
+authorize the same snapshot again. A refusal at that check, a changed result,
+an observed abort before publication or an unsafe destination stops the save. An
+exclusive write stays within the verified folder and publishes only the
+complete file; it never overwrites another export. The web client receives
+only a filename receipt and has no browser download fallback. The separately
+requested JSON has no file-level encryption and is not deleted by journal
+withdrawal. The routine does not touch the ordinary export or backup paths.
+
+The focused bridge/domain checks and a disposable Windows fixture verified
+private file access, an inherited-only directory refusal, no new file on a
+denied publication and cleanup. The combined test passed the database and
+vault checks but hit the original PowerShell startup deadline before the
+browser phase. With a bounded export-only allowance, the separate synthetic
+browser run passed real fixture logins, the owner-only file and receipt, no
+browser download, no horizontal overflow at 320 and 1280 px, and cleanup.
+The installed `e24c42d` configuration remains dormant; the new bridge and
+export destination are not installed or active.
 
 ## Recovery Boundary
 

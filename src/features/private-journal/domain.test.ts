@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   compareMealGoal,
   journalCommand,
+  journalExportReceipt,
   journalReply,
   mealGoal,
   reading,
@@ -59,6 +60,18 @@ describe("private journal input", () => {
     expect(localTimeOffsets("2026-03-29T02:30", spring)).toEqual([]);
     expect(localTimeOffsets("2026-02-30T02:30", fallback)).toEqual([]);
   });
+});
+
+it("accepts only a local export receipt, never a destination or reading payload", () => {
+  const file = "winesnap-journal-20261129-100000-" + "f".repeat(32) + ".json";
+  expect(journalExportReceipt.parse({ file })).toEqual({ file });
+  for (const invalid of [
+    { file: "..\\" + file },
+    { file, readings: [] },
+    { file, location: "Downloads" },
+  ]) {
+    expect(journalExportReceipt.safeParse(invalid).success).toBe(false);
+  }
 });
 
 it("compares only a quantified, complete estimate per meal and does not invent a daily total", () => {

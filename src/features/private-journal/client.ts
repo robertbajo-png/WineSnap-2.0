@@ -1,5 +1,10 @@
 import { accountAccessToken, type AccountWriteScope } from "@/lib/accountWriteScope";
-import { journalReply, journalSnapshot, type JournalCommand, type JournalState } from "./domain";
+import {
+  journalExportReceipt,
+  journalReply,
+  type JournalCommand,
+  type JournalState,
+} from "./domain";
 import { canOpenPrivateJournal, privateJournalEndpoint } from "./feature";
 
 export class JournalRequestError extends Error {
@@ -25,7 +30,7 @@ async function call(
     redirect: "error",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + access },
     body: JSON.stringify(body),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(21000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(path === "export" ? 41000 : 21000)]),
   });
   if (!response.ok) throw new JournalRequestError(response.status);
   const result: unknown = await response.json();
@@ -46,7 +51,7 @@ export async function exportJournal(
   scope: AccountWriteScope,
   signal: AbortSignal,
 ) {
-  return journalSnapshot.parse(
+  return journalExportReceipt.parse(
     await call(
       "export",
       {

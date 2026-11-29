@@ -761,9 +761,16 @@ DEV-11 or real measurements.
   identifies missing disclosure about encrypted backup and cleartext export.
   The browser-controlled destination is not proof of protected local export.
   Neither the draft nor the technical audit authorizes activation.
+- **Protected local export in source:** the
+  [Windows export writer](owned-private-journal.md#protected-local-export)
+  refuses an unverified destination and rechecks authorization before saving
+  a complete file. Focused tests, a separate Windows ACL proof and an isolated
+  browser run with two synthetic accounts passed. At 320/1280 px the owner
+  got only a filename receipt, and no browser download occurred. Cleanup
+  passed. No installed export directory, runtime or account choice changed.
 - Next: keep both choices off. Before real activation, resolve host and
-  impact evidence, prove the export destination/rights process, approve the
-  actual notice and obtain separate owner approval.
+  impact evidence, prove the installed export destination/rights process,
+  approve the actual notice and obtain separate owner approval.
   Only then verify the installed retention controls with synthetic data
   before allowing separate opt-ins. Do not reopen the tunnel for this work.
 - Separate real measurements by method/unit/time from meal estimates and ordinary

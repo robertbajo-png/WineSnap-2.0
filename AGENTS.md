@@ -72,9 +72,11 @@ exclusions are unresolved. Do not change Windows settings to clear this gate.
 No job or runtime bridge is installed; leave DEV-11 off and keep its SQL
 separate from the ordinary ledger. The activation impact and notice draft in
 `docs/dev-11-safety-and-data-protection.md` is not approved. Before seeking
-separate activation approval, resolve host/impact evidence and verify a
-protected local export destination and the actual notice. Verified installed
-retention and each account's opt-in are required before real collection.
+separate activation approval, resolve host/impact evidence and verify the
+actual notice and protected local export destination. The new bounded Windows
+writer and receipt passed isolated Windows and browser tests; the installed
+app is unchanged. Verified installed retention and each account's opt-in are
+required before real collection.
 
 Previous handoff: DEV-08 was installed and accepted on the owned Windows app.
 The approved window on November 24 verified a fresh encrypted backup and its

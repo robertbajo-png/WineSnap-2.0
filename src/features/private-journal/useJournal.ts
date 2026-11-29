@@ -6,6 +6,7 @@ export function useJournal(owner: string, offline: boolean) {
   const [data, setData] = useState<Awaited<ReturnType<typeof sendJournal>>>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [exportedFile, setExportedFile] = useState<string>();
   const channel = useRef<BroadcastChannel | null>(null);
   const request = useRef<AbortController | null>(null);
   const clear = useCallback(() => {
@@ -13,6 +14,7 @@ export function useJournal(owner: string, offline: boolean) {
     request.current = null;
     setData(undefined);
     setBusy(false);
+    setExportedFile(undefined);
   }, []);
 
   const run = useCallback(
@@ -25,6 +27,7 @@ export function useJournal(owner: string, offline: boolean) {
       const update = command !== "export" && command.action !== "read";
       setBusy(true);
       setError("");
+      setExportedFile(undefined);
       if (command !== "export" && command.action === "disable") setData(undefined);
       try {
         if (command === "export") {
@@ -33,19 +36,9 @@ export function useJournal(owner: string, offline: boolean) {
             (!exportState.goalChoice.enabled && !exportState.readingsChoice.enabled)
           )
             return false;
-          const result = await exportJournal(exportState, scope, abort.signal);
+          const { file } = await exportJournal(exportState, scope, abort.signal);
           if (!current()) return false;
-          const url = URL.createObjectURL(
-            new Blob([JSON.stringify(result, null, 2)], { type: "application/json" }),
-          );
-          try {
-            const link = document.createElement("a");
-            link.href = url;
-            link.download = "winesnap-privat-journal.json";
-            link.click();
-          } finally {
-            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-          }
+          setExportedFile(file);
         } else {
           const next = await sendJournal(command, scope, abort.signal);
           if (!current()) return false;
@@ -126,5 +119,12 @@ export function useJournal(owner: string, offline: boolean) {
     return () => window.clearTimeout(timer);
   }, [clear, data, offline, run]);
 
-  return { state: data?.state, maintenancePaused: data?.maintenancePaused, busy, error, run };
+  return {
+    state: data?.state,
+    maintenancePaused: data?.maintenancePaused,
+    busy,
+    error,
+    exportedFile,
+    run,
+  };
 }

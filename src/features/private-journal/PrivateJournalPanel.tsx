@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, type FormEvent } from "react";
-import { Download, Pencil, Trash2, X } from "lucide-react";
+import { Pencil, Save, Trash2, X } from "lucide-react";
 import type { RecipeVersion } from "../kitchen/domain";
 import {
   journalConsentVersion,
@@ -352,7 +352,7 @@ export function PrivateJournalPanel({
   offline: boolean;
   versions: RecipeVersion[];
 }) {
-  const { state, maintenancePaused, busy, error, run } = useJournal(owner, offline);
+  const { state, maintenancePaused, busy, error, exportedFile, run } = useJournal(owner, offline);
   return (
     <section className="journal" aria-labelledby="journal-heading">
       <h1 id="journal-heading">Mål och mätningar</h1>
@@ -473,9 +473,17 @@ export function PrivateJournalPanel({
                 disabled={busy}
                 onClick={() => void run("export", state)}
               >
-                <Download size={18} aria-hidden /> Exportera privata uppgifter
+                <Save size={18} aria-hidden /> Exportera privata uppgifter
               </button>
-              <p className="journal-muted">En sparad fil är en separat kopia.</p>
+              <p className="journal-muted">
+                JSON-filen är okrypterad och sparas som en separat kopia i den privata exportmappen.
+              </p>
+              {exportedFile && (
+                <p className="journal-muted journal-export-result" role="status">
+                  Sparad i <code>WineSnapOwned\private-journal-exports</code>:{" "}
+                  <code>{exportedFile}</code>
+                </p>
+              )}
             </section>
           )}
         </>

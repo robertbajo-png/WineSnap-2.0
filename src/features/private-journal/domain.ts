@@ -101,6 +101,10 @@ export const journalSnapshot = z.strictObject({
   readings: z.array(z.strictObject({ id: uuid, reading })).max(journalLimit),
 });
 
+export const journalExportReceipt = z.strictObject({
+  file: z.string().regex(/^winesnap-journal-\d{8}-\d{6}-[a-f0-9]{32}\.json$/),
+});
+
 export type JournalCommand = z.infer<typeof journalCommand>;
 export type JournalState = z.infer<typeof journalState>;
 export type StoredReading = z.infer<typeof storedReading>;

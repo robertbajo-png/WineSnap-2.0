@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { openDev11Loopback } from "./owned-dev11-loopback.mjs";
 import { createPlanningDatabaseFixture } from "./planning-database-browser.mjs";
+import { openPrivateJournalExportFixture } from "./private-journal-export-fixture.mjs";
 
 const base = "http://127.0.0.1:5291";
 const gate = "http://127.0.0.1:5292";
@@ -60,7 +61,7 @@ export async function verifyPrivateJournalBrowser({
       ),
     ).href
   );
-  let proxy, upstream, bridge, web, browser;
+  let proxy, upstream, bridge, web, browser, exportFixture;
   let cleanup = true;
   try {
     await stop(await listen(createServer(), 5291));
@@ -117,11 +118,15 @@ export async function verifyPrivateJournalBrowser({
         })();
       }),
     );
+    report.phase = "browser_private_export_directory";
+    await mkdir(directory, { recursive: true });
+    exportFixture = await openPrivateJournalExportFixture(directory);
     bridge = await openDev11Loopback({
       proof,
       upstream: address(upstream),
       pageOrigin: base,
       port: 5292,
+      writeExport: exportFixture.write,
     });
     assert.equal(
       (
@@ -271,17 +276,30 @@ export async function verifyPrivateJournalBrowser({
     await journal.getByText("Inga sparade mätvärden för metoden.").waitFor();
     assert.equal(await journal.getByText("7,381 mmol/L").count(), 0);
     await journal.getByRole("radio", { name: "Blod" }).check();
-    await Promise.all([
-      page.waitForEvent("download").then(async (download) => {
-        const data = JSON.parse(await readFile(await download.path(), "utf8"));
-        assert.equal(data.version, 1);
-        assert.equal(data.readings.length, 1);
-        assert.equal(data.readings[0].reading.unit, "mmol/L");
-        assert.equal(data.readings[0].reading.value, "7.381");
-        await download.delete();
-      }),
+    let browserDownloads = 0;
+    page.on("download", () => {
+      browserDownloads++;
+    });
+    const [exportResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url() === gate + "/api/dev11/export" && response.request().method() === "POST",
+      ),
       panel.getByRole("button", { name: "Exportera privata uppgifter" }).click(),
     ]);
+    assert.equal(exportResponse.status(), 200);
+    assert.match(exportResponse.headers()["cache-control"], /no-store/);
+    assert.equal(exportResponse.headers()["content-disposition"], undefined);
+    const receipt = await exportResponse.json();
+    assert.deepEqual(Object.keys(receipt), ["file"]);
+    await panel.getByRole("status").filter({ hasText: receipt.file }).waitFor();
+    const data = await exportFixture.read(receipt.file);
+    assert.equal(data.version, 1);
+    assert.equal(data.readings.length, 1);
+    assert.equal(data.readings[0].reading.unit, "mmol/L");
+    assert.equal(data.readings[0].reading.value, "7.381");
+    assert.equal(browserDownloads, 0);
+    report.protectedLocalExportPassed = true;
     const clientStores = await page.evaluate(async () => ({
       local: JSON.stringify(localStorage),
       session: JSON.stringify(sessionStorage),
@@ -300,7 +318,6 @@ export async function verifyPrivateJournalBrowser({
         !clientStores.session.includes("7.381") &&
         !clientStores.cachedHealth,
     );
-    await mkdir(directory, { recursive: true });
     for (const [width, height] of [
       [320, 760],
       [1280, 900],
@@ -385,6 +402,10 @@ export async function verifyPrivateJournalBrowser({
       });
     for (const server of [bridge, upstream, proxy])
       await stop(server).catch(() => {
+        cleanup = false;
+      });
+    if (exportFixture)
+      await exportFixture.close().catch(() => {
         cleanup = false;
       });
     if (web?.pid && web.exitCode === null && web.signalCode === null) {
