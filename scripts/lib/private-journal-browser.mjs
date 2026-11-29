@@ -99,6 +99,8 @@ export async function verifyPrivateJournalBrowser({
     upstream = await listen(
       createServer((req, res) => {
         void (async () => {
+          const exportRequest = req.url === "/api/dev11/export";
+          const started = performance.now();
           try {
             const chunks = [];
             for await (const chunk of req) chunks.push(chunk);
@@ -109,11 +111,17 @@ export async function verifyPrivateJournalBrowser({
                 body: Buffer.concat(chunks),
               }),
             );
+            if (exportRequest) report.browserExportUpstreamStatus = response.status;
             res.writeHead(response.status, Object.fromEntries(response.headers));
             res.end(Buffer.from(await response.arrayBuffer()));
           } catch {
             if (!res.headersSent) res.writeHead(500);
             res.end();
+          } finally {
+            if (exportRequest) {
+              report.browserExportUpstreamCalls = (report.browserExportUpstreamCalls ?? 0) + 1;
+              report.browserExportUpstreamLastMs = Math.round(performance.now() - started);
+            }
           }
         })();
       }),
@@ -126,7 +134,25 @@ export async function verifyPrivateJournalBrowser({
       upstream: address(upstream),
       pageOrigin: base,
       port: 5292,
-      writeExport: exportFixture.write,
+      async writeExport(bytes, { signal, confirm }) {
+        const started = performance.now();
+        report.browserExportWriterReached = true;
+        try {
+          return await exportFixture.write(bytes, {
+            signal,
+            confirm() {
+              report.browserExportReauthorizationReached = true;
+              return confirm();
+            },
+          });
+        } catch (error) {
+          report.browserExportWriterAborted = signal.aborted;
+          report.browserExportVerifierInterrupted = error?.killed === true;
+          throw error;
+        } finally {
+          report.browserExportWriterMs = Math.round(performance.now() - started);
+        }
+      },
     });
     assert.equal(
       (
@@ -295,6 +321,7 @@ export async function verifyPrivateJournalBrowser({
       await page.screenshot({
         path: join(directory, `synthetic-notice-${width}.png`),
         fullPage: true,
+        style: ".pilot-nav { visibility: hidden; }",
       });
     }
     await page.setViewportSize({ width: 360, height: 844 });

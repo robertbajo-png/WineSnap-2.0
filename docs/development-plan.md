@@ -795,6 +795,16 @@ DEV-11 or real measurements.
   access was denied and VSS metadata was unavailable. Synthetic checks cover
   denied, absent, non-local and partly encrypted results. Live Docker/WSL
   backing, application dumps, snapshot and sync exclusions are still open.
+- **Swedish technical notice prepared for review:** source `3a047fd` explains
+  local recovery, retained export files and saved choice metadata before the
+  two independent controls. The [draft](dev-11-safety-and-data-protection.md#notice-draft-for-review)
+  is not a complete notice or approval. A distinct approved version will
+  need to match the client, server and installed SQL before any real opt-in.
+  The isolated 320px and 1280px browser run verified the text before both
+  unchecked choices, description order and keyboard activation. After an
+  initial export 503, a repeat on the same compiled app passed protected
+  export, withdrawal, peer denial and cleanup. The 503 cause is not known;
+  no product timeout or protection was relaxed.
 - Next: keep both choices off. Before real activation, resolve host and
   impact evidence, prove the installed export destination/rights process,
   approve the actual notice and obtain separate owner approval.

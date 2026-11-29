@@ -74,7 +74,12 @@ small system dump target to the Windows volume. VSS and BitLocker evidence
 remain unavailable without a separate elevated read-only check.
 No job or runtime bridge is installed; leave DEV-11 off and keep its SQL
 separate from the ordinary ledger. The activation impact and notice draft in
-`docs/dev-11-safety-and-data-protection.md` is not approved. Before seeking
+`docs/dev-11-safety-and-data-protection.md` is not approved. The Swedish draft
+in `3a047fd` discloses recovery, export and the two independent choices before
+opt-in. The isolated 320px/1280px checks and full repeat passed with synthetic
+accounts; an earlier export 503 did not recur and was not diagnosed. Keep
+consent version `1` synthetic until the approved copy has its own version
+in the client, server and SQL. Before seeking
 separate activation approval, resolve host/impact evidence and verify the
 actual notice and protected local export destination. The new bounded Windows
 writer and receipt passed isolated Windows and browser tests; the installed

@@ -366,6 +366,18 @@ the owned app was not replaced; the refresh needs its own approval window.
   rerun passed both real synthetic logins, the 320px/1280px layout checks,
   goal comparisons, manual save and export, method separation, offline
   clearing, cross-tab withdrawal, peer denial and cleanup.
+- The Swedish technical disclosure from `3a047fd` was built and tested with
+  the same 42-migration disposable backend. At 320px and 1280px both controls
+  started unchecked; the technical terms preceded them, each description
+  was associated with its checkbox, and keyboard selection affected only the
+  intended choice. Both captures were reviewed. The fixed navigation was
+  hidden only during the full-page notice captures. The first run passed the
+  disclosure checks but stopped on an export 503. The repeat used the same
+  compiled app and recorded only timings and statuses: both upstream export
+  checks succeeded, the private file and receipt matched, withdrawal and peer
+  denial passed, and both synthetic accounts and the stack were cleaned up.
+  The initial cause was not established. Neither the notice nor the installed
+  runtime is approved for real measurements.
 - The final combined run repeated the database, actual dump, selective
   recovery, late export and deletion checks; the dark Kitchen passed at
   320px and 1280px with two real synthetic logins. Both viewports were
