@@ -857,6 +857,11 @@ DEV-11 or real measurements.
   fresh tick after explicit release. Both synthetic stacks cleaned up. See
   the [maintenance gate](owned-private-journal.md#maintenance-gate).
   Nothing was installed, enabled or changed in the ordinary ledger.
+- **Manual-hold browser follow-up pending:** the isolated run passed the
+  database, vault and late-export checks, but timed out at synthetic login
+  before the 320px manual-hold check. Browser and database cleanup passed.
+  Investigate the submit/Auth/navigation boundary before claiming the
+  new mobile result. Quality and Database Safety passed for `b6bed8a`.
 - Next: keep both choices off. A dormant refresh requires its own approved
   backup, isolated restore and update window. Before real activation, resolve
   host and impact evidence, prove the installed export destination/rights process,

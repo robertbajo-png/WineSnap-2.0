@@ -178,6 +178,14 @@ new tick after explicit release, and recovered after the existing lease and
 vault failure drills. Both 42-migration fixtures cleaned up. No scheduled
 task was registered and the held operations SQL was not installed.
 
+The isolated `--retention-browser` attempt passed the 42 migrations,
+operator/vault recovery and late-export checks, then timed out at
+`browser_submit_login` before reaching the journal. Browser and database
+cleanup passed. The new hold was not exercised at mobile width in this
+attempt. Distinguish submit, the fixture Auth reply and navigation on the
+next browser run; do not count the previous maintenance-pause screenshots
+as evidence for the new manual hold.
+
 While paused, already signed-in owners can see their existing on/off choices
 and turn off either feature through its existing, revisioned deletion action.
 This requires the database to be reachable; a failed request does not confirm deletion.

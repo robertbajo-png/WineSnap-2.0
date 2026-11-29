@@ -94,6 +94,9 @@ compiled runtime and native unscheduled job proved that the hold survives
 maintenance, invalidates prepared replies across release, and keeps
 withdrawal available. Only explicit local review and a fresh successful tick
 can reopen access; leave the installed journal off.
+The separate mobile-width hold check timed out at synthetic login before
+reaching the journal, and the fixture cleaned up. Verify that flow before
+claiming new browser acceptance; CI and the server and job checks passed.
 No job or runtime bridge is installed; leave DEV-11 off and keep its SQL
 separate from the ordinary ledger. The activation impact and notice draft in
 `docs/dev-11-safety-and-data-protection.md` is not approved. The Swedish draft
