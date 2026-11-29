@@ -707,6 +707,10 @@ DEV-11 or real measurements.
   and export. Stale health denied content and export but allowed withdrawal.
   Missing proof, invalid login/unit, peer denial and cleanup passed. No runtime
   flag, account, job or data on the installed app was changed.
+- **Build flag regression coverage updated:** GitHub Quality on `02ce2ba`
+  found two assertions tied to the old placement of build flags. The tests now
+  check both the shared helper's output and its wiring, including the journal
+  staying off. All 37 focused tests passed; the dormant approval gate is unchanged.
 - **Protected Windows storage rehearsed:** the test-only vault passed
   CurrentUser DPAPI reopen across processes, owner-only ACL, exact timestamp
   bytes, seven-day restore cutoff independent of file time and maintenance,

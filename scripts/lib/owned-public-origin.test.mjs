@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   ownedPublicOriginSettings,
   selectOwnedPublicOrigin,
   localOwnedFixtureConfirmation,
 } from "./owned-public-origin.mjs";
+import { ownedWebBuildFlags } from "./owned-web-build.mjs";
 
 const origin = "https://winesnap.boleoai.se";
 describe("owned app hostname staging", () => {
@@ -105,6 +106,27 @@ describe("owned app hostname staging", () => {
     expect(manager).toContain('installedWeb?.Config.Labels["winesnap.public-origin"] ?? ""');
     expect(manager).toContain("`winesnap.public-origin=${publicOrigin}`");
     expect(manager).toContain("...originSettings.auth");
-    expect(manager).toContain("...originSettings.build");
+    expect(manager).toMatch(
+      /const flags = ownedWebBuildFlags\(\{[^}]*\boriginBuild: originSettings\.build,/,
+    );
+
+    vi.stubEnv("VITE_OWNED_PUBLIC_ORIGIN", "https://foreign.example.org");
+    vi.stubEnv("VITE_SUPABASE_URL", "https://foreign.example.org");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "inherited-fixture-key");
+    try {
+      const anon = "sb_publishable_synthetic";
+      const local = ownedWebBuildFlags({ anon, originBuild: ownedPublicOriginSettings().build });
+      const approved = ownedWebBuildFlags({
+        anon,
+        originBuild: ownedPublicOriginSettings(origin).build,
+      });
+      expect(local).not.toHaveProperty("VITE_OWNED_PUBLIC_ORIGIN");
+      expect(local.VITE_SUPABASE_URL).toBe("http://127.0.0.1:54323");
+      expect(local.VITE_SUPABASE_PUBLISHABLE_KEY).toBe(anon);
+      expect(approved).toEqual({ ...local, VITE_OWNED_PUBLIC_ORIGIN: origin });
+      expect(approved.VITE_PRIVATE_JOURNAL_ENABLED).toBe("false");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

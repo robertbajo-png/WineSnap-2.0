@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { planningMigration } from "./owned-planning-preflight.mjs";
+import { ownedWebBuildFlags } from "./owned-web-build.mjs";
 import {
   assessPantryLedger,
   guardOwnedPantryBatch,
@@ -233,7 +234,14 @@ describe("owned DEV-07 update preflight", () => {
       /report\.pantryRestSchemaVerified = true;[\s\S]+?buildOwnedWeb\(\{ originSettings, pilotUi, pantryEnabled,[\s\S]+?phase = "pantry_pre_replacement_guard";[\s\S]+?pantryDeliveryChecks\(previousPantryImage\);[\s\S]+?\["rm", "--force", name\("web"\)\]/,
     );
     expect(node).toMatch(
-      /async function buildOwnedWeb\([\s\S]+?VITE_PANTRY_ENABLED: pantryEnabled \? "true" : "false"/,
+      /async function buildOwnedWeb\([\s\S]+?const flags = ownedWebBuildFlags\(\{[^}]*\bpantryEnabled,/,
     );
+  });
+
+  it("emits the pantry build flag from the explicit update choice", () => {
+    for (const pantryEnabled of [undefined, false, true]) {
+      const flags = ownedWebBuildFlags({ anon: "sb_publishable_synthetic", pantryEnabled });
+      expect(flags.VITE_PANTRY_ENABLED).toBe(pantryEnabled ? "true" : "false");
+    }
   });
 });
