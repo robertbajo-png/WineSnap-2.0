@@ -849,6 +849,14 @@ DEV-11 or real measurements.
   excluded both private schemas and the fixture was removed. The exact
   compiled candidate also passed owner-only file export, late-maintenance
   denial and paused withdrawal with synthetic data. No installed changes.
+- **Persistent operator hold verified in isolation:** the separate operations
+  SQL now starts held. The compiled runtime rejected writes, exports and old
+  prepared replies across a hold and fresh release. Withdrawal while held
+  removed readings and kept the separate goal. The native Windows retention
+  job did not release the hold through a successful tick and required a
+  fresh tick after explicit release. Both synthetic stacks cleaned up. See
+  the [maintenance gate](owned-private-journal.md#maintenance-gate).
+  Nothing was installed, enabled or changed in the ordinary ledger.
 - Next: keep both choices off. A dormant refresh requires its own approved
   backup, isolated restore and update window. Before real activation, resolve
   host and impact evidence, prove the installed export destination/rights process,

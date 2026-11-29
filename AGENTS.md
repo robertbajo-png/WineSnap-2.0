@@ -89,6 +89,11 @@ The narrow WER registry check does not cover application crash reporters.
 The read-only Cloud Files probe found the checked local paths outside registered
 sync roots; File History had no configuration file for this owner. Those checks
 do not cover VSS, external backup/sync or the future journal vault and export.
+The source operations SQL starts with a persistent operator hold. An isolated
+compiled runtime and native unscheduled job proved that the hold survives
+maintenance, invalidates prepared replies across release, and keeps
+withdrawal available. Only explicit local review and a fresh successful tick
+can reopen access; leave the installed journal off.
 No job or runtime bridge is installed; leave DEV-11 off and keep its SQL
 separate from the ordinary ledger. The activation impact and notice draft in
 `docs/dev-11-safety-and-data-protection.md` is not approved. The Swedish draft

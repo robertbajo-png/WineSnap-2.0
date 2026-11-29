@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { isolatedPlanningBackend } from "./lib/isolated-planning-backend.mjs";
 import { finishOwnedInput } from "./lib/owned-process-input.mjs";
+import { createOwnedJournalOperator } from "./lib/owned-private-journal-operator.mjs";
 import { createPinnedJournalExecutor } from "./lib/owned-private-journal-psql.mjs";
 
 const [revision, manifestSha256] = process.argv.slice(2);
@@ -100,6 +101,10 @@ try {
   const pin = backend.journalJobPin(
     await sql("SELECT identity FROM winesnap_dev11_control.installation;"),
   );
+  const operator = createOwnedJournalOperator({
+    ...pin,
+    execute: createPinnedJournalExecutor(pin, { isolated: true }),
+  });
   report.phase = "decline_wrong_pinned_image";
   await assert.rejects(
     createPinnedJournalExecutor(
@@ -121,9 +126,18 @@ try {
   assert.ok(
     first.completed && first.healthPublished && first.archiveWritten && first.prunedReadings === 1,
   );
-  assert.equal(await ready(), true);
+  assert.equal(await ready(), false);
   assert.equal(await sql("SELECT count(*) FROM winesnap_dev11_data.reading;"), "0");
   report.firstPruneArchiveAndHealthPassed = true;
+  report.jobCannotReleaseDefaultHold = true;
+
+  report.phase = "explicit_release_requires_fresh_job";
+  assert.equal(await operator.setAccessHold(false), true);
+  assert.equal(await ready(), false);
+  const released = (await invoke("Tick")).tick;
+  assert.ok(released.completed && released.healthPublished && !released.archiveWritten);
+  assert.equal(await ready(), true);
+  report.freshJobAfterExplicitReleasePassed = true;
 
   report.phase = "failed_run_and_early_restart";
   await invoke("HideAnchor");

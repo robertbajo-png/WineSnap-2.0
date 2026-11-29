@@ -5,7 +5,7 @@ import {
   journalDatabasePin,
 } from "./lib/owned-private-journal-psql.mjs";
 
-// Internal pipe only: the scheduled job has no restore or arbitrary SQL operation.
+// Internal pipe only: the scheduled job cannot restore, change the access hold or run arbitrary SQL.
 const isolated = process.argv[2] === "--fixture";
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 const lines = input[Symbol.asyncIterator]();

@@ -4,6 +4,7 @@ SET LOCAL search_path = '';
 CREATE TABLE winesnap_dev11_control.maintenance (
   singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
   installation uuid NOT NULL,
+  access_held boolean NOT NULL DEFAULT true,
   attempt uuid,
   started_at timestamptz,
   checked_at timestamptz,
@@ -13,6 +14,25 @@ CREATE TABLE winesnap_dev11_control.maintenance (
 ALTER TABLE winesnap_dev11_control.maintenance ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON winesnap_dev11_control.maintenance
   FROM PUBLIC, anon, authenticated, authenticator, service_role, winesnap_dev11_api;
+
+CREATE FUNCTION winesnap_dev11_control.set_access_hold(_installation uuid, _held boolean)
+RETURNS boolean LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  IF _held IS NULL THEN RETURN false; END IF;
+  INSERT INTO winesnap_dev11_control.maintenance AS m (installation,access_held)
+    SELECT identity,_held FROM winesnap_dev11_control.installation WHERE identity = _installation
+  ON CONFLICT (singleton) DO UPDATE SET
+    access_held = excluded.access_held, attempt = NULL, started_at = NULL, checked_at = NULL
+    WHERE m.installation = excluded.installation AND m.access_held IS DISTINCT FROM excluded.access_held;
+  IF FOUND THEN
+    -- Retire content prepared before the transition, even after a later fresh tick.
+    UPDATE winesnap_dev11_control.account SET state_stamp = gen_random_uuid();
+  END IF;
+  RETURN EXISTS (
+    SELECT 1 FROM winesnap_dev11_control.maintenance m
+    JOIN winesnap_dev11_control.installation i ON i.identity = m.installation
+    WHERE m.installation = _installation AND m.access_held = _held);
+END $$;
 
 CREATE FUNCTION winesnap_dev11_control.maintenance_begin(_installation uuid)
 RETURNS uuid LANGUAGE sql SET search_path = '' AS $$
@@ -44,7 +64,7 @@ RETURNS timestamptz LANGUAGE sql SET search_path = '' AS $$
   SELECT m.checked_at + interval '75 minutes'
   FROM winesnap_dev11_control.maintenance m
   JOIN winesnap_dev11_control.installation i ON i.identity = m.installation
-  WHERE m.attempt IS NULL AND m.checked_at <= clock_timestamp()
+  WHERE NOT m.access_held AND m.attempt IS NULL AND m.checked_at <= clock_timestamp()
     AND m.checked_at > clock_timestamp() - interval '75 minutes'
   FOR SHARE OF m;
 $$;
@@ -78,10 +98,11 @@ BEGIN
   RETURN winesnap_dev11_control.confirm(_owner,_stamp,_expires);
 END $$;
 
-REVOKE ALL ON FUNCTION winesnap_dev11_control.maintenance_begin(uuid),
+REVOKE ALL ON FUNCTION winesnap_dev11_control.set_access_hold(uuid,boolean),
+  winesnap_dev11_control.maintenance_begin(uuid),
   winesnap_dev11_control.maintenance_pass(uuid,uuid), winesnap_dev11_control.maintenance_deadline(),
   winesnap_dev11_control.guarded_command(uuid,jsonb), winesnap_dev11_control.guarded_confirm(uuid,uuid,timestamptz)
-  FROM PUBLIC, anon, authenticated, authenticator, service_role;
+  FROM PUBLIC, anon, authenticated, authenticator, service_role, winesnap_dev11_api;
 GRANT EXECUTE ON FUNCTION winesnap_dev11_control.guarded_command(uuid,jsonb),
   winesnap_dev11_control.guarded_confirm(uuid,uuid,timestamptz) TO winesnap_dev11_api;
 COMMIT;

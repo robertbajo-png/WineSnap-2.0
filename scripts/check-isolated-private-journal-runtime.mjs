@@ -165,11 +165,25 @@ async function accept() {
   const journalId = await sql("SELECT identity FROM winesnap_dev11_control.installation;");
   const { backendId } = backend.journalJobPin(journalId);
   const operator = createOwnedJournalOperator({ execute: sql, backendId, journalId });
-  const attempt = await operator.begin();
-  assert.ok(attempt);
-  assert.equal(await operator.prune(attempt), 0);
-  // Simulate a healthy tick here; the real vault job is exercised separately.
-  assert.equal(await operator.pass(attempt), true);
+  async function healthyTick() {
+    const attempt = await operator.begin();
+    assert.ok(attempt);
+    assert.equal(await operator.prune(attempt), 0);
+    // Simulate a healthy tick here; the real vault job is exercised separately.
+    assert.equal(await operator.pass(attempt), true);
+  }
+  assert.equal(
+    await sql(`SELECT bool_or(has_function_privilege(role_name::name,
+      'winesnap_dev11_control.set_access_hold(uuid,boolean)','EXECUTE'))
+      FROM (VALUES ('anon'),('authenticated'),('authenticator'),('service_role'),
+      ('winesnap_dev11_api')) AS client_roles(role_name);`),
+    "f",
+  );
+  await healthyTick();
+  assert.equal((await call({ action: "read" })).maintenancePaused, true);
+  assert.equal(await operator.setAccessHold(false), true);
+  assert.equal((await call({ action: "read" })).maintenancePaused, true);
+  await healthyTick();
   let state = await command({ action: "read" });
   assert.ok(state.goalChoice.enabled === false && state.readingsChoice.enabled === false);
   state = await command(enable("goal", state.goalChoice.revision));
@@ -205,6 +219,37 @@ async function accept() {
   await call(exportCommand, { target: "export", account: peerToken, status: 403 });
   report.compiledOwnerAuthWritesAndExportPassed = true;
 
+  stage("manual_hold_and_fresh_release");
+  const prepared = JSON.parse(
+    await sql(`SELECT winesnap_dev11_control.guarded_command('${owner.id}','{"action":"read"}');`),
+  );
+  assert.equal(prepared.status, 200);
+  assert.match(prepared.stamp, /^[a-f0-9-]{36}$/);
+  assert.match(prepared.expiresAt, /^[0-9:T+Z.-]+$/);
+  const confirmPrepared = () =>
+    sql(`SELECT winesnap_dev11_control.guarded_confirm('${owner.id}',
+      '${prepared.stamp}','${prepared.expiresAt}');`);
+  assert.equal(await confirmPrepared(), "t");
+  assert.equal(await operator.setAccessHold(true), true);
+  const held = await call({ action: "read" });
+  assert.equal(held.maintenancePaused, true);
+  assert.deepEqual([held.state.goal, held.state.readings, held.validUntil], [null, [], null]);
+  await call(exportCommand, { target: "export", status: 403 });
+  await call(add, { status: 403 });
+  assert.equal(await confirmPrepared(), "f");
+  await healthyTick();
+  assert.equal((await call({ action: "read" })).maintenancePaused, true);
+  const interrupted = await operator.begin();
+  assert.ok(interrupted);
+  assert.equal(await operator.setAccessHold(true), true);
+  assert.equal(await operator.setAccessHold(false), true);
+  assert.equal(await operator.pass(interrupted), false);
+  assert.equal((await call({ action: "read" })).maintenancePaused, true);
+  await healthyTick();
+  assert.equal(await confirmPrepared(), "f");
+  assert.deepEqual(await command({ action: "read" }), state);
+  report.manualHoldAndFreshReleasePassed = true;
+
   const expireMaintenance = () =>
     sql(
       "UPDATE winesnap_dev11_control.maintenance SET checked_at = clock_timestamp() - interval '76 minutes';",
@@ -225,6 +270,9 @@ async function accept() {
   assert.deepEqual([stale.state.goal, stale.state.readings, stale.validUntil], [null, [], null]);
   await call(exportCommand, { target: "export", status: 403 });
   await call(add, { status: 403 });
+  report.staleRuntimeRedactedPassed = true;
+  await healthyTick();
+  assert.equal(await operator.setAccessHold(true), true);
   state = await command({
     action: "disable",
     feature: "readings",
@@ -234,7 +282,7 @@ async function accept() {
   assert.equal(state.goalChoice.enabled, true);
   assert.equal(await sql("SELECT count(*) FROM winesnap_dev11_data.reading;"), "0");
   assert.equal(await sql("SELECT count(*) FROM winesnap_dev11_data.goal;"), "1");
-  report.staleRuntimeRedactedAndWithdrawalPassed = true;
+  report.withdrawalDuringManualHoldPassed = true;
 }
 
 try {

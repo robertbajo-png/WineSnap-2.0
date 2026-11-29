@@ -287,6 +287,7 @@ async function accept() {
       has_function_privilege('winesnap_dev11_api','winesnap_dev11_control.command(uuid,jsonb)','EXECUTE') OR
       has_function_privilege('winesnap_dev11_api','winesnap_dev11_control.confirm(uuid,uuid,timestamptz)','EXECUTE') OR
       has_function_privilege('winesnap_dev11_api','winesnap_dev11_control.maintenance_pass(uuid,uuid)','EXECUTE') OR
+      has_function_privilege('winesnap_dev11_api','winesnap_dev11_control.set_access_hold(uuid,boolean)','EXECUTE') OR
       has_table_privilege('winesnap_dev11_api','winesnap_dev11_control.maintenance','SELECT');`),
       "f",
     );
@@ -299,6 +300,9 @@ async function accept() {
       "UPDATE winesnap_dev11_control.maintenance SET started_at = clock_timestamp() - interval '6 minutes';",
     );
     assert.equal(await configured.pass(interrupted), false);
+    await checkPaused();
+    assert.equal(await denied.setAccessHold(false), false);
+    assert.equal(await configured.setAccessHold(false), true);
     await checkPaused();
     await sql(`UPDATE winesnap_dev11_control.reading_permit
        SET expires_at = statement_timestamp() - interval '1 second'
@@ -436,11 +440,9 @@ async function accept() {
         feature: "goal",
         revision: state.goalChoice.revision,
       });
-    let afterBrowserPause: string | null = null;
     const pauseMaintenance = operator
       ? async () => {
-          afterBrowserPause = await operator.begin();
-          assert.ok(afterBrowserPause);
+          assert.equal(await operator.setAccessHold(true), true);
         }
       : undefined;
     await verifyPrivateJournalBrowser({
@@ -452,7 +454,13 @@ async function accept() {
       report: evidence,
       pauseMaintenance,
     });
-    if (operator) assert.ok(afterBrowserPause && (await operator.pass(afterBrowserPause)));
+    if (operator) {
+      assert.equal(await operator.setAccessHold(false), true);
+      await checkPaused();
+      const retry = await operator.begin();
+      assert.ok(retry && (await operator.pass(retry)));
+      evidence.browserManualHoldAndFreshReleasePassed = true;
+    }
     state = await command({ action: "read" });
   }
 

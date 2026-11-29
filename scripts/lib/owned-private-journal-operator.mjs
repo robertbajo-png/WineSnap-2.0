@@ -50,6 +50,13 @@ export function createOwnedJournalOperator({ execute, backendId, journalId }) {
     }
   }
   return Object.freeze({
+    async setAccessHold(held) {
+      if (typeof held !== "boolean") throw refuse();
+      const result = await scalar(
+        `SELECT winesnap_dev11_control.set_access_hold(${installation},${held ? "true" : "false"}) WHERE ${bound}`,
+      );
+      return result === "t";
+    },
     async begin() {
       const result = await scalar(
         `SELECT winesnap_dev11_control.maintenance_begin(${installation}) WHERE ${bound}`,

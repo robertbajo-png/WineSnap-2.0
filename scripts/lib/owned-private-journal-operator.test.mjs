@@ -31,3 +31,23 @@ it("requires the exact database acknowledgement, not a truthy string", async () 
   expect(await operator.pass(attempt)).toBe(false);
   expect(await operator.pass(attempt)).toBe(true);
 });
+
+it("changes the access hold only with a boolean and both pinned identities", async () => {
+  const execute = vi.fn().mockResolvedValueOnce("").mockResolvedValueOnce("t");
+  const operator = createOwnedJournalOperator({ execute, backendId, journalId });
+  await expect(operator.setAccessHold("true")).rejects.toThrow(
+    "Private journal operator unavailable",
+  );
+  expect(execute).not.toHaveBeenCalled();
+  expect(await operator.setAccessHold(true)).toBe(false);
+  expect(await operator.setAccessHold(false)).toBe(true);
+  const [hold, resume] = execute.mock.calls.map(([sql]) => sql);
+  expect(hold).toContain(`set_access_hold('${journalId}'::uuid,true)`);
+  expect(resume).toContain(`set_access_hold('${journalId}'::uuid,false)`);
+  for (const sql of [hold, resume]) {
+    expect(sql).toContain(`winesnap_local.installation WHERE id = '${backendId}'`);
+    expect(sql).toContain(
+      `winesnap_dev11_control.installation WHERE identity = '${journalId}'::uuid`,
+    );
+  }
+});

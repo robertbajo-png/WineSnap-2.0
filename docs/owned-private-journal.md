@@ -158,6 +158,26 @@ not re-open the journal. A successful check expires in 75 minutes; schedule
 the separate job hourly, with retries on failure before that deadline. These
 are job timings, not changes to either app or gate login sessions.
 
+An independent operator access hold starts on. A healthy scheduled run
+cannot release it; the job pipe has no such command. The bound local operator
+changes it through a privileged SQL function unavailable to browser and API
+roles. A transition invalidates the current
+maintenance attempt, any existing readiness and prepared response stamps.
+Releasing the hold still requires a fresh successful tick. It does not
+change either account choice, remove data or install a job. Retention work
+can still run while account access is held. Use the hold before an approved
+activation rollback to stop new content-bearing replies while preserving
+withdrawal and erasure; it cannot recall a reply already released.
+
+The compiled disposable runtime verified default denial after a healthy
+tick, manual hold, redacted reads, no export or add while held, and no
+release of a prepared reply after resuming. Withdrawal while held removed
+readings without changing the goal. The native unregistered Windows job
+pruned and captured under the initial hold without opening access, needed a
+new tick after explicit release, and recovered after the existing lease and
+vault failure drills. Both 42-migration fixtures cleaned up. No scheduled
+task was registered and the held operations SQL was not installed.
+
 While paused, already signed-in owners can see their existing on/off choices
 and turn off either feature through its existing, revisioned deletion action.
 This requires the database to be reachable; a failed request does not confirm deletion.
