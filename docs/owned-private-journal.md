@@ -254,6 +254,19 @@ contents anyway.
   schema, unchanged 42-migration ledger, dump exclusion, both blocked
   ingress modes and cleanup all passed again. Thirty focused tests passed.
   This validates the synthetic candidate, not the installed update.
+- `node scripts/check-isolated-private-journal-runtime.mjs` also ran the exact
+  compiled `e24c42d` server routes with a synthetic loopback proof and login
+  role, tmpfs credentials, real disposable GoTrue and PostgreSQL, and an
+  internal-only network with no published ports. Missing proof and invalid
+  authentication were refused. With the eligibility row and legacy schema
+  present but operations absent, the compiled path did not fall back to
+  legacy functions. With maintenance simulated healthy, the eligible owner
+  could choose separately, store and export; the peer could neither read nor
+  export, and a wrong unit was rejected. Stale maintenance hid both kinds of
+  content, refused writes and export and still allowed withdrawal and deletion
+  without deleting the other choice. Cleanup passed. Server activation was
+  scoped to this fixture; this is not installed activation, live job execution,
+  or further device evidence.
 - The `--ordinary-recovery-only` rehearsal restored the filtered dump and
   roles into a fresh networkless PostgreSQL instance. The logical catalog
   and all 79 ordinary relations matched. Both private schemas were absent;

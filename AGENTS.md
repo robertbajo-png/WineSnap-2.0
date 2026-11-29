@@ -48,7 +48,10 @@ database/recovery and responsive browser run passed. The separate dormant
 `PrivateJournalUpdate` path was prepared and rehearsed with the retained
 DEV-10 web image, failure injection and both ingress configurations. It was
 re-pinned to `e24c42d` and rehearsed again, including the compiled guarded
-journal SQL bindings while the feature stayed off. The
+journal SQL bindings while the feature stayed off. A separate run exercised
+that compiled runtime with disposable GoTrue/PostgreSQL and synthetic
+activation: missing/stale maintenance failed closed, owner/peer isolation,
+export and paused withdrawal passed. No installed activation. The
 Windows DPAPI vault, expiry and independent cleanup retries passed in isolation,
 including real disposable PostgreSQL capture and selective restore. The bound
 operator adapter, one Windows maintenance tick, stale-health denial and paused

@@ -700,6 +700,13 @@ DEV-11 or real measurements.
   ordinary data preservation, 42 unchanged migrations, empty-schema reuse,
   dump exclusion, both ingress denials and cleanup passed again. This
   changes the candidate source, not the dormant approval or activation gates.
+- **Compiled route wiring verified separately:** the exact `e24c42d` synthetic
+  server exercised real GoTrue authentication and PostgreSQL in an internal
+  disposable network. It denied access without the operations SQL; with
+  healthy maintenance simulated, it allowed only the eligible owner to save
+  and export. Stale health denied content and export but allowed withdrawal.
+  Missing proof, invalid login/unit, peer denial and cleanup passed. No runtime
+  flag, account, job or data on the installed app was changed.
 - **Protected Windows storage rehearsed:** the test-only vault passed
   CurrentUser DPAPI reopen across processes, owner-only ACL, exact timestamp
   bytes, seven-day restore cutoff independent of file time and maintenance,

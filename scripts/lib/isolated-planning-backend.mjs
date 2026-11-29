@@ -3,7 +3,13 @@ import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { checkOwnedContainer, ownedApi, ownedProject, ownedServices } from "./owned-backend.mjs";
+import {
+  checkOwnedContainer,
+  ownedApi,
+  ownedProject,
+  ownedServices,
+  ownedToken,
+} from "./owned-backend.mjs";
 import {
   ownedRestoreProbeImage,
   inspectOwnedTar,
@@ -91,8 +97,15 @@ for await (const line of lines) {
 
 export function isolatedPlanningBackend(
   report,
-  { meals = false, mealPhotos = false, privateJournal = false, throughMigration } = {},
+  {
+    meals = false,
+    mealPhotos = false,
+    privateJournal = false,
+    journalRuntime = false,
+    throughMigration,
+  } = {},
 ) {
+  assert.ok(!journalRuntime || privateJournal);
   const run = randomBytes(8).toString("hex");
   const names = Object.fromEntries(
     [...services, "restore", "web", "network", "proxy-target", "ingress"].map((s) => [
@@ -186,10 +199,18 @@ export function isolatedPlanningBackend(
       entrypoint,
       args = [],
       networkMode = networkId,
+      networkAlias,
       mealPhotoLabel,
       journalLabel,
     } = {},
   ) {
+    if (networkAlias) {
+      assert.ok(journalRuntime && networkMode === networkId);
+      assert.equal(
+        networkAlias,
+        { db: "winesnap-owned-db", "proxy-target": "winesnap-owned-gateway" }[service],
+      );
+    }
     const id = await output([
       "create",
       "--name",
@@ -199,6 +220,7 @@ export function isolatedPlanningBackend(
       ...(journalLabel ? ["--label", `${journalLabelKey}=${journalLabel}`] : []),
       "--network",
       networkMode,
+      ...(networkAlias ? ["--network-alias", networkAlias] : []),
       "--read-only",
       "--user",
       user,
@@ -234,6 +256,12 @@ export function isolatedPlanningBackend(
     assert.equal(Object.keys(record.HostConfig.PortBindings ?? {}).length, 0);
     assert.notEqual(record.HostConfig.PublishAllPorts, true);
     await command(["start", id]);
+    if (networkAlias) {
+      const networks = (await inspect(["inspect", id])).NetworkSettings.Networks;
+      assert.deepEqual(Object.keys(networks), [names.network]);
+      assert.equal(networks[names.network].NetworkID, networkId);
+      assert.ok(networks[names.network].Aliases.includes(networkAlias));
+    }
     return id;
   }
   async function ready(action) {
@@ -250,6 +278,7 @@ export function isolatedPlanningBackend(
     assert.ok(["db", "restore"].includes(service));
     await start(service, databaseImage, "postgres", {
       networkMode,
+      ...(journalRuntime && service === "db" ? { networkAlias: "winesnap-owned-db" } : {}),
       vars: {
         POSTGRES_USER: "postgres",
         POSTGRES_DB: "postgres",
@@ -867,6 +896,119 @@ export function isolatedPlanningBackend(
     await ready(async () => assert.equal((await webRelay.request("/api/health")).status, 200));
     return id;
   }
+
+  async function rehearsalJournalImage() {
+    const tag = "winesnap-planning-rehearsal:dev11-" + journalWebRevision.slice(0, 7);
+    const candidate = await inspect(["image", "inspect", tag]);
+    assert.equal(candidate.Config.Labels["winesnap.rehearsal"], "dev11");
+    assert.equal(candidate.Config.Labels["winesnap.rehearsal-source"], journalWebRevision);
+    assert.match(candidate.Id, /^sha256:[a-f0-9]{64}$/);
+    return candidate.Id;
+  }
+
+  async function startJournalRuntime() {
+    assert.ok(journalRuntime && privateJournal && serviceRelay && !webRelay);
+    const image = await rehearsalJournalImage();
+    const authProxy = `
+      import { createServer } from 'node:http';
+      createServer(async (req,res) => {
+        if (req.method !== 'GET' || req.url !== '/auth/v1/user') return res.writeHead(404).end();
+        try {
+          const reply = await fetch('http://${names.auth}:9999/user', {
+            headers:{authorization:req.headers.authorization ?? ''},
+            redirect:'error', signal:AbortSignal.timeout(5000),
+          });
+          res.writeHead(reply.status,{'content-type':'application/json'}).end(Buffer.from(await reply.arrayBuffer()));
+        } catch { res.writeHead(502).end(); }
+      }).listen(8080,'0.0.0.0');
+    `;
+    await start("proxy-target", fixtureImages.probe, "node", {
+      networkAlias: "winesnap-owned-gateway",
+      entrypoint: "node",
+      args: ["--input-type=module", "--eval", authProxy],
+    });
+
+    const proof = randomBytes(32).toString("hex");
+    const rolePassword = randomBytes(32).toString("hex");
+    const anon = ownedToken(
+      {
+        version: 1,
+        project: ownedProject,
+        installationId: run + run,
+        dbPassword: password,
+        jwtSecret: sign,
+        cronSecret: randomBytes(32).toString("hex"),
+        privacyCronSecret: randomBytes(32).toString("hex"),
+        issuedAt: Math.floor(Date.now() / 1000),
+      },
+      "anon",
+    );
+    await sql(`ALTER ROLE winesnap_dev11_api LOGIN PASSWORD '${rolePassword}';`);
+    const id = await start("web", image, "node", {
+      vars: {
+        WINESNAP_OWNED_BACKEND_ENABLED: "true",
+        WINESNAP_OWNED_DEV11_ENABLED: "true",
+        SUPABASE_URL: isolatedMealPhotoApi,
+      },
+      tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=4m,mode=0700,uid=1000,gid=1000"],
+    });
+    const network = await inspect(["network", "inspect", networkId]);
+    assert.ok(network.Internal && sameLabels(network.Labels));
+    assert.deepEqual(Object.keys(network.Containers).sort(), containers.map(({ id }) => id).sort());
+    const stageCredentials = `
+      import { mkdir, writeFile } from 'node:fs/promises';
+      let data = '';
+      for await (const chunk of process.stdin) {
+        data += chunk;
+        if (data.length > 8192) process.exit(1);
+      }
+      await mkdir('/tmp/winesnap-dev11',{mode:0o700});
+      await writeFile('/tmp/winesnap-dev11/credentials.json',data,{mode:0o600,flag:'wx'});
+    `;
+    await command(
+      ["exec", "--interactive", id, "node", "--input-type=module", "--eval", stageCredentials],
+      JSON.stringify({ proof, password: rolePassword, anon }),
+    );
+    const runtimeProbe = String.raw`
+      import { createInterface } from 'node:readline';
+      const lines = createInterface({input:process.stdin,crlfDelay:Infinity});
+      for await (const line of lines) {
+        let id;
+        try {
+          if (line.length > 8192) throw Error();
+          const req = JSON.parse(line);
+          id = req.id;
+          const origin = 'http://127.0.0.1:3000';
+          const headers = {'content-type':'application/json'};
+          if (req.proof) headers['x-winesnap-dev11-proof'] = req.proof;
+          if (req.token) headers.authorization = 'Bearer '+req.token;
+          let path, init;
+          if (req.target === 'health') path = '/api/health';
+          else if (['journal','export'].includes(req.target)) {
+            path = '/api/dev11/'+req.target;
+            init = {method:'POST',headers,body:JSON.stringify(req.input)};
+          } else throw Error();
+          const reply = await fetch(origin+path,{...init,redirect:'error',signal:AbortSignal.timeout(12000)});
+          const bytes = Buffer.from(await reply.arrayBuffer());
+          if (bytes.length > 256*1024) throw Error();
+          process.stdout.write(JSON.stringify({id,status:reply.status,headers:{
+            'cache-control':reply.headers.get('cache-control'),
+            'content-disposition':reply.headers.get('content-disposition')
+          },bytes:bytes.toString('base64')})+'\n');
+        } catch { process.stdout.write(JSON.stringify({id,failure:true})+'\n'); }
+      }
+    `;
+    webRelay = openPlanningRelay(docker, engine, env, id, runtimeProbe, 8192);
+    await ready(async () =>
+      assert.equal((await webRelay.request({ target: "health" })).status, 200),
+    );
+    return {
+      request(target, token, input, trusted = true) {
+        assert.ok(["journal", "export"].includes(target));
+        return webRelay.request({ target, token, input, ...(trusted ? { proof } : {}) });
+      },
+    };
+  }
   async function checkJournalIngress(ownerToken) {
     assert.ok(privateJournal && networkId && fixtureImages);
     assert.match(ownerToken, /^[a-zA-Z0-9._-]{20,4096}$/);
@@ -1050,6 +1192,7 @@ export function isolatedPlanningBackend(
   return {
     boot,
     request,
+    startJournalRuntime,
     journalFixtureSql(query) {
       assert.ok(privateJournal && networkId && serviceRelay);
       return sql(query);
@@ -1077,12 +1220,7 @@ export function isolatedPlanningBackend(
         async images() {
           const prior = journalPriorWebImage;
           assert.equal(await output(["image", "inspect", prior, "--format", "{{.Id}}"]), prior);
-          const tag = "winesnap-planning-rehearsal:dev11-" + journalWebRevision.slice(0, 7);
-          const candidate = await inspect(["image", "inspect", tag]);
-          assert.equal(candidate.Config.Labels["winesnap.rehearsal"], "dev11");
-          assert.equal(candidate.Config.Labels["winesnap.rehearsal-source"], journalWebRevision);
-          assert.match(candidate.Id, /^sha256:[a-f0-9]{64}$/);
-          return { prior, candidate: candidate.Id };
+          return { prior, candidate: await rehearsalJournalImage() };
         },
         async verifyGuardedRuntime(image) {
           const web = await readRehearsalWeb();
