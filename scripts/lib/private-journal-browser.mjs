@@ -461,13 +461,75 @@ export async function verifyPrivateJournalBrowser({
     assert.equal(await journal.getByText("7,381 mmol/L").count(), 0);
     await context.setOffline(false);
     await journal.getByText("7,381 mmol/L", { exact: true }).waitFor();
+
+    await page.setViewportSize({ width: 320, height: 760 });
+    const goalGrams = goal.getByLabel("Tillgängliga kolhydrater (g)");
+    async function checkHiddenContent(event, resultKey) {
+      await goalGrams.fill("83,46");
+      const visibility = await panel.evaluate((node, event) => {
+        const current = () => ({
+          reading: node.textContent.includes("7,381 mmol/L"),
+          draft: [...node.querySelectorAll("input")].some((input) => input.value === "83,46"),
+        });
+        const before = current();
+        if (event === "pagehide") {
+          window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+        } else {
+          Object.defineProperty(document, "hidden", { configurable: true, value: true });
+          try {
+            document.dispatchEvent(new Event("visibilitychange"));
+          } finally {
+            delete document.hidden;
+          }
+        }
+        return { before, after: current() };
+      }, event);
+      assert.deepEqual(visibility.before, { reading: true, draft: true });
+      report[resultKey] = !visibility.after.reading && !visibility.after.draft;
+      assert.equal(report[resultKey], true);
+    }
+    async function readOnReturn(event) {
+      const [read] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.url() === gate + "/api/dev11/journal" &&
+            response.request().method() === "POST" &&
+            response.request().postDataJSON().action === "read",
+        ),
+        page.evaluate((event) => {
+          if (event === "pageshow")
+            window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+          else document.dispatchEvent(new Event("visibilitychange"));
+        }, event),
+      ]);
+      assert.equal(read.status(), 200);
+    }
+    report.phase = "browser_private_values_on_hidden_tab";
+    await checkHiddenContent("visibilitychange", "privateValuesClearedBeforeHiddenEventReturned");
+    await readOnReturn("visibilitychange");
+    await journal.getByText("7,381 mmol/L", { exact: true }).waitFor();
+    assert.notEqual(await goalGrams.inputValue(), "83,46");
+    report.phase = "browser_private_values_at_pagehide";
+    await checkHiddenContent("pagehide", "privateValuesClearedBeforePageHideReturned");
+
+    const paused = "Dina värden är tillfälligt dolda i väntan på lokalt underhåll.";
     if (pauseMaintenance) {
       report.phase = "browser_maintenance_pause";
       await pauseMaintenance();
     }
+    report.phase = "browser_persisted_page_revalidation";
+    await readOnReturn("pageshow");
+    if (pauseMaintenance) {
+      await panel.getByText(paused).waitFor();
+      assert.equal(await journal.getByText("7,381 mmol/L").count(), 0);
+    } else {
+      await journal.getByText("7,381 mmol/L", { exact: true }).waitFor();
+      assert.notEqual(await goalGrams.inputValue(), "83,46");
+    }
+    report.persistedPageRevalidated = true;
+
     const other = await context.newPage();
     await other.goto(base + "/kitchen#private-journal");
-    const paused = "Dina värden är tillfälligt dolda i väntan på lokalt underhåll.";
     if (pauseMaintenance) {
       await other.setViewportSize({ width: 320, height: 760 });
       await other.getByText(paused).waitFor();

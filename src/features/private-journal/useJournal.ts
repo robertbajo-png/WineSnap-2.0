@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { exportJournal, JournalRequestError, sendJournal } from "./client";
 import type { JournalCommand, JournalState } from "./domain";
 
@@ -70,12 +71,24 @@ export function useJournal(owner: string, offline: boolean) {
   );
 
   useEffect(() => {
-    const refresh = () => {
-      clear();
+    const readIfVisible = () => {
       if (!offline && !document.hidden && navigator.onLine) void run({ action: "read" });
     };
+    const refresh = () => {
+      clear();
+      readIfVisible();
+    };
+    // The browser can freeze this page as soon as its lifecycle handler returns.
+    const clearBeforeFreeze = () => flushSync(clear);
+    const onVisibilityChange = () => {
+      if (document.hidden) clearBeforeFreeze();
+      else refresh();
+    };
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) refresh();
+      if (event.persisted) {
+        clearBeforeFreeze();
+        readIfVisible();
+      }
     };
     const crossTab =
       typeof BroadcastChannel === "undefined"
@@ -83,8 +96,8 @@ export function useJournal(owner: string, offline: boolean) {
         : new BroadcastChannel("winesnap-private-state-v1");
     channel.current = crossTab;
     if (crossTab) crossTab.onmessage = refresh;
-    document.addEventListener("visibilitychange", refresh);
-    window.addEventListener("pagehide", clear);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", clearBeforeFreeze);
     window.addEventListener("pageshow", onPageShow);
     window.addEventListener("offline", clear);
     window.addEventListener("online", refresh);
@@ -94,8 +107,8 @@ export function useJournal(owner: string, offline: boolean) {
       channel.current = null;
       request.current?.abort();
       request.current = null;
-      document.removeEventListener("visibilitychange", refresh);
-      window.removeEventListener("pagehide", clear);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", clearBeforeFreeze);
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("offline", clear);
       window.removeEventListener("online", refresh);
