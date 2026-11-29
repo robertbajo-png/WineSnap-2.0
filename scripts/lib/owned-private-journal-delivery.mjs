@@ -11,7 +11,7 @@ export const journalPriorWebImage =
   "sha256:f8b99303c8f8063a464d8dcd9ec3a1514d4f359a0800262c433794bc52b63da3";
 export const journalExportPriorWebImage =
   "sha256:e08facb38737334042c677a71da01c11e2caeb14eab9a0e486e9af9188457501";
-export const journalExportWebRevision = "dc0c4f3f9990312b767a802f9544b5e71b96692a";
+export const journalExportWebRevision = "a5e9e149abc2710c767ebb3fd3f9710d82a7fd1b";
 export const journalDeliveryLabel = "dev11-dormant";
 export const journalLabelKey = "winesnap.private-journal";
 const schemaHash = "520c7c1d8c3bfcf5b61a6cf324364c49714a427b00752f6bbe1b024ff03a07a2";

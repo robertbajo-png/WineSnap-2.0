@@ -805,8 +805,17 @@ DEV-11 or real measurements.
   initial export 503, a repeat on the same compiled app passed protected
   export, withdrawal, peer denial and cleanup. The 503 cause is not known;
   no product timeout or protection was relaxed.
-- Next: keep both choices off. Before real activation, resolve host and
-  impact evidence, prove the installed export destination/rights process,
+- **Current dormant delivery candidate verified:** the refresh now pins
+  `a5e9e14`. Its synthetic web image `3a4eb70153f0` passed replacement,
+  exact rollback to `e08facb38737` after an injected failure, preservation of
+  a newer ordinary fixture write, retry without DDL, and both ingress denials.
+  All 42 migrations and non-web services stayed unchanged; the filtered dump
+  excluded both private schemas and the fixture was removed. The exact
+  compiled candidate also passed owner-only file export, late-maintenance
+  denial and paused withdrawal with synthetic data. No installed changes.
+- Next: keep both choices off. A dormant refresh requires its own approved
+  backup, isolated restore and update window. Before real activation, resolve
+  host and impact evidence, prove the installed export destination/rights process,
   approve the actual notice and obtain separate owner approval.
   Only then verify the installed retention controls with synthetic data
   before allowing separate opt-ins. Do not reopen the tunnel for this work.

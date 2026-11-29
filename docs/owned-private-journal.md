@@ -295,7 +295,7 @@ below use only the maintenance-guarded journal database calls.
   retains the prior image before applying the exact private DDL separately
   and transactionally, if the schema is absent.
 - **Dormant export refresh:** only from exact current dormant image
-  `e08facb38737` with label `dev11-dormant`; the source pin is `dc0c4f3`.
+  `e08facb38737` with label `dev11-dormant`; the source pin is `a5e9e14`.
   This path needs a new approved window and a fresh archive of that exact
   predecessor, restored in isolation. The previous DEV-10 archive and
   approval do not qualify. The schema must already match the approved,
@@ -341,17 +341,32 @@ This is not approval or evidence for live measurements or activation.
 
 ### Dormant Export Refresh Rehearsal
 
-The exact installed base `e08facb38737` ran without networking in a disposable
-fixture. The synthetic candidate `eb7f0e31dc17` was built from `dc0c4f3`, with
-both journal flags off. Missing schema, a synthetic account binding and an
-enabled API role were refused. After an injected candidate failure, the
-exact predecessor booted with its dormant label and a new ordinary test wine
-was still accessible only to its owner. The retry ran no DDL. It preserved
+The first rehearsal ran the exact installed base `e08facb38737` without
+networking in a disposable fixture. The historical synthetic candidate
+`eb7f0e31dc17` was built from `dc0c4f3`, with both journal flags off. Missing
+schema, a synthetic account binding and an enabled API role were refused.
+After an injected candidate failure, the exact predecessor booted with its
+dormant label and a new ordinary test wine was still accessible only to its
+owner. The retry ran no DDL. It preserved
 all 42 ordinary migration hashes and other services, kept ordinary dumps
 free of both private schemas and passed both blocked ingress modes. Cleanup
 passed. The candidate uses synthetic build settings, so its image digest is
 not the expected digest of a future owned build. No live archive was taken and
 the owned app was not replaced; the refresh needs its own approval window.
+
+The current pin `a5e9e14` includes the Swedish technical draft and the newer
+Windows bridge source. The synthetic web image `3a4eb70153f0` passed the
+same replacement and injected failure against the exact `e08facb38737` base.
+The retained base resumed, a newer ordinary fixture write survived, and the
+retry applied no DDL. All 42 migration hashes and non-web services stayed
+unchanged. The compiled guards, filtered ordinary dump, both ingress modes
+and cleanup passed. A separate fixture used the same compiled server with
+simulated maintenance health and a real private Windows directory. An owner
+save returned only the filename, peer access was refused, and expired
+maintenance between the file authorization checks left no second file.
+Paused withdrawal and cleanup passed. This did not approve or enable the
+draft for real use. Neither check authorizes a live backup, restore,
+replacement, runtime bridge or retention task.
 
 ## Synthetic Checks
 
@@ -519,7 +534,7 @@ the owned app was not replaced; the refresh needs its own approval window.
   byte-identical build with the eventual installed publishable key.
 - For the dormant export refresh rehearsal, add `--protected-export` to both
   the build and delivery fixture commands. The candidate is built from the
-  pinned `dc0c4f3` archive with synthetic public settings. The older local
+  pinned `a5e9e14` archive with synthetic public settings. The older local
   image is started only in the disposable networkless fixture.
 - After that candidate build, `node scripts/check-isolated-private-journal-runtime.mjs --protected-export`
   checks the compiled server through the local export bridge and actual

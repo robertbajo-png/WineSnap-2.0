@@ -83,10 +83,13 @@ in the client, server and SQL. Before seeking
 separate activation approval, resolve host/impact evidence and verify the
 actual notice and protected local export destination. The new bounded Windows
 writer and receipt passed isolated Windows and browser tests; the installed
-app is unchanged. The dormant export refresh from `e08facb38737` to `dc0c4f3`
-passed an isolated web replacement and exact fallback with new ordinary data
-preserved. No DDL ran. Do not take a live archive or run the refresh without
-its own approved window. The compiled `dc0c4f3` protected export and late
+app is unchanged. The current dormant refresh from `e08facb38737` to `a5e9e14`
+passed isolated web replacement and exact fallback with a newer ordinary
+fixture write preserved. No DDL ran and both ingress paths remained blocked.
+The exact new compiled candidate passed protected export, late maintenance
+refusal and paused withdrawal with disposable auth, database and Windows files.
+Do not take a live archive or run the refresh without its own approved window.
+The earlier compiled `dc0c4f3` protected export and late
 maintenance refusal also passed with disposable auth, database and Windows
 files only. The source Windows bridge now refuses to listen without the
 verified private export directory and refuses to adopt a replacement. The
