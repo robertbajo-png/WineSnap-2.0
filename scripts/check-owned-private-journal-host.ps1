@@ -14,6 +14,13 @@ function Get-CanonicalVolumeDeviceId([string]$Value) {
   }
 }
 
+function Get-CanonicalShadowId([string]$Value) {
+  $id = [guid]::Empty
+  if ([guid]::TryParse($Value, [ref]$id) -and $id -ne [guid]::Empty) {
+    return $id.ToString('D')
+  }
+}
+
 # Only provider metadata for the identified local volumes. Never read key protectors.
 function Get-LocalVolumeEvidence([string]$Mount, [string]$DeviceId) {
   $status = 'unknown'; $provider = 'unavailable'
@@ -55,16 +62,45 @@ function Get-LocalVolumeShadowEvidence([string]$Mount, $Inventory) {
     }
     $volume = $volumes[0]
     $copies = @(Get-CimAssociatedInstance -InputObject $volume -Association Win32_ShadowFor -ResultClassName Win32_ShadowCopy -KeyOnly -OperationTimeoutSec 8)
-    $result.evidence = 'vss_associations'
-    if ($copies.Count -eq 0) {
-      # The association can return no rows when the snapshot inventory is inaccessible.
-      if ($Inventory.state -eq 'unknown') { $result.evidence = $Inventory.evidence }
-      else { $result.source = 'none_reported'; $result.differentialProtection = 'not_applicable' }
-      return $result
-    }
-    $result.source = 'present'
+    if ($copies.Count) { $result.source = 'present' }
     if ($copies.Count -gt 8) {
       $result.evidence = 'copy_scope_limit'
+      return $result
+    }
+
+    # Cross-check each ID before deriving coverage from its storage association.
+    $escaped = $sourceId.Replace('\','\\')
+    $filter = "VolumeName = '$escaped' OR VolumeName = '$($escaped.TrimEnd('\'))'"
+    $inventoryCopies = @(Get-CimInstance -ClassName Win32_ShadowCopy -Filter $filter -Property ID, VolumeName -OperationTimeoutSec 8)
+    if ($inventoryCopies.Count -gt 8) {
+      $result.evidence = 'copy_scope_limit'
+      return $result
+    }
+    $listed = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($copy in $inventoryCopies) {
+      $id = Get-CanonicalShadowId $copy.ID
+      if (-not $id -or (Get-CanonicalVolumeDeviceId $copy.VolumeName) -ine $sourceId -or -not $listed.Add($id)) {
+        $result.evidence = 'source_rows_unverified'
+        return $result
+      }
+      $result.source = 'present'
+    }
+    $associated = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($copy in $copies) {
+      $id = Get-CanonicalShadowId $copy.ID
+      if (-not $id -or -not $associated.Add($id)) {
+        $result.evidence = 'source_rows_unverified'
+        return $result
+      }
+    }
+    if (-not $associated.SetEquals($listed)) {
+      $result.evidence = 'source_inventory_mismatch'
+      return $result
+    }
+    $result.evidence = 'vss_sources_cross_checked'
+    if ($copies.Count -eq 0) {
+      if ($Inventory.state -eq 'unknown') { $result.evidence = $Inventory.evidence }
+      else { $result.source = 'none_reported'; $result.differentialProtection = 'not_applicable' }
       return $result
     }
     # ShadowOn describes differential data placement, not every copy or backup mechanism.

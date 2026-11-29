@@ -6,6 +6,7 @@ $script:pagingState = 'active'
 $script:snapshotState = 'present'
 $script:volumeState = 'unique'
 $script:sourceSnapshotState = 'present'
+$script:scopedInventoryState = 'match'
 $script:storageSnapshotState = 'same'
 $script:sourceVolumeKey = '\\?\Volume{11111111-1111-1111-1111-111111111111}\'
 $script:otherVolumeKey = '\\?\Volume{22222222-2222-2222-2222-222222222222}\'
@@ -16,6 +17,14 @@ $script:otherEncryptionState = 'complete'
 $script:dumpState = 3
 $script:localFixturePath = Join-Path ([Environment]::SystemDirectory) 'winesnap-host-fixture'
 $script:redirectedFixturePath = '\\winesnap-host-fixture.invalid\no-connection'
+
+function Get-FixtureShadowId([int]$Index) {
+  return "{11000000-aaaa-bbbb-cccc-$($Index.ToString('x12'))}"
+}
+
+function Get-FixtureAssociationCount {
+  switch ($sourceSnapshotState) { 'present' { 1 } 'two' { 2 } 'many' { 9 } default { 0 } }
+}
 
 function Get-CimInstance {
   [CmdletBinding()]
@@ -43,6 +52,32 @@ function Get-CimInstance {
       if ($pagingState -eq 'active') { [pscustomobject]@{ Name = $localFixturePath } }
     }
     'Win32_ShadowCopy' {
+      if ($Filter) {
+        $escaped = $sourceVolumeKey.Replace('\','\\')
+        if ($KeyOnly -or ($Property -join ',') -cne 'ID,VolumeName' -or
+          $Filter -ine "VolumeName = '$escaped' OR VolumeName = '$($escaped.TrimEnd('\'))'") {
+          throw 'Unexpected scoped shadow inventory query.'
+        }
+        if ($scopedInventoryState -eq 'denied') { throw [UnauthorizedAccessException]::new() }
+        $count = switch ($scopedInventoryState) {
+          'empty' { 0 }
+          'other_id' { 1 }
+          'wrong_volume' { 1 }
+          'inventory_only' { 1 }
+          'duplicate' { 2 }
+          'many' { 9 }
+          default { Get-FixtureAssociationCount }
+        }
+        for ($i = 0; $i -lt $count; $i++) {
+          $index = switch ($scopedInventoryState) { 'other_id' { 77 } 'duplicate' { 0 } default { $i } }
+          [pscustomobject]@{
+            ID = (Get-FixtureShadowId $index).TrimStart('{').TrimEnd('}').ToUpperInvariant()
+            VolumeName = if ($scopedInventoryState -eq 'wrong_volume') { $otherVolumeKey }
+              else { $sourceVolumeKey.TrimEnd('\').ToUpperInvariant() }
+          }
+        }
+        return
+      }
       if (-not $KeyOnly) { throw 'Unexpected shadow data request.' }
       if ($snapshotState -eq 'denied') { throw [UnauthorizedAccessException]::new() }
       if ($snapshotState -eq 'present') { [pscustomobject]@{ ID = 'synthetic-vss-copy' } }
@@ -66,8 +101,8 @@ function Get-CimAssociatedInstance {
     'Win32_ShadowFor' {
       if ($InputObject.Fixture -cne 'shadow-source' -or $ResultClassName -cne 'Win32_ShadowCopy') { throw 'Unexpected source lookup.' }
       if ($sourceSnapshotState -eq 'denied') { throw [UnauthorizedAccessException]::new() }
-      $count = switch ($sourceSnapshotState) { 'present' { 1 } 'many' { 9 } default { 0 } }
-      for ($i = 0; $i -lt $count; $i++) { [pscustomobject]@{ Fixture = 'shadow-copy'; ID = "synthetic-vss-copy-$i" } }
+      $count = Get-FixtureAssociationCount
+      for ($i = 0; $i -lt $count; $i++) { [pscustomobject]@{ Fixture = 'shadow-copy'; ID = (Get-FixtureShadowId $i) } }
     }
     'Win32_ShadowOn' {
       if ($InputObject.Fixture -cne 'shadow-copy' -or $ResultClassName -cne 'Win32_Volume') { throw 'Unexpected storage lookup.' }
@@ -111,7 +146,7 @@ function Get-ItemProperty {
 
 function Read-FixtureReport {
   $raw = & $script:probe
-  if ($raw -match 'winesnap-host-fixture|synthetic-vss-|Volume\{') { throw 'Raw path or volume escaped the report.' }
+  if ($raw -match 'winesnap-host-fixture|synthetic-vss-|11000000-aaaa-bbbb-cccc|Volume\{') { throw 'Raw path or volume escaped the report.' }
   $result = $raw | ConvertFrom-Json
   if (-not $result.readOnly -or $result.journalActivationEvaluated -or $result.syncAndSnapshotExclusion -cne 'unverified') {
     throw 'Metadata was treated as activation evidence.'
@@ -184,6 +219,43 @@ foreach ($case in @('missing','ambiguous')) {
 }
 $script:volumeState = 'unique'
 
+$script:storageSnapshotState = 'same'
+$script:sourceSnapshotState = 'two'
+$shadowQueries.Clear()
+$coverage = (Read-FixtureReport).localVolumeEvidence.windows.shadowCopies
+if ($coverage.source -cne 'present' -or $coverage.evidence -cne 'vss_sources_cross_checked' -or
+    $coverage.differentialProtection -cne 'all_reported_targets_protected' -or
+    @($shadowQueries | Where-Object { $_ -ceq 'Win32_ShadowOn' }).Count -ne 2) {
+  throw 'The probe did not check both corroborated copies.'
+}
+
+foreach ($case in @(
+  @{list='empty'; source='two'; reason='source_inventory_mismatch'},
+  @{list='other_id'; source='present'; reason='source_inventory_mismatch'},
+  @{list='inventory_only'; source='empty'; reason='source_inventory_mismatch'},
+  @{list='wrong_volume'; source='present'; reason='source_rows_unverified'},
+  @{list='duplicate'; source='two'; reason='source_rows_unverified'},
+  @{list='many'; source='present'; reason='copy_scope_limit'},
+  @{list='denied'; source='present'; reason='access_denied'}
+)) {
+  $script:scopedInventoryState = $case.list
+  $script:sourceSnapshotState = $case.source
+  $shadowQueries.Clear()
+  $coverage = (Read-FixtureReport).localVolumeEvidence.windows.shadowCopies
+  if ($coverage.source -cne 'present' -or $coverage.evidence -cne $case.reason -or
+      $coverage.differentialProtection -cne 'unknown' -or $shadowQueries.Contains('Win32_ShadowOn')) {
+    throw 'An incomplete or inconsistent inventory was accepted for differential protection.'
+  }
+}
+$script:sourceSnapshotState = 'empty'
+$script:scopedInventoryState = 'denied'
+$coverage = (Read-FixtureReport).localVolumeEvidence.windows.shadowCopies
+if ($coverage.source -cne 'unknown' -or $coverage.evidence -cne 'access_denied' -or
+    $coverage.differentialProtection -cne 'unknown') {
+  throw 'An empty association was accepted with the scoped inventory denied.'
+}
+$script:scopedInventoryState = 'match'
+
 $script:sourceSnapshotState = 'many'
 $shadowQueries.Clear()
 $coverage = (Read-FixtureReport).localVolumeEvidence.windows.shadowCopies
@@ -195,6 +267,7 @@ if ($coverage.source -cne 'present' -or $coverage.differentialStorage -cne 'unkn
 $script:sourceSnapshotState = 'empty'
 $report = Read-FixtureReport
 if ($report.windowsVolumeSnapshots.state -cne 'present' -or $report.localVolumeEvidence.windows.shadowCopies.source -cne 'none_reported' -or
+    $report.localVolumeEvidence.windows.shadowCopies.evidence -cne 'vss_sources_cross_checked' -or
     $report.localVolumeEvidence.windows.shadowCopies.differentialProtection -cne 'not_applicable') {
   throw 'The unscoped snapshot result was mistaken for the selected volume result.'
 }

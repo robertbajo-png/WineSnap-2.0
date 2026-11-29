@@ -365,6 +365,17 @@ The volume-scoped query has not been run elevated on the owned host. Combine
 that review with the other remaining Windows storage checks where practical;
 do not reuse the earlier report as evidence about particular copies.
 
+The scoped probe now compares the exact copy IDs from `Win32_ShadowFor`
+with [a projected `Win32_ShadowCopy` list](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/vsswmi/win32-shadowcopy)
+filtered to that source volume. Neither an empty association alone nor a
+partial, duplicated or contradictory set can establish differential-storage
+coverage. The probe checks no per-copy storage until the two scoped sets
+agree. A non-elevated owned-host run reported unavailable VSS metadata and
+unknown coverage. This reports only what the queried provider returned;
+it does not prove the absence of snapshots, other copy mechanisms or the
+location of the active backing files. No identifiers or copy contents are
+exported. The elevated check still needs its own approval.
+
 ### Running Docker Filesystem And Swap Candidates
 
 A later read-only check used the already-running Docker distro and owned

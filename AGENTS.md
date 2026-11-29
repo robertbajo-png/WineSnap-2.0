@@ -86,6 +86,9 @@ cases passed for off, partial, denied and mismatched protection. The
 non-elevated exact volume filter resolved but did not establish protection
 of storage or scoped copies. A separately approved elevated result is
 still needed.
+The VSS probe cross-checks both scoped source lists by exact copy ID before
+looking up differential storage. Synthetic mismatch cases fail closed. The
+owned non-elevated result still reports unknown; do not treat it as absence.
 Both running containers route core capture to WSL even with zero soft limits
 on the sampled web and database processes. The documented default directory
 is on the protected Windows volume but absent. That is not proof of a

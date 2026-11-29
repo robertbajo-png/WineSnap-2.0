@@ -812,6 +812,12 @@ DEV-11 or real measurements.
   the exact volume filter but still could not verify protection. No volume
   or copy identifiers are emitted. An elevated scoped result and backup/sync
   exclusions are still required before real use.
+- **Scoped VSS lists now cross-checked:** the two source metadata views must
+  agree on the exact copy IDs before deriving differential storage coverage.
+  Synthetic tests cover agreement with multiple copies, disagreement, wrong
+  volume, duplicate IDs, oversized scope and denial. The non-elevated
+  owned-host query still reported unknown coverage. No administrator prompt,
+  copies, settings or installed app changed.
 - **Running Docker filesystem verified; Windows backing still open:** the
   owned database directory and the active Docker data mount share a
   filesystem inside WSL 2. WSL swap is active; the default Docker image and
