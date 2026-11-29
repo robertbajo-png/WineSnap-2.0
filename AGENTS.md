@@ -91,6 +91,10 @@ on the sampled web and database processes. The documented default directory
 is on the protected Windows volume but absent. That is not proof of a
 protected active destination, retention, or exclusion from sync and backup.
 The narrow WER registry check does not cover application crash reporters.
+The repeatable owned-only crash probe confirms the active WSL pipe and
+nonzero soft or hard limits in both services. The exact WSL version's
+collector-off option, impact, rollback and post-change checks are documented.
+No configuration change or restart is approved by the read-only scope.
 The read-only Cloud Files probe found the checked local paths outside registered
 sync roots; File History had no configuration file for this owner. Those checks
 do not cover VSS, external backup/sync or the future journal vault and export.

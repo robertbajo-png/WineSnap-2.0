@@ -412,6 +412,36 @@ does not establish that crash reporting is off.
 and apps with their own crash reporters are outside that check.
 No crash was induced and no process arguments, dump files or reports were read.
 
+The repeatable `node scripts/check-owned-private-journal-crash.mjs` check
+uses only the local Docker engine. It verifies both owned container
+identities and their isolated process namespaces before sampling core routes
+and soft/hard limits. It emits only route classes and aggregate counts, not
+raw patterns, paths or process IDs. The two running services both reported
+the WSL pipe; each had a nonzero soft or hard limit in the sample (one web
+and nine database processes). A [pipe or socket route](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.58.1/fs/coredump.c#L224-L244),
+nonzero limit or unknown result does not pass. Even `file_pattern_zero_limits_at_sample`
+only describes the processes at that moment, not Windows crash policy,
+provider reporting or future processes.
+
+**Candidate for a separate maintenance window:** the installed WSL version
+still matches `3.0.5.0`. Its [host source](https://github.com/microsoft/WSL/blob/3.0.5/src/windows/service/exe/WslCoreVm.cpp#L330-L349)
+starts the collector for nonnegative `maxCrashDumpCount` values, and its
+[guest source](https://github.com/microsoft/WSL/blob/3.0.5/src/linux/init/main.cpp#L579-L588)
+sets a pipe route when crash collection is enabled. Setting `0` is not
+disabling that collector. The [WSL maintainer's recommended option](https://github.com/microsoft/WSL/issues/12147#issuecomment-2403093345)
+is `[wsl2] maxCrashDumpCount=-1` followed by a full WSL restart. This is an
+option to review, not an applied change or protection claim. This shared
+setting would reduce Linux crash diagnostics and the restart would interrupt
+other WSL workloads. Preserve the prior configuration (including absence)
+and the exact owned service state for rollback. With its own approval, verify
+ordinary service recovery, the tunnel still paused, no external dump handler
+in both services and explicit zero soft/hard file limits. Docker supports
+[setting both limits on container creation](https://docs.docker.com/reference/cli/docker/container/run/#set-ulimits-in-container---ulimit);
+review whether that separately protected recreation is needed. Do not
+induce a crash or count a config edit or absent dump file as verification.
+Windows application reporting, prior copies and backup/sync scope are still
+separate review items. No configuration change or restart was performed.
+
 Before enabling real use, establish how active WSL and relevant Windows
 app captures are prevented or kept private, bounded in retention and excluded
 from backup/sync. Confirm the effective behavior separately from a config

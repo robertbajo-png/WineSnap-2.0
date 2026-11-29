@@ -834,6 +834,14 @@ DEV-11 or real measurements.
   check do not prove prevention, retention or backup/sync exclusions.
   See the [read-only check](owned-private-journal.md#application-crash-capture).
   No process was crashed and no OS configuration changed.
+- **WSL crash mitigation scoped; not applied:** the repeatable owned-only
+  check confirmed the WSL collector route and nonzero soft or hard limits in
+  samples from both services. It does not confuse another pipe or socket
+  handler with file output. Source for the exact WSL version distinguishes
+  a retention limit of zero from disabling the collector. The
+  [maintenance proposal](owned-private-journal.md#application-crash-capture)
+  requires its own approval, rollback and post-restart evidence; it does not
+  join the read-only backing/VSS scope or close Windows reporting review.
 - **Registered Cloud Files and File History checked:** Windows reported the
   owned directories and existing disk, swap and dump candidates checked were
   outside a registered sync root. File History had no configuration file
