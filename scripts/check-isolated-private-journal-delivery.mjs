@@ -131,6 +131,7 @@ async function rehearse() {
     assert.equal(web.Config.Labels["winesnap.meal-photo"], mealPhotoWebLabel);
     assert.equal(web.HostConfig.NetworkMode, "none");
     assert.ok(!web.Config.Env.some((entry) => entry.startsWith("WINESNAP_OWNED_DEV11_ENABLED=")));
+    if (label === journalDeliveryLabel) await fixture.verifyGuardedRuntime(id);
     assert.equal((await backend.requestWeb("/api/health")).status, 200);
     assert.equal((await backend.requestWeb("/kitchen")).status, 200);
     assert.equal(
@@ -227,6 +228,7 @@ async function rehearse() {
   await checkData(["A synthetic before update", "B synthetic during update"]);
   await backend.checkJournalArchive(ordinaryJournalExclusions, assertOrdinaryJournalFree);
   report.dormantCandidateBooted = true;
+  report.shippedRuntimeUsesOnlyGuardedJournalCalls = true;
   report.ordinaryDumpExcludedPrivateSchemas = true;
   report.migrationLedgerUnchanged = true;
 

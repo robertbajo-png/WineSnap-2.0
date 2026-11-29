@@ -693,6 +693,13 @@ DEV-11 or real measurements.
   and access to the private REST schema. A networkless PostgreSQL restore
   matched all 79 ordinary relations without either private schema; ordinary
   account erasure still worked. The installed app was untouched.
+- **Guarded dormant candidate re-rehearsed:** the delivery pin was refreshed
+  from `ec2b0bb` to `e24c42d` to include the maintenance gate. The compiled
+  disposable image used only the guarded journal SQL calls and denied both
+  journal posts with the feature off. Both failure/fallback paths, newer
+  ordinary data preservation, 42 unchanged migrations, empty-schema reuse,
+  dump exclusion, both ingress denials and cleanup passed again. This
+  changes the candidate source, not the dormant approval or activation gates.
 - **Protected Windows storage rehearsed:** the test-only vault passed
   CurrentUser DPAPI reopen across processes, owner-only ACL, exact timestamp
   bytes, seven-day restore cutoff independent of file time and maintenance,

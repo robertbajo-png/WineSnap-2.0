@@ -189,7 +189,9 @@ image, the exact 42-migration ledger, the current non-web containers, a
 paused connector, and the freshly restored encrypted archive matched to
 its bytes, installation and previous image. The new backup/restore reports
 must affirm exclusion of both private schemas. It builds web source
-`ec2b0bb` with the existing owned profile and a forced-off browser flag.
+`e24c42d` with the existing owned profile and a forced-off browser flag. This
+revision uses only the maintenance-guarded journal database calls; the
+older dormant artifact is not used for delivery.
 It then checks the inputs again, retains the prior image, and applies the
 pinned private DDL separately and transactionally. An unmarked or partial
 schema, login, membership, health record or installation identity blocks
@@ -242,6 +244,16 @@ contents anyway.
   private REST schema; proof headers were stripped. Cleanup passed.
   The focused Windows delivery regression run passed 69 tests; the
   PowerShell wrapper passed parser validation.
+- The dormant delivery was re-pinned and rehearsed from `e24c42d` after
+  the maintenance gate was added. The running disposable image contained
+  the two guarded SQL bindings and no direct journal command/confirm
+  binding in its compiled SSR code. With the runtime unset and the browser
+  flag forced off, both journal posts returned a no-store 404. The two
+  injected failures, exact DEV-10 web fallback, preservation of a newer
+  private synthetic ordinary write, peer isolation, reuse of the empty
+  schema, unchanged 42-migration ledger, dump exclusion, both blocked
+  ingress modes and cleanup all passed again. Thirty focused tests passed.
+  This validates the synthetic candidate, not the installed update.
 - The `--ordinary-recovery-only` rehearsal restored the filtered dump and
   roles into a fresh networkless PostgreSQL instance. The logical catalog
   and all 79 ordinary relations matched. Both private schemas were absent;

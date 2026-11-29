@@ -6,7 +6,7 @@ import {
   requireMealPhotoRecovery,
 } from "./owned-meal-photo-delivery.mjs";
 
-export const journalWebRevision = "ec2b0bba613b20331498e7bab920d1cf0c0edbfc";
+export const journalWebRevision = "e24c42d3d3b7d3606c20e4d1aeeb7b11818b512e";
 export const journalPriorWebImage =
   "sha256:f8b99303c8f8063a464d8dcd9ec3a1514d4f359a0800262c433794bc52b63da3";
 export const journalDeliveryLabel = "dev11-dormant";

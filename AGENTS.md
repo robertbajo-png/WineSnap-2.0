@@ -46,7 +46,9 @@ implementation and isolated synthetic tests only. Read the DEV-11 handoff
 in `docs/development-plan.md` and `docs/owned-private-journal.md`. The isolated
 database/recovery and responsive browser run passed. The separate dormant
 `PrivateJournalUpdate` path was prepared and rehearsed with the retained
-DEV-10 web image, failure injection and both ingress configurations. The
+DEV-10 web image, failure injection and both ingress configurations. It was
+re-pinned to `e24c42d` and rehearsed again, including the compiled guarded
+journal SQL bindings while the feature stayed off. The
 Windows DPAPI vault, expiry and independent cleanup retries passed in isolation,
 including real disposable PostgreSQL capture and selective restore. The bound
 operator adapter, one Windows maintenance tick, stale-health denial and paused

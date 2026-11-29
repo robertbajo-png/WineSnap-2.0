@@ -1084,6 +1084,36 @@ export function isolatedPlanningBackend(
           assert.match(candidate.Id, /^sha256:[a-f0-9]{64}$/);
           return { prior, candidate: candidate.Id };
         },
+        async verifyGuardedRuntime(image) {
+          const web = await readRehearsalWeb();
+          assert.equal(web.Image, image);
+          assert.equal(web.Config.Labels[journalLabelKey], journalDeliveryLabel);
+          assert.equal(web.HostConfig.NetworkMode, "none");
+          const program = String.raw`
+            import assert from 'node:assert/strict';
+            import { readdir, readFile, stat } from 'node:fs/promises';
+            const base = '/app/server/_ssr/';
+            const files = (await readdir(base,{withFileTypes:true})).filter(item => item.name.endsWith('.mjs'));
+            assert.ok(files.length > 0 && files.length < 2000);
+            let command = false;
+            let confirm = false;
+            for (const item of files) {
+              assert.ok(item.isFile());
+              const path = base + item.name;
+              assert.ok((await stat(path)).size < 8 * 1024 * 1024);
+              const code = await readFile(path,'utf8');
+              assert.ok(!/winesnap_dev11_control\.(?:command|confirm)\s*\(/.test(code));
+              command ||= /winesnap_dev11_control\.guarded_command\s*\(/.test(code);
+              confirm ||= /winesnap_dev11_control\.guarded_confirm\s*\(/.test(code);
+            }
+            assert.ok(command && confirm);
+            process.stdout.write('guarded');
+          `;
+          assert.equal(
+            await output(["exec", web.Id, "node", "--input-type=module", "--eval", program]),
+            "guarded",
+          );
+        },
         async services() {
           const instances = [];
           for (const { id, service } of containers.filter(({ service }) => service !== "web")) {
