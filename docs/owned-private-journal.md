@@ -41,18 +41,20 @@ abandoned hosted test untouched.
 The source bridge uses `openOwnedWindowsDev11Loopback` for the intended Windows
 deployment. The writer is bound to `%USERPROFILE%\WineSnapOwned\private-journal-exports`.
 A request cannot select, create or switch that directory. The operator must
-verify and provision it before an approved activation. The native verifier
-requires a fixed non-redirected local path, a protected owner/System-only ACL
-and inheritable private file permissions. It refuses a missing or unprepared
-folder. This is a directory/access check, not proof of BitLocker or that a
-separate backup agent excludes the file.
+verify and provision it before an approved activation. Before the listener can
+open, the native verifier requires a fixed non-redirected local path, a
+protected owner/System-only ACL and inheritable private file permissions. A
+missing or unprepared folder stops startup; the bridge never creates it.
+The writer binds to that directory's filesystem identity and refuses to use
+a replacement at the same path. This is a directory/access check, not proof
+of BitLocker or that a separate backup agent excludes the file.
 
 The bridge authenticates the export through the existing server path, bounds
-the snapshot in memory, verifies the destination, then asks the server to
-authorize the same snapshot again. A refusal at that check, a changed result,
-an observed abort before publication or an unsafe destination stops the save. An
-exclusive write stays within the verified folder and publishes only the
-complete file; it never overwrites another export. The web client receives
+the snapshot in memory, rechecks directory identity and permissions, then asks
+the server to authorize the same snapshot again. A refusal at that check, a
+changed result, an observed abort before publication or an unsafe destination
+stops the save. An exclusive write publishes only the complete file within
+the verified folder and never overwrites another export. The web client receives
 only a filename receipt and has no browser download fallback. The separately
 requested JSON has no file-level encryption and is not deleted by journal
 withdrawal. The routine does not touch the ordinary export or backup paths.
@@ -77,6 +79,13 @@ while withdrawal removed only the selected readings and kept the meal goal.
 The temporary directory, listeners and containers were removed. Maintenance
 health was simulated; this is not acceptance of an installed Windows job or
 authorization to use real values.
+
+The 24 focused checks covered the startup gate, missing and unprepared
+destinations, directory replacement and revoked authorization. A repeat of
+the compiled check used the new preparation step with a real private Windows
+directory, rejected an inherited-only directory, and cleaned up after the
+owner, peer, stale-maintenance and withdrawal checks. The installed bridge
+and destination remain unverified and are not enabled.
 
 ## Recovery Boundary
 

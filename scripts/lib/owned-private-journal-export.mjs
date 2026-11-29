@@ -31,21 +31,32 @@ async function assertDirectory(directory, expected) {
   if (
     normalize(actual) !== normalize(directory) ||
     !stat.isDirectory() ||
+    stat.ino === 0n ||
     (expected && (stat.dev !== expected.dev || stat.ino !== expected.ino))
   )
     throw new Error("Protected export directory changed");
   return stat;
 }
 
-export function createPrivateJournalExportWriter(directory, verifyDirectory) {
+export async function preparePrivateJournalExportWriter(directory, verifyDirectory) {
   if (!isAbsolute(directory) || typeof verifyDirectory !== "function")
     throw new Error("Protected export destination required");
   directory = resolve(directory);
+  let prepared;
+  try {
+    prepared = await assertDirectory(directory);
+    const startup = AbortSignal.timeout(20000);
+    await verifyDirectory(directory, startup);
+    startup.throwIfAborted();
+    await assertDirectory(directory, prepared);
+  } catch {
+    throw new Error("Protected export destination was not verified");
+  }
   return async (bytes, { signal, confirm }) => {
     if (!Buffer.isBuffer(bytes) || bytes.length === 0 || bytes.length > privateJournalReplyLimit)
       throw new Error("Private export size refused");
     signal.throwIfAborted();
-    const original = await assertDirectory(directory);
+    const original = await assertDirectory(directory, prepared);
     await verifyDirectory(directory, signal);
     signal.throwIfAborted();
     if (!(await confirm())) return undefined;
@@ -103,8 +114,8 @@ export async function verifyWindowsPrivateJournalExportDirectory(directory, sign
 }
 
 // Do not provision directories from a request. The local operator must first prepare this one.
-export function createWindowsPrivateJournalExportWriter() {
-  return createPrivateJournalExportWriter(
+export function prepareWindowsPrivateJournalExportWriter() {
+  return preparePrivateJournalExportWriter(
     join(homedir(), "WineSnapOwned", "private-journal-exports"),
     verifyWindowsPrivateJournalExportDirectory,
   );

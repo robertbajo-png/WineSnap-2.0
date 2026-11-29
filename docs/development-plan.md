@@ -783,6 +783,12 @@ DEV-11 or real measurements.
   and no second file was saved. Paused reads redacted content and journal
   withdrawal preserved the independent meal goal. Cleanup passed. This did
   not run the installed retention job or change local activation gates.
+- **Windows export start gate verified:** the bridge checks the existing
+  private folder before listening, binds to its filesystem identity and
+  rechecks permissions on every export. 24 focused checks and the repeat with
+  the compiled `dc0c4f3` server, the 42-migration disposable database and a
+  real Windows private folder passed with synthetic data. The installed web
+  stayed on `e08facb38737` with DEV-11 off, and the connector remained paused.
 - Next: keep both choices off. Before real activation, resolve host and
   impact evidence, prove the installed export destination/rights process,
   approve the actual notice and obtain separate owner approval.

@@ -1,12 +1,22 @@
 import { once } from "node:events";
-import { mkdtemp, readFile, readdir, realpath, rmdir, unlink } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rmdir,
+  unlink,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { openDev11Loopback } from "./owned-dev11-loopback.mjs";
 import {
-  createPrivateJournalExportWriter,
+  preparePrivateJournalExportWriter,
   privateJournalExportName,
   privateJournalReplyLimit,
 } from "./owned-private-journal-export.mjs";
@@ -17,7 +27,7 @@ const path = "/api/dev11/journal";
 const exportPath = "/api/dev11/export";
 const origin = (server) => "http://127.0.0.1:" + server.address().port;
 async function close(server) {
-  if (!server) return;
+  if (!server?.listening) return;
   const done = once(server, "close");
   server.close();
   server.closeAllConnections();
@@ -48,6 +58,8 @@ async function exportFixture(reply, test, verifyDirectory) {
   const upstream = createServer(reply);
   let bridge;
   try {
+    const writeExport =
+      verifyDirectory && (await preparePrivateJournalExportWriter(directory, verifyDirectory));
     upstream.listen(0, "127.0.0.1");
     await once(upstream, "listening");
     bridge = await openDev11Loopback({
@@ -55,9 +67,7 @@ async function exportFixture(reply, test, verifyDirectory) {
       upstream: origin(upstream),
       pageOrigin,
       port: 0,
-      ...(verifyDirectory && {
-        writeExport: createPrivateJournalExportWriter(directory, verifyDirectory),
-      }),
+      writeExport,
     });
     await test(bridge, directory);
   } finally {
@@ -165,15 +175,84 @@ describe("private journal loopback boundary", () => {
     );
   });
 
+  it("does not prepare the listener if the initial export ACL cannot be verified", async () => {
+    let started = false;
+    await expect(
+      exportFixture(
+        () => {},
+        async () => {
+          started = true;
+        },
+        async () => {
+          throw new Error("Synthetic ACL denial");
+        },
+      ),
+    ).rejects.toThrow("Protected export destination was not verified");
+    expect(started).toBe(false);
+  });
+
+  it("does not create a missing export directory at startup", async () => {
+    await exportFixture(
+      () => {},
+      async (_bridge, directory) => {
+        let checked = false;
+        await expect(
+          preparePrivateJournalExportWriter(join(directory, "missing"), async () => {
+            checked = true;
+          }),
+        ).rejects.toThrow("Protected export destination was not verified");
+        expect(checked).toBe(false);
+        expect(await readdir(directory)).toEqual([]);
+      },
+    );
+  });
+
+  it("does not adopt another directory at the same path after verification", async () => {
+    let requests = 0,
+      verifications = 0;
+    await exportFixture(
+      (_request, response) => {
+        requests++;
+        sendSnapshot(response);
+      },
+      async (bridge, directory) => {
+        const original = await realpath(directory);
+        const parent = await realpath(dirname(original));
+        const parked = original + "-parked";
+        expect(dirname(original)).toBe(parent);
+        expect(dirname(parked)).toBe(parent);
+        expect(await readdir(original)).toEqual([]);
+        await expect(lstat(parked)).rejects.toMatchObject({ code: "ENOENT" });
+        await rename(original, parked);
+        try {
+          await mkdir(original);
+          const response = await requestExport(bridge);
+          expect(response.status).toBe(503);
+          expect(await response.text()).toBe("");
+          expect(await readdir(original)).toEqual([]);
+          expect(await readdir(parked)).toEqual([]);
+          expect(requests).toBe(1);
+          expect(verifications).toBe(1);
+        } finally {
+          expect(await realpath(parked)).toBe(parked);
+          await rmdir(parked);
+        }
+      },
+      async () => {
+        verifications++;
+      },
+    );
+  });
+
   it("checks the current authorization again and returns only a filename for a saved copy", async () => {
     let requests = 0;
-    let ensured = false;
+    let verifications = 0;
     await exportFixture(
       (request, response) => {
         requests++;
         expect(request.url).toBe(exportPath);
         expect(request.headers["x-winesnap-dev11-proof"]).toBe(proof);
-        if (requests === 2) expect(ensured).toBe(true);
+        expect(verifications).toBe(requests);
         sendSnapshot(response);
       },
       async (bridge, directory) => {
@@ -189,7 +268,7 @@ describe("private journal loopback boundary", () => {
         expect(requests).toBe(2);
       },
       async () => {
-        ensured = true;
+        verifications++;
       },
     );
   });
@@ -197,7 +276,8 @@ describe("private journal loopback boundary", () => {
   it.each(["revoked", "changed", "unprotected", "not_owned", "oversized"])(
     "leaves no export file or download body on %s",
     async (reason) => {
-      let requests = 0;
+      let requests = 0,
+        verifications = 0;
       await exportFixture(
         (_request, response) => {
           requests++;
@@ -219,7 +299,9 @@ describe("private journal loopback boundary", () => {
           expect(requests).toBe(["changed", "revoked"].includes(reason) ? 2 : 1);
         },
         async () => {
-          if (reason === "unprotected") throw new Error("Private export ACL refused");
+          verifications++;
+          if (reason === "unprotected" && verifications > 1)
+            throw new Error("Private export ACL refused");
         },
       );
     },

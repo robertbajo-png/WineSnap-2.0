@@ -80,8 +80,11 @@ passed an isolated web replacement and exact fallback with new ordinary data
 preserved. No DDL ran. Do not take a live archive or run the refresh without
 its own approved window. The compiled `dc0c4f3` protected export and late
 maintenance refusal also passed with disposable auth, database and Windows
-files only. Verified installed retention and each account's opt-in are
-required before real collection.
+files only. The source Windows bridge now refuses to listen without the
+verified private export directory and refuses to adopt a replacement. The
+focused suite and compiled disposable Windows export repeat passed. Verified
+installed retention and each account's opt-in are required before real
+collection.
 
 Previous handoff: DEV-08 was installed and accepted on the owned Windows app.
 The approved window on November 24 verified a fresh encrypted backup and its

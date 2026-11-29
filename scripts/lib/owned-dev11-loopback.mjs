@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import {
-  createWindowsPrivateJournalExportWriter,
+  prepareWindowsPrivateJournalExportWriter,
   privateJournalExportName,
   privateJournalReplyLimit,
 } from "./owned-private-journal-export.mjs";
@@ -164,7 +164,8 @@ export async function openDev11Loopback({
   return server;
 }
 
-export function openOwnedWindowsDev11Loopback(proof) {
+export async function openOwnedWindowsDev11Loopback(proof) {
   if (process.platform !== "win32") throw new Error("An owned Windows installation is required");
-  return openDev11Loopback({ proof, writeExport: createWindowsPrivateJournalExportWriter() });
+  const writeExport = await prepareWindowsPrivateJournalExportWriter();
+  return openDev11Loopback({ proof, writeExport });
 }

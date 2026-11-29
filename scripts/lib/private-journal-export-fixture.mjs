@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { openDev11Loopback } from "./owned-dev11-loopback.mjs";
 import {
-  createPrivateJournalExportWriter,
+  preparePrivateJournalExportWriter,
   privateJournalExportName,
   verifyWindowsPrivateJournalExportDirectory,
 } from "./owned-private-journal-export.mjs";
@@ -57,6 +57,7 @@ export async function openPrivateJournalExportFixture(parent) {
   const directory = join(parent, "export-fixture-" + randomUUID());
   const inherited = join(directory, "inherited");
   let inheritedCreated = false;
+  let write;
   const close = async () => {
     const found = await lstat(directory).catch((error) => {
       if (error.code === "ENOENT") return undefined;
@@ -74,18 +75,22 @@ export async function openPrivateJournalExportFixture(parent) {
   };
   try {
     await windowsFixture("$null=New-OwnedJournalDirectory $env:WINESNAP_FIXTURE_PATH", directory);
-    await verifyWindowsPrivateJournalExportDirectory(directory, AbortSignal.timeout(20000));
+    write = await preparePrivateJournalExportWriter(
+      directory,
+      verifyWindowsPrivateJournalExportDirectory,
+    );
     await mkdir(inherited);
     inheritedCreated = true;
-    await assert.rejects(() =>
-      verifyWindowsPrivateJournalExportDirectory(inherited, AbortSignal.timeout(20000)),
+    await assert.rejects(
+      () => verifyWindowsPrivateJournalExportDirectory(inherited, AbortSignal.timeout(20000)),
+      (error) => error.code === 1 && !error.killed,
     );
   } catch (error) {
     await close();
     throw error;
   }
   return {
-    write: createPrivateJournalExportWriter(directory, verifyWindowsPrivateJournalExportDirectory),
+    write,
     async read(name) {
       assert.ok(privateJournalExportName.test(name));
       assert.deepEqual((await readdir(directory)).sort(), ["inherited", name]);
