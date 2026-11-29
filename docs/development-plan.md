@@ -795,6 +795,13 @@ DEV-11 or real measurements.
   access was denied and VSS metadata was unavailable. Synthetic checks cover
   denied, absent, non-local and partly encrypted results. Live Docker/WSL
   backing, application dumps, snapshot and sync exclusions are still open.
+- **Elevated Windows volume check completed:** the same-owner, read-only
+  [result](owned-private-journal.md#elevated-read-only-result) verified BitLocker
+  protection and complete encryption for the Windows volume, including the
+  project/profile, active Windows paging and small system dump destination.
+  VSS reported copies but their scope is unknown. Live Docker/WSL backing,
+  application dumps and backup/sync coverage are still open; this is not real-use
+  approval. The installed app remains dormant and the connector paused.
 - **Swedish technical notice prepared for review:** source `3a047fd` explains
   local recovery, retained export files and saved choice metadata before the
   two independent controls. The [draft](dev-11-safety-and-data-protection.md#notice-draft-for-review)

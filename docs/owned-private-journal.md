@@ -258,17 +258,32 @@ targets, incomplete encryption and redacted output.
   unverified.
 - The Windows encryption provider denied access from the non-elevated token.
   [Microsoft requires administrator rights for its methods](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume#security-considerations).
-  Protection is **unknown**, not off or verified. Start with a read-only
-  elevated check of protection and conversion on `C:` and any additional
-  mapped drive; confirm the live Docker/WSL backing files and exclude sync
-  or snapshots that can bypass the journal recovery controls. Do not change
-  Windows settings or collect health data based on this inventory.
+  Protection was **unknown** from that token, not off or verified. The next
+  check needed an elevated token to read protection and conversion on `C:`
+  and any other mapped drive. The live Docker/WSL backing files and sync or
+  snapshot coverage still require independent evidence. Do not change Windows
+  settings or collect health data based on this inventory.
 
 For the elevated follow-up, run `./scripts/check-owned-private-journal-host.ps1`
 from the repository in an administrator PowerShell 7 session for the same
 Windows user. Use the redacted output; never export recovery keys or dump
 contents. A successful volume query still does not establish the live
 Docker/WSL backing locations or sync and backup exclusions.
+
+### Elevated Read-Only Result
+
+The one-time Windows-approved check from `a8d44a8` completed under the same
+owner. BitLocker reported protection on and encryption complete for the Windows
+volume. The project, user profile, active Windows paging and configured small
+system dump target mapped to that volume. No dedicated dump file was configured.
+
+The VSS provider reported that shadow copies exist. It did not establish
+which volumes or data they cover, where copies are kept, or whether backup
+or sync can bypass journal retention. The active Docker disk / WSL swap
+backing and application dump locations were not evaluated in this check.
+Confirm that coverage before assessing real activation. The detailed redacted
+report stays on the local computer; it contains no key protectors or journal
+data. No Windows setting was changed.
 
 The installed journal stayed dormant and the connector stayed paused.
 
