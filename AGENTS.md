@@ -69,11 +69,12 @@ Git, rejected changes, and passed the disposable job rehearsal. The read-only
 host follow-up mapped PostgreSQL data/WAL/temp to the owned Docker volume.
 BitLocker provider access was denied; live VHD/swap bindings and snapshot/sync
 exclusions are unresolved. Do not change Windows settings to clear this gate.
-No job or runtime bridge is
-installed; leave DEV-11 off and never add its SQL to the ordinary ledger.
-Next: resolve host/impact evidence and notice approval, then seek separate
-activation approval. Verified installed retention and each account's opt-in
-are required before real collection.
+No job or runtime bridge is installed; leave DEV-11 off and keep its SQL
+separate from the ordinary ledger. The activation impact and notice draft in
+`docs/dev-11-safety-and-data-protection.md` is not approved. Before seeking
+separate activation approval, resolve host/impact evidence and verify a
+protected local export destination and the actual notice. Verified installed
+retention and each account's opt-in are required before real collection.
 
 Previous handoff: DEV-08 was installed and accepted on the owned Windows app.
 The approved window on November 24 verified a fresh encrypted backup and its

@@ -755,8 +755,15 @@ DEV-11 or real measurements.
   Independent loopback checks passed for health, Kitchen, anonymous photo
   denial and no-store denial of both journal endpoints. The connector stayed
   paused; no retention job, bridge, account choice or collection was enabled.
+- **Activation impact and notice prepared for review:** the
+  [draft](dev-11-safety-and-data-protection.md#draft-activation-impact-review)
+  reconciles current restore permits with the original receipt proposal and
+  identifies missing disclosure about encrypted backup and cleartext export.
+  The browser-controlled destination is not proof of protected local export.
+  Neither the draft nor the technical audit authorizes activation.
 - Next: keep both choices off. Before real activation, resolve host and
-  impact evidence, approve the notice and obtain separate owner approval.
+  impact evidence, prove the export destination/rights process, approve the
+  actual notice and obtain separate owner approval.
   Only then verify the installed retention controls with synthetic data
   before allowing separate opt-ins. Do not reopen the tunnel for this work.
 - Separate real measurements by method/unit/time from meal estimates and ordinary

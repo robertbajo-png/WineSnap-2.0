@@ -198,13 +198,93 @@ The owner approved the two separate controls, manual methods, 90-day live
 history, deletion on withdrawal and local-only seven-day backup design for
 a disabled build and synthetic verification only. See the
 [implementation notes](owned-private-journal.md) for subsequent evidence.
+The owner later approved and received the dormant local installation. That
+window did not approve real use, processing roles or the draft notice below.
 Before real use, complete the scoped impact review, settle controller
 responsibility, withdrawal evidence and retention, verify technical and host
-controls, and publish the specific notice in the local app. Local installation
-needs its own approved backup, restore and rollback window; the individual
+controls, and publish the specific notice in the local app. The individual
 account still has to explicitly opt in. Do not activate or collect actual
 values through chat, development fixtures or an approval of this document.
 
 This checkpoint reviewed the repository and primary sources only. No app
 code, schema, stored data, runtime, connector, old production or abandoned
 Supabase test was changed. DEV-09 remains out of scope.
+
+## Draft Activation Impact Review
+
+**Not approved for collection.** The proposed first use covers one adult
+account holder recording their own data on the private Windows installation.
+It excludes other people, household sharing, remote access, healthcare and
+public release. Do not infer a purely personal purpose, the controller or a
+contact from the installation or the previous site's notice. The operator
+must confirm how and for whom the feature will be used, who determines its
+purpose and means, and any actual recipients. If GDPR applies, record the
+basis for each purpose and for any retained control metadata, and supply the
+Article 13 information. Consent to use one feature is not consent to the
+other or permission for broader use. See [GDPR Articles 2, 4, 6, 7, 9 and 13](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng).
+
+- **Necessity and proportionality:** keep one current user-entered target
+  and only the measurements the owner enters, with method, value/unit or
+  category, and measurement time. Preserve no target history, inferred
+  intake, third-party values, symptoms, identifiers for measuring devices,
+  images or AI context for either purpose. A simple journal and separate
+  estimate comparison are sufficient; neither needs scoring or profiling.
+- **Withdrawal evidence differs from the initial proposal.** The
+  [actual schema](../config/owned-windows/dev11.sql) uses only the current
+  account binding, purpose-specific consent time, notice version and
+  revision, and permits for still-current measurements. Off clears the
+  selected purpose's consent information; deleting or expiring a reading
+  removes its permit. The restore check requires positive current evidence
+  outside the backup. It does not store a separate eight-day deletion receipt.
+  Review and accept this smaller design explicitly, including the owner
+  binding and revisions retained while enrolled and removal on account erasure.
+- **Residual risk:** installed denial in the dormant configuration and the
+  synthetic role, restore and expiry checks are evidence of those cases,
+  not of protected real use. The [host check](owned-private-journal.md#host-evidence)
+  did not prove encryption, swap, snapshot or sync protection. The runtime
+  job and its independent recovery state are not enrolled. Missing protection
+  or stale control state is a no-go for live data, not an accepted residual risk.
+- **Export destination is a delivery gap.** The [current download](../src/features/private-journal/useJournal.ts)
+  is ordinary, unencrypted JSON, and its destination is set by the browser.
+  Consent copy alone cannot prove the location. Before activation, demonstrate
+  a supported local export path on a protected, non-synced volume with a
+  synthetic export, and retain a viable rights process when export is paused.
+  The app cannot withdraw or erase a separately saved copy.
+
+This is a product release check even if a purely personal use is established.
+If GDPR applies, the operator must record the actual screening decision and
+ratings against [IMY's DPIA criteria](https://www.imy.se/verksamhet/dataskydd/det-har-galler-enligt-gdpr/konsekvensbedomning/nar-ska-en-konsekvensbedomning-genomforas/)
+and [Articles 35 and 36](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng).
+Sensitive data is a relevant criterion; limited scale does not itself decide
+the outcome. Reassess on any change of audience, access or purpose. If high
+residual risk remains, do not activate and seek qualified advice on whether
+prior consultation is required.
+
+### Notice Draft For Review
+
+- **Meal goal:** "Save a carbohydrate goal you choose. It is used to compare
+  with labelled meal estimates, not to infer what you ate or whether you are
+  in ketosis. Only your current goal is saved. You can replace it, delete it
+  or turn this off separately from the ketone journal."
+- **Ketone journal:** "Save your own manually measured result, method, unit
+  or category, and measurement time. Results are available for at most 90
+  days from measurement, or until you delete them or turn this off. Blood,
+  breath and urine are separate. This is not for diagnosis or treatment."
+- **Both choices:** "Leaving either off does not limit ordinary WineSnap.
+  WineSnap does not send these journal entries to family, the public or AI.
+  If you turn a feature off, its content is removed from the live journal.
+  Separate encrypted local backups may contain a copy that can be used for
+  recovery for up to seven days from capture, but not to bring back withdrawn,
+  deleted or expired entries. Cleanup runs when maintenance can complete."
+- **Export:** "A download is a separate, unencrypted JSON file. Save it only
+  in a protected local folder that does not sync. Removing data from the
+  journal does not remove a file that you downloaded."
+
+Before delivery, fill in the approved responsibility and rights contact,
+purposes and basis where applicable, recipients and transfers, retention of
+the control metadata, and how to make a request or complain where applicable.
+Review the exact Swedish notice in the app before presenting either checkbox.
+Bind the approved notice to the version accepted by the client and SQL;
+the current version number alone is not sign-off. Check disclosure and export
+on a narrow screen with synthetic data only. Do not publish placeholder
+contact information or enable the feature on the strength of this draft.
