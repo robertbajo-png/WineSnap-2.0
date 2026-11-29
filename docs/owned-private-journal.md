@@ -630,6 +630,15 @@ replacement, runtime bridge or retention task.
   with that exact revision and digest exercised the packaged worker in every
   tick, including protected capture, failure and fresh-process retry against
   all 42 isolated migrations. Database and Windows fixtures were removed.
+- The updated hold-aware job package from `0b245970a13c6c817ac567a07829803245364d31`
+  has manifest SHA-256 `b184d71546f32262c8e14f1f17570680363f5280354ccab1a125dea56218f344`.
+  Its eight Git blobs, staged launch refusal, changed script/manifest,
+  unexpected file and broader permissions checks passed again. Every tick
+  used that exact staged worker: a healthy job left the default hold in
+  place, explicit release required a fresh successful tick, and the failure
+  and retry did not duplicate an archive. The 42-migration database and
+  Windows fixtures were removed. No installed job, enrollment or bridge was
+  changed. Quality and Database Safety passed for this source revision.
 - The read-only host preflight returned `unknown` for the identified Windows,
   project and profile volumes on November 29. Neither provider query yielded
   affirmative protection evidence. Actual Docker backing volume, WAL/temp/swap

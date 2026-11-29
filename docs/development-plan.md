@@ -864,6 +864,13 @@ DEV-11 or real measurements.
   at 320/1280px, and withdrawal with values hidden at 320px. It confirmed
   that resuming requires a fresh tick and cleaned up all fixtures. This
   checks mobile-width behavior, not a physical phone or installed activation.
+- **Hold-aware Windows job package verified:** all eight staged files from
+  `0b24597` matched Git, with tampered, extra and overly permissive files
+  refused. The packaged worker itself preserved the default hold, required a
+  fresh tick after explicit release and recovered without a duplicate archive.
+  All 42 migrations ran in the disposable backend and fixtures were removed.
+  Quality and Database Safety passed for the source revision. No live task
+  or journal infrastructure was installed.
 - Next: keep both choices off. A dormant refresh requires its own approved
   backup, isolated restore and update window. Before real activation, resolve
   host and impact evidence, prove the installed export destination/rights process,

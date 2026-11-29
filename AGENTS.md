@@ -99,6 +99,9 @@ client form and verifies Auth and navigation separately. The complete
 repeat passed both test logins, protected export, 320/1280px layout,
 manual hold and withdrawal at 320px, fresh-tick release and cleanup.
 This was not a physical phone or installed-function test.
+The hold-aware eight-file package from `0b24597` matched Git and passed
+tamper checks and the isolated job with that staged worker on every tick.
+The full digest is recorded in `docs/owned-private-journal.md`. CI passed.
 No job or runtime bridge is installed; leave DEV-11 off and keep its SQL
 separate from the ordinary ledger. The activation impact and notice draft in
 `docs/dev-11-safety-and-data-protection.md` is not approved. The Swedish draft
