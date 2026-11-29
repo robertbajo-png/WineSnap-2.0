@@ -73,6 +73,10 @@ project/profile, Windows page file and configured small system dump target.
 VSS reported copies; their coverage, active VHD/WSL swap paths, application
 dumps and backup/sync exclusions still need verification. Do not change
 Windows settings to clear this gate. Keep the detailed report local.
+The source probe now distinguishes VSS source volumes and differential
+placement. Synthetic cases passed, and the non-elevated check kept the empty
+scoped result unknown when the overall inventory was unavailable. A live
+elevated scope result is still needed.
 No job or runtime bridge is installed; leave DEV-11 off and keep its SQL
 separate from the ordinary ledger. The activation impact and notice draft in
 `docs/dev-11-safety-and-data-protection.md` is not approved. The Swedish draft

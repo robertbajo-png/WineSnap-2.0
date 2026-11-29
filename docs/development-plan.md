@@ -802,6 +802,12 @@ DEV-11 or real measurements.
   VSS reported copies but their scope is unknown. Live Docker/WSL backing,
   application dumps and backup/sync coverage are still open; this is not real-use
   approval. The installed app remains dormant and the connector paused.
+- **Volume-scoped VSS probe tested:** the read-only tool distinguishes copy
+  source and reported differential placement for resolved volumes. Synthetic
+  placement, denied and incomplete inputs, and the real non-elevated empty
+  association with unavailable inventory all preserved the evidence limits.
+  No volume or copy identifiers are emitted. An elevated scoped result and
+  backup/sync exclusions are still required before real use.
 - **Swedish technical notice prepared for review:** source `3a047fd` explains
   local recovery, retained export files and saved choice metadata before the
   two independent controls. The [draft](dev-11-safety-and-data-protection.md#notice-draft-for-review)

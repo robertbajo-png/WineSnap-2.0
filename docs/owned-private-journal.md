@@ -226,13 +226,20 @@ and [conversion status reference](https://learn.microsoft.com/en-us/windows/win3
 The probe reads [active Windows paging](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-pagefileusage),
 the [configured system dump mode and relevant destination](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/configure-system-failure-and-recovery-options),
 and whether the [VSS provider](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/vsswmi/win32-shadowcopy)
-reports any existing copies. It emits no paths or snapshot IDs. No returned
-copies is not an exclusion policy or proof that other backups cannot see the
-data. System dump configuration does not cover application dumps or external
-reporting. The script never makes an activation decision. The PowerShell
+reports any existing copies. For each resolved volume it uses the read-only
+[source](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/vsswmi/win32-shadowfor)
+and [differential storage](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/vsswmi/win32-shadowon)
+associations. It emits classifications only, never paths or volume/snapshot
+IDs. It inspects differential placement for at most eight associated copies
+per source volume. A missing or denied inventory is unknown even if the
+scoped association returns nothing. VSS differential placement is not proof
+of complete copy storage, policy exclusions or external backup/sync coverage.
+System dump settings do not cover application dumps or external reporting.
+The script never makes an activation decision. The PowerShell
 fixtures in `scripts/check-owned-private-journal-host-probes.ps1` cover active,
 empty and denied metadata, distinct small/automatic dump paths, non-local
-targets, incomplete encryption and redacted output.
+targets, incomplete encryption, source attribution, differential placement,
+scope limits and redacted output.
 
 ### November 29 Read-Only Follow-Up
 
@@ -284,6 +291,13 @@ backing and application dump locations were not evaluated in this check.
 Confirm that coverage before assessing real activation. The detailed redacted
 report stays on the local computer; it contains no key protectors or journal
 data. No Windows setting was changed.
+
+The later volume-scoped probe passed synthetic placement, denied/empty
+inventory and ambiguity cases. A non-elevated Windows run confirmed that an
+empty scoped result with unavailable global inventory must stay unknown.
+The volume-scoped query has not been run elevated on the owned host. Combine
+that review with the other remaining Windows storage checks where practical;
+do not reuse the earlier report as evidence about particular copies.
 
 The installed journal stayed dormant and the connector stayed paused.
 
