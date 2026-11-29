@@ -852,13 +852,14 @@ DEV-11 or real measurements.
   export, withdrawal, peer denial and cleanup. The 503 cause is not known;
   no product timeout or protection was relaxed.
 - **Current dormant delivery candidate verified:** the refresh now pins
-  `a5e9e14`. Its synthetic web image `3a4eb70153f0` passed replacement,
+  `2312d53`. Its synthetic web image `a7064d1c2710` passed replacement,
   exact rollback to `e08facb38737` after an injected failure, preservation of
   a newer ordinary fixture write, retry without DDL, and both ingress denials.
   All 42 migrations and non-web services stayed unchanged; the filtered dump
   excluded both private schemas and the fixture was removed. The exact
-  compiled candidate also passed owner-only file export, late-maintenance
-  denial and paused withdrawal with synthetic data. No installed changes.
+  compiled candidate passed owner-only Windows file export with a receipt,
+  late-maintenance denial with no new file, and withdrawal during the hold.
+  Both synthetic fixtures were removed. No installed changes.
 - **Persistent operator hold verified in isolation:** the separate operations
   SQL now starts held. The compiled runtime rejected writes, exports and old
   prepared replies across a hold and fresh release. Withdrawal while held
@@ -874,6 +875,14 @@ DEV-11 or real measurements.
   at 320/1280px, and withdrawal with values hidden at 320px. It confirmed
   that resuming requires a fresh tick and cleaned up all fixtures. This
   checks mobile-width behavior, not a physical phone or installed activation.
+- **Browser page lifecycle verified in isolation:** the earlier build did
+  not clear all private values before `pagehide` returned. With `2312d53`,
+  a saved reading and an unsaved goal draft were both absent before the
+  simulated page-hide and hidden-tab events returned at 320px. Returning
+  fetched a fresh server receipt, and returning during the hold did not
+  redisplay readings. The 42-migration run and fixture cleanup passed, as
+  did Quality and Database Safety for that revision. This does not verify
+  native browser caching, OS snapshots or a physical phone.
 - **Hold-aware Windows job package verified:** all eight staged files from
   `0b24597` matched Git, with tampered, extra and overly permissive files
   refused. The packaged worker itself preserved the default hold, required a

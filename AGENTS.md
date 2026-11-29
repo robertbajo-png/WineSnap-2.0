@@ -104,6 +104,9 @@ client form and verifies Auth and navigation separately. The complete
 repeat passed both test logins, protected export, 320/1280px layout,
 manual hold and withdrawal at 320px, fresh-tick release and cleanup.
 This was not a physical phone or installed-function test.
+Revision `2312d53` clears readings and drafts before simulated browser
+page-hide and hidden-tab events return; a new server read on return still
+honors the hold. The complete isolated browser run and source CI passed.
 The hold-aware eight-file package from `0b24597` matched Git and passed
 tamper checks and the isolated job with that staged worker on every tick.
 The full digest is recorded in `docs/owned-private-journal.md`. CI passed.
@@ -118,11 +121,11 @@ in the client, server and SQL. Before seeking
 separate activation approval, resolve host/impact evidence and verify the
 actual notice and protected local export destination. The new bounded Windows
 writer and receipt passed isolated Windows and browser tests; the installed
-app is unchanged. The current dormant refresh from `e08facb38737` to `a5e9e14`
+app is unchanged. The current dormant refresh from `e08facb38737` to `2312d53`
 passed isolated web replacement and exact fallback with a newer ordinary
 fixture write preserved. No DDL ran and both ingress paths remained blocked.
-The exact new compiled candidate passed protected export, late maintenance
-refusal and paused withdrawal with disposable auth, database and Windows files.
+That compiled revision also passed owner-only Windows export, late denial
+without a new file, withdrawal during the hold and disposable cleanup.
 Do not take a live archive or run the refresh without its own approved window.
 The earlier compiled `dc0c4f3` protected export and late
 maintenance refusal also passed with disposable auth, database and Windows

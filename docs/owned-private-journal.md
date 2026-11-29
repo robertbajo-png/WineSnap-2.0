@@ -191,6 +191,15 @@ the hold still required a fresh tick. Browser, database and vault cleanup
 all passed. This is responsive browser evidence, not a physical-phone test,
 an installed update or activation. The earlier timeout cause is unproven.
 
+Before `2312d53`, the isolated browser observed private DOM contents after
+the test's `pagehide` event returned. In the fixed compiled app at 320px,
+the saved reading and unsaved draft both cleared before `pagehide` and the
+hidden visibility event returned. The view discards drafts and aborts older
+requests when hidden. On return it revalidates against the server and does
+not redisplay readings during a hold. These Chromium tests dispatch the
+lifecycle events; they do not establish native back-forward cache use,
+operating system snapshot protection or physical phone behavior.
+
 While paused, already signed-in owners can see their existing on/off choices
 and turn off either feature through its existing, revisioned deletion action.
 This requires the database to be reachable; a failed request does not confirm deletion.
@@ -464,7 +473,7 @@ below use only the maintenance-guarded journal database calls.
   retains the prior image before applying the exact private DDL separately
   and transactionally, if the schema is absent.
 - **Dormant export refresh:** only from exact current dormant image
-  `e08facb38737` with label `dev11-dormant`; the source pin is `a5e9e14`.
+  `e08facb38737` with label `dev11-dormant`; the source pin is `2312d53`.
   This path needs a new approved window and a fresh archive of that exact
   predecessor, restored in isolation. The previous DEV-10 archive and
   approval do not qualify. The schema must already match the approved,
@@ -523,7 +532,7 @@ passed. The candidate uses synthetic build settings, so its image digest is
 not the expected digest of a future owned build. No live archive was taken and
 the owned app was not replaced; the refresh needs its own approval window.
 
-The current pin `a5e9e14` includes the Swedish technical draft and the newer
+The earlier pin `a5e9e14` included the Swedish technical draft and the newer
 Windows bridge source. The synthetic web image `3a4eb70153f0` passed the
 same replacement and injected failure against the exact `e08facb38737` base.
 The retained base resumed, a newer ordinary fixture write survived, and the
@@ -536,6 +545,18 @@ maintenance between the file authorization checks left no second file.
 Paused withdrawal and cleanup passed. This did not approve or enable the
 draft for real use. Neither check authorizes a live backup, restore,
 replacement, runtime bridge or retention task.
+
+The current pin `2312d53` also clears private browser state synchronously
+on page hide. Synthetic image `a7064d1c2710` passed the same refresh and
+injected failure against `e08facb38737`. The exact base rebooted, the newer
+ordinary fixture write survived, and retry applied no DDL. The 42 ordinary
+migrations and non-web services stayed unchanged. The two private schemas
+were excluded from the dump, both ingress modes refused journal requests,
+and the disposable stack was removed. The installed app stayed unchanged.
+The same compiled revision passed the separate Windows export fixture with
+42 migrations. Only the owner could export with a receipt. Expiry between
+the authorization checks left no new file. Redaction and withdrawal during
+the hold passed, and the temporary Windows directory and backend were removed.
 
 ## Synthetic Checks
 
@@ -712,7 +733,7 @@ replacement, runtime bridge or retention task.
   byte-identical build with the eventual installed publishable key.
 - For the dormant export refresh rehearsal, add `--protected-export` to both
   the build and delivery fixture commands. The candidate is built from the
-  pinned `a5e9e14` archive with synthetic public settings. The older local
+  pinned `2312d53` archive with synthetic public settings. The older local
   image is started only in the disposable networkless fixture.
 - After that candidate build, `node scripts/check-isolated-private-journal-runtime.mjs --protected-export`
   checks the compiled server through the local export bridge and actual
