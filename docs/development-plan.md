@@ -789,6 +789,12 @@ DEV-11 or real measurements.
   the compiled `dc0c4f3` server, the 42-migration disposable database and a
   real Windows private folder passed with synthetic data. The installed web
   stayed on `e08facb38737` with DEV-11 off, and the connector remained paused.
+- **Windows paging and system dump inventory verified:** a redacted read-only
+  probe located the active Windows page file and configured small dump target
+  on the Windows volume. No dedicated dump file is configured. BitLocker
+  access was denied and VSS metadata was unavailable. Synthetic checks cover
+  denied, absent, non-local and partly encrypted results. Live Docker/WSL
+  backing, application dumps, snapshot and sync exclusions are still open.
 - Next: keep both choices off. Before real activation, resolve host and
   impact evidence, prove the installed export destination/rights process,
   approve the actual notice and obtain separate owner approval.

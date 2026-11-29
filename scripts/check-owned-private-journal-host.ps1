@@ -1,14 +1,21 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib/owned-private-journal-vault.ps1')
 
-# Only provider metadata for the identified local volumes. Do not read protectors or settings.
+function Get-MetadataFailure($Failure) {
+  # CIM can return either the name or the numeric access-denied status.
+  if ($Failure.Exception.StatusCode -in @('AccessDenied', 2) -or
+    $Failure.Exception -is [UnauthorizedAccessException]) { return 'access_denied' }
+  return 'unavailable'
+}
+
+# Only provider metadata for the identified local volumes. Never read key protectors.
 function Get-LocalVolumeEvidence([string]$Mount) {
   $status = 'unknown'; $provider = 'unavailable'
   try {
-    $volume = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -Filter "DriveLetter = '$Mount'" -ErrorAction Stop)
+    $volume = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -Filter "DriveLetter = '$Mount'" -OperationTimeoutSec 8)
     if ($volume.Count -eq 1) {
-      $protection = Invoke-CimMethod -InputObject $volume[0] -MethodName GetProtectionStatus -ErrorAction Stop
-      $conversion = Invoke-CimMethod -InputObject $volume[0] -MethodName GetConversionStatus -ErrorAction Stop
+      $protection = Invoke-CimMethod -InputObject $volume[0] -MethodName GetProtectionStatus -OperationTimeoutSec 8
+      $conversion = Invoke-CimMethod -InputObject $volume[0] -MethodName GetConversionStatus -OperationTimeoutSec 8
       if ($protection.ReturnValue -eq 0 -and $conversion.ReturnValue -eq 0) {
         $provider = 'BitLocker'
         if ($protection.ProtectionStatus -eq 1 -and $conversion.ConversionStatus -eq 1 -and $conversion.EncryptionPercentage -eq 100) { $status = 'protected' }
@@ -16,9 +23,64 @@ function Get-LocalVolumeEvidence([string]$Mount) {
       }
     }
   } catch {
-    if ($_.Exception.StatusCode -eq 'AccessDenied' -or $_.Exception -is [UnauthorizedAccessException]) { $provider = 'access_denied' }
+    $provider = Get-MetadataFailure $_
   }
   return @{status=$status; evidence=$provider}
+}
+
+$volumeCache = @{}
+function Get-LocalPathEvidence([string]$Path) {
+  try {
+    $full = Assert-OwnedJournalPath $Path
+    $mount = [IO.Path]::GetPathRoot($full).TrimEnd('\')
+    if ($mount -cnotmatch '^[A-Za-z]:$') { throw 'Unexpected local volume.' }
+    if (-not $volumeCache.ContainsKey($mount)) { $volumeCache[$mount] = Get-LocalVolumeEvidence $mount }
+    return @{
+      status=$volumeCache[$mount].status; evidence=$volumeCache[$mount].evidence
+      onWindowsVolume=($mount -ieq [IO.Path]::GetPathRoot([Environment]::SystemDirectory).TrimEnd('\'))
+    }
+  } catch { return @{status='unknown'; evidence='unresolved_local_path'} }
+}
+
+function Get-WindowsPagingEvidence {
+  try {
+    $files = @(Get-CimInstance -ClassName Win32_PageFileUsage -Property Name -OperationTimeoutSec 8)
+    if ($files.Count -eq 0) { return @{state='none_reported'; volumes=@()} }
+    return @{state='reported'; volumes=@(foreach ($file in $files) { Get-LocalPathEvidence $file.Name })}
+  } catch { return @{state='unknown'; evidence=(Get-MetadataFailure $_); volumes=@()} }
+}
+
+function Get-WindowsSystemDumpEvidence {
+  try {
+    $settings = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl'
+    $kind = switch -Exact ($settings.CrashDumpEnabled) {
+      '0' { 'disabled' }
+      '1' { 'complete_or_active' }
+      '2' { 'kernel' }
+      '3' { 'small' }
+      '7' { 'automatic' }
+      default { 'unknown' }
+    }
+    $target = switch ($kind) {
+      'small' { $settings.MinidumpDir }
+      { $_ -in @('complete_or_active','kernel','automatic') } { $settings.DumpFile }
+    }
+    return @{
+      configuredKind=$kind
+      target=if ($target) { Get-LocalPathEvidence ([Environment]::ExpandEnvironmentVariables($target)) }
+      dedicatedBacking=if ($settings.DedicatedDumpFile) {
+        Get-LocalPathEvidence ([Environment]::ExpandEnvironmentVariables($settings.DedicatedDumpFile))
+      }
+    }
+  } catch { return @{configuredKind='unknown'; evidence=(Get-MetadataFailure $_)} }
+}
+
+function Get-WindowsSnapshotEvidence {
+  try {
+    $copies = @(Get-CimInstance -ClassName Win32_ShadowCopy -Property VolumeName -OperationTimeoutSec 8)
+    if ($copies.Count -gt 0) { return @{state='present'} }
+    return @{state='none_reported'}
+  } catch { return @{state='unknown'; evidence=(Get-MetadataFailure $_)} }
 }
 
 $locations = [ordered]@{
@@ -26,17 +88,14 @@ $locations = [ordered]@{
   project = (Split-Path -Parent $PSScriptRoot)
   userProfile = [Environment]::GetFolderPath('UserProfile')
 }
-$cache = @{}; $volumes = [ordered]@{}
+$volumes = [ordered]@{}
 foreach ($name in $locations.Keys) {
-  try {
-    $path = Assert-OwnedJournalPath $locations[$name]
-    $mount = [IO.Path]::GetPathRoot($path).TrimEnd('\')
-    if ($mount -cnotmatch '^[A-Za-z]:$') { throw 'Unexpected local volume.' }
-    if (-not $cache.ContainsKey($mount)) { $cache[$mount] = Get-LocalVolumeEvidence $mount }
-    $volumes[$name] = $cache[$mount]
-  } catch { $volumes[$name] = @{status='unknown'; evidence='unresolved_local_path'} }
+  $volumes[$name] = Get-LocalPathEvidence $locations[$name]
 }
 [ordered]@{
   readOnly=$true; localVolumeEvidence=$volumes; journalActivationEvaluated=$false
+  windowsPaging=Get-WindowsPagingEvidence
+  windowsSystemDumps=Get-WindowsSystemDumpEvidence
+  windowsVolumeSnapshots=Get-WindowsSnapshotEvidence
   dockerDatabaseBackingVolume='unverified'; walTempAndSwap='unverified'; syncAndSnapshotExclusion='unverified'
-} | ConvertTo-Json -Depth 4 -Compress
+} | ConvertTo-Json -Depth 6 -Compress

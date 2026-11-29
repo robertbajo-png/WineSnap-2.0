@@ -69,6 +69,9 @@ Git, rejected changes, and passed the disposable job rehearsal. The read-only
 host follow-up mapped PostgreSQL data/WAL/temp to the owned Docker volume.
 BitLocker provider access was denied; live VHD/swap bindings and snapshot/sync
 exclusions are unresolved. Do not change Windows settings to clear this gate.
+The follow-up read-only probe mapped active Windows paging and the configured
+small system dump target to the Windows volume. VSS and BitLocker evidence
+remain unavailable without a separate elevated read-only check.
 No job or runtime bridge is installed; leave DEV-11 off and keep its SQL
 separate from the ordinary ledger. The activation impact and notice draft in
 `docs/dev-11-safety-and-data-protection.md` is not approved. Before seeking

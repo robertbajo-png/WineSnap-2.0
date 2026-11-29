@@ -215,12 +215,25 @@ already able to replace the trusted scheduled entry or the owner's enrollment.
 ## Host Evidence
 
 `scripts/check-owned-private-journal-host.ps1` reads BitLocker provider metadata
-for the Windows, project and profile volumes only. Protection must be on and
-encryption complete for any positive result. Missing or unavailable provider
-data is unknown, never a pass. The check writes no settings and reads no key
-protectors, installed database contents, credentials or Docker settings. See
+for the Windows, project, profile and resolved paging/dump volumes. Protection
+must be on and encryption complete for any positive result. Missing or
+unavailable provider data is unknown, never a pass. The check writes no
+settings and reads no key protectors, installed database contents, credentials
+or crash dump contents. See
 [Microsoft's protection status reference](https://learn.microsoft.com/en-us/windows/win32/secprov/getprotectionstatus-win32-encryptablevolume)
 and [conversion status reference](https://learn.microsoft.com/en-us/windows/win32/secprov/getconversionstatus-win32-encryptablevolume).
+
+The probe reads [active Windows paging](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-pagefileusage),
+the [configured system dump mode and relevant destination](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/configure-system-failure-and-recovery-options),
+and whether the [VSS provider](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/vsswmi/win32-shadowcopy)
+reports any existing copies. It emits no paths or snapshot IDs. No returned
+copies is not an exclusion policy or proof that other backups cannot see the
+data. System dump configuration does not cover application dumps or external
+reporting. The script never makes an activation decision. The PowerShell
+fixtures in `scripts/check-owned-private-journal-host-probes.ps1` cover active,
+empty and denied metadata, distinct small/automatic dump paths, non-local
+targets, incomplete encryption and redacted output.
+
 ### November 29 Read-Only Follow-Up
 
 - The running owned database uses a local Docker volume under the WSL 2
@@ -234,11 +247,15 @@ and [conversion status reference](https://learn.microsoft.com/en-us/windows/win3
   The path check found no reparse-point ancestor or known OneDrive root.
   Windows did not report it as attached through `Get-DiskImage`. Its binding
   to the running WSL 2 data mount is still inferred, not independently proven.
-- Windows paging uses `C:` and has crash dumps enabled in configuration.
-  WSL reports an active swap device; neither a user `.wslconfig` nor the
+- The active Windows page file and the configured small system dump directory
+  are both on the Windows volume. No dedicated system dump backing file was
+  configured. The VSS metadata provider could not be initialized in this
+  session; current snapshots and snapshot policy remain unknown. WSL reports
+  an active swap device; neither a user `.wslconfig` nor the
   [documented default WSL swap file](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)
   was found. Its actual Windows backing location is not established. VSS and
-  other snapshots, dump files and backup/sync exclusions remain unverified.
+  other snapshots, application dumps and backup/sync exclusions remain
+  unverified.
 - The Windows encryption provider denied access from the non-elevated token.
   [Microsoft requires administrator rights for its methods](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume#security-considerations).
   Protection is **unknown**, not off or verified. Start with a read-only
@@ -246,6 +263,12 @@ and [conversion status reference](https://learn.microsoft.com/en-us/windows/win3
   mapped drive; confirm the live Docker/WSL backing files and exclude sync
   or snapshots that can bypass the journal recovery controls. Do not change
   Windows settings or collect health data based on this inventory.
+
+For the elevated follow-up, run `./scripts/check-owned-private-journal-host.ps1`
+from the repository in an administrator PowerShell 7 session for the same
+Windows user. Use the redacted output; never export recovery keys or dump
+contents. A successful volume query still does not establish the live
+Docker/WSL backing locations or sync and backup exclusions.
 
 The installed journal stayed dormant and the connector stayed paused.
 
