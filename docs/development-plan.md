@@ -738,9 +738,13 @@ DEV-11 or real measurements.
   extra files and broadened permissions. Every tick in the successful 42-
   migration prune/capture/failure/retry rehearsal used the packaged worker.
   The staged entry could not operate as an installed job. Cleanup passed.
-- **Host evidence still missing:** the read-only November 29 probe returned
-  unknown BitLocker status, and did not resolve Docker data/WAL/temp, swap,
-  sync or snapshots. Do not use real measurements on this evidence.
+- **Host evidence partly mapped:** the read-only November 29 follow-up located
+  the owned PostgreSQL data, WAL and default temporary files on one Docker
+  WSL 2 volume. The documented Docker data image and Windows paging are on
+  `C:`. The live VHD binding, active WSL swap backing, dumps and snapshot/sync
+  exclusions remain unverified. Access to BitLocker status was denied by
+  Windows. See [host evidence](owned-private-journal.md#host-evidence); the
+  next host check is read-only with an elevated Windows token. No real use.
 - **November 29 dormant install verified:** after separate owner approval,
   fresh encrypted `owned-20261129-095615240.dpapi` restored in isolation and
   matched 79 ordinary tables and stored file bytes. Both private schemas were

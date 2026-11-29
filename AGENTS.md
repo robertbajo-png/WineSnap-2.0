@@ -66,7 +66,10 @@ mobile withdrawal passed the combined disposable run. The pinned Windows
 executor, unregistered task definition and failed/early/new-process retry
 passed in isolation. The protected staged job bundle from `448d664` matched
 Git, rejected changes, and passed the disposable job rehearsal. The read-only
-host probe did not verify volume protection. No job or runtime bridge is
+host follow-up mapped PostgreSQL data/WAL/temp to the owned Docker volume.
+BitLocker provider access was denied; live VHD/swap bindings and snapshot/sync
+exclusions are unresolved. Do not change Windows settings to clear this gate.
+No job or runtime bridge is
 installed; leave DEV-11 off and never add its SQL to the ordinary ledger.
 Next: resolve host/impact evidence and notice approval, then seek separate
 activation approval. Verified installed retention and each account's opt-in

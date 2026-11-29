@@ -1,9 +1,10 @@
 # DEV-11: Private journal delivery
 
-Owner approval is limited to source and isolated synthetic verification.
-The installed DEV-10 app, its 42-migration ledger, connector, old production
-and abandoned hosted test are outside this change. Do not apply this SQL,
-open the connector or use real accounts or values for this checkpoint.
+Owner approval covers the source, isolated synthetic verification and the
+separately approved dormant local installation only. It does not authorize
+the operations SQL, activation, an open connector or real collection. Keep
+the 42 ordinary migrations separate, and leave old production and the
+abandoned hosted test untouched.
 
 ## Source Boundary
 
@@ -169,10 +170,33 @@ data is unknown, never a pass. The check writes no settings and reads no key
 protectors, installed database contents, credentials or Docker settings. See
 [Microsoft's protection status reference](https://learn.microsoft.com/en-us/windows/win32/secprov/getprotectionstatus-win32-encryptablevolume)
 and [conversion status reference](https://learn.microsoft.com/en-us/windows/win32/secprov/getconversionstatus-win32-encryptablevolume).
-Even a positive drive result would not map the installed Docker disk, WAL,
-temporary paths, Windows/WSL swap, dumps or copies to that volume. Verify each
-actual backing location and exclude cloud sync and stale host snapshots before
-any real collection. A dormant install is not permission to collect health data.
+### November 29 Read-Only Follow-Up
+
+- The running owned database uses a local Docker volume under the WSL 2
+  engine's data root. PostgreSQL's data directory, `pg_wal` and its default
+  temporary-file directory resolve within that mount. No custom tablespaces
+  or mounts below that directory were found. This follows the
+  [PostgreSQL file layout](https://www.postgresql.org/docs/current/storage-file-layout.html)
+  and was checked against mount and filesystem metadata only.
+- Docker's [documented default data image](https://docs.docker.com/desktop/settings-and-maintenance/backup-and-restore/),
+  `%LOCALAPPDATA%\Docker\wsl\disk\docker_data.vhdx`, exists on local `C:`.
+  The path check found no reparse-point ancestor or known OneDrive root.
+  Windows did not report it as attached through `Get-DiskImage`. Its binding
+  to the running WSL 2 data mount is still inferred, not independently proven.
+- Windows paging uses `C:` and has crash dumps enabled in configuration.
+  WSL reports an active swap device; neither a user `.wslconfig` nor the
+  [documented default WSL swap file](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)
+  was found. Its actual Windows backing location is not established. VSS and
+  other snapshots, dump files and backup/sync exclusions remain unverified.
+- The Windows encryption provider denied access from the non-elevated token.
+  [Microsoft requires administrator rights for its methods](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume#security-considerations).
+  Protection is **unknown**, not off or verified. Start with a read-only
+  elevated check of protection and conversion on `C:` and any additional
+  mapped drive; confirm the live Docker/WSL backing files and exclude sync
+  or snapshots that can bypass the journal recovery controls. Do not change
+  Windows settings or collect health data based on this inventory.
+
+The installed journal stayed dormant and the connector stayed paused.
 
 ## Guarded Delivery And Rollback
 
