@@ -806,8 +806,12 @@ DEV-11 or real measurements.
   source and reported differential placement for resolved volumes. Synthetic
   placement, denied and incomplete inputs, and the real non-elevated empty
   association with unavailable inventory all preserved the evidence limits.
-  No volume or copy identifiers are emitted. An elevated scoped result and
-  backup/sync exclusions are still required before real use.
+  The extended probe resolves each reported differential-storage volume
+  independently for BitLocker protection. Synthetic checks refused
+  incomplete or mismatched protection; a non-elevated Windows run verified
+  the exact volume filter but still could not verify protection. No volume
+  or copy identifiers are emitted. An elevated scoped result and backup/sync
+  exclusions are still required before real use.
 - **Running Docker filesystem verified; Windows backing still open:** the
   owned database directory and the active Docker data mount share a
   filesystem inside WSL 2. WSL swap is active; the default Docker image and

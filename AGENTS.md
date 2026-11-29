@@ -80,11 +80,12 @@ Windows reported recognized host processes using the default Docker image
 and one swap candidate. This narrows candidate use but does not link either
 file to an exact guest device. Combine the remaining backing and VSS metadata
 checks in one separately approved elevated session.
-The source probe now distinguishes VSS source volumes and differential
-placement. VSS reported copies; their coverage remains unknown. Synthetic
-cases passed, and the non-elevated check kept the empty scoped result
-unknown when the overall inventory was unavailable. A live elevated scope
-result is still needed.
+The source probe distinguishes VSS source volumes, differential placement
+and BitLocker protection of each exact reported storage volume. Synthetic
+cases passed for off, partial, denied and mismatched protection. The
+non-elevated exact volume filter resolved but did not establish protection
+of storage or scoped copies. A separately approved elevated result is
+still needed.
 Both running containers route core capture to WSL even with zero soft limits
 on the sampled web and database processes. The documented default directory
 is on the protected Windows volume but absent. That is not proof of a

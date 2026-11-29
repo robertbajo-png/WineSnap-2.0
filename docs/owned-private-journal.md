@@ -263,16 +263,23 @@ reports any existing copies. For each resolved volume it uses the read-only
 [source](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/vsswmi/win32-shadowfor)
 and [differential storage](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/vsswmi/win32-shadowon)
 associations. It emits classifications only, never paths or volume/snapshot
-IDs. It inspects differential placement for at most eight associated copies
-per source volume. A missing or denied inventory is unknown even if the
-scoped association returns nothing. VSS differential placement is not proof
+IDs. Per source volume it inspects up to eight associated copies and their
+reported differential storage, with up to eight distinct target volumes.
+Each exact target is resolved through the
+[BitLocker provider's shared volume identifier](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume).
+The protection summary requires active protection and completed encryption
+for every reported target. Missing, denied, incomplete or mismatched evidence
+stays unknown unless a target is explicitly reported not protected.
+A missing or denied inventory is unknown even if the scoped association
+returns nothing. VSS differential placement and encryption are not proof
 of complete copy storage, policy exclusions or external backup/sync coverage.
 System dump settings do not cover application dumps or external reporting.
 The script never makes an activation decision. The PowerShell
 fixtures in `scripts/check-owned-private-journal-host-probes.ps1` cover active,
 empty and denied metadata, distinct small/automatic dump paths, non-local
 targets, incomplete encryption, source attribution, differential placement,
-scope limits and redacted output.
+independent target protection, mismatched identities, scope limits and
+redacted output.
 
 ### November 29 Read-Only Follow-Up
 
@@ -327,6 +334,9 @@ data. No Windows setting was changed.
 The later volume-scoped probe passed synthetic placement, denied/empty
 inventory and ambiguity cases. A non-elevated Windows run confirmed that an
 empty scoped result with unavailable global inventory must stay unknown.
+The extended non-elevated check resolved the exact Windows volume with the
+identifier-based WMI filter. BitLocker was still denied and no VSS
+differential protection was established on the owned host.
 The volume-scoped query has not been run elevated on the owned host. Combine
 that review with the other remaining Windows storage checks where practical;
 do not reuse the earlier report as evidence about particular copies.

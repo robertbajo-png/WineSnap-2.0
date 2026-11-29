@@ -7,10 +7,12 @@ $script:snapshotState = 'present'
 $script:volumeState = 'unique'
 $script:sourceSnapshotState = 'present'
 $script:storageSnapshotState = 'same'
-$script:sourceVolumeKey = 'synthetic-vss-volume-1\'
-$script:otherVolumeKey = 'synthetic-vss-volume-2\'
+$script:sourceVolumeKey = '\\?\Volume{11111111-1111-1111-1111-111111111111}\'
+$script:otherVolumeKey = '\\?\Volume{22222222-2222-2222-2222-222222222222}\'
 $script:shadowQueries = [Collections.Generic.List[string]]::new()
+$script:differentialLookups = [Collections.Generic.List[string]]::new()
 $script:encryptionState = 'complete'
+$script:otherEncryptionState = 'complete'
 $script:dumpState = 3
 $script:localFixturePath = Join-Path ([Environment]::SystemDirectory) 'winesnap-host-fixture'
 $script:redirectedFixturePath = '\\winesnap-host-fixture.invalid\no-connection'
@@ -20,8 +22,21 @@ function Get-CimInstance {
   param($Namespace, $ClassName, $Filter, $Property, $OperationTimeoutSec, [switch]$KeyOnly)
   switch -Exact ($ClassName) {
     'Win32_EncryptableVolume' {
-      if ($encryptionState -eq 'denied') { throw [UnauthorizedAccessException]::new() }
-      [pscustomobject]@{ Fixture = 'volume' }
+      $state = $encryptionState
+      $device = $sourceVolumeKey
+      if ($Filter -cnotmatch "^DriveLetter = '[A-Za-z]:'$") {
+        $differentialLookups.Add($Filter)
+        if ($Filter -ieq "DeviceID = '$($otherVolumeKey.Replace('\','\\'))'") {
+          $state = $otherEncryptionState
+          $device = $otherVolumeKey
+        } elseif ($Filter -ine "DeviceID = '$($sourceVolumeKey.Replace('\','\\'))'") {
+          throw 'Unexpected encryption query.'
+        }
+      }
+      if ($state -eq 'denied') { throw [UnauthorizedAccessException]::new() }
+      if ($state -eq 'missing') { return }
+      if ($state -eq 'mismatched') { $device = $sourceVolumeKey; $state = 'complete' }
+      [pscustomobject]@{ Fixture = 'volume'; DeviceID = $device; EncryptionState = $state }
     }
     'Win32_PageFileUsage' {
       if ($pagingState -eq 'denied') { throw [UnauthorizedAccessException]::new() }
@@ -57,8 +72,12 @@ function Get-CimAssociatedInstance {
     'Win32_ShadowOn' {
       if ($InputObject.Fixture -cne 'shadow-copy' -or $ResultClassName -cne 'Win32_Volume') { throw 'Unexpected storage lookup.' }
       if ($storageSnapshotState -eq 'denied') { throw [UnauthorizedAccessException]::new() }
-      if ($storageSnapshotState -eq 'other') { [pscustomobject]@{ DeviceID = $otherVolumeKey } }
+      if ($storageSnapshotState -in @('other','incomplete')) { [pscustomobject]@{ DeviceID = $otherVolumeKey } }
+      if ($storageSnapshotState -in @('malformed','incomplete')) { [pscustomobject]@{ DeviceID = 'synthetic-vss-missing-device' } }
       if ($storageSnapshotState -eq 'same') { [pscustomobject]@{ DeviceID = $sourceVolumeKey.TrimEnd('\').ToUpperInvariant() } }
+      if ($storageSnapshotState -eq 'many') {
+        for ($i = 0; $i -lt 9; $i++) { [pscustomobject]@{ DeviceID = $otherVolumeKey } }
+      }
     }
     default { throw 'Unexpected association.' }
   }
@@ -69,9 +88,9 @@ function Invoke-CimMethod {
   param($InputObject, $MethodName, $OperationTimeoutSec)
   if ($InputObject.Fixture -cne 'volume') { throw 'Unexpected input.' }
   switch -Exact ($MethodName) {
-    'GetProtectionStatus' { @{ ReturnValue = 0; ProtectionStatus = 1 } }
+    'GetProtectionStatus' { @{ ReturnValue = 0; ProtectionStatus = [int]($InputObject.EncryptionState -ne 'off') } }
     'GetConversionStatus' {
-      if ($encryptionState -eq 'partial') { @{ ReturnValue = 0; ConversionStatus = 2; EncryptionPercentage = 50 } }
+      if ($InputObject.EncryptionState -eq 'partial') { @{ ReturnValue = 0; ConversionStatus = 2; EncryptionPercentage = 50 } }
       else { @{ ReturnValue = 0; ConversionStatus = 1; EncryptionPercentage = 100 } }
     }
     default { throw 'Unexpected provider method.' }
@@ -92,7 +111,7 @@ function Get-ItemProperty {
 
 function Read-FixtureReport {
   $raw = & $script:probe
-  if ($raw -match 'winesnap-host-fixture|synthetic-vss-') { throw 'Raw path or volume escaped the report.' }
+  if ($raw -match 'winesnap-host-fixture|synthetic-vss-|Volume\{') { throw 'Raw path or volume escaped the report.' }
   $result = $raw | ConvertFrom-Json
   if (-not $result.readOnly -or $result.journalActivationEvaluated -or $result.syncAndSnapshotExclusion -cne 'unverified') {
     throw 'Metadata was treated as activation evidence.'
@@ -106,14 +125,45 @@ if ($report.windowsPaging.state -cne 'reported' -or $report.windowsPaging.volume
     $report.windowsSystemDumps.configuredKind -cne 'small' -or $report.windowsSystemDumps.target.status -cne 'protected' -or
     $report.windowsSystemDumps.dedicatedBacking.evidence -cne 'unresolved_local_path' -or $report.windowsVolumeSnapshots.state -cne 'present' -or
     $report.localVolumeEvidence.windows.shadowCopies.source -cne 'present' -or
-    $report.windowsPaging.volumes[0].shadowCopies.differentialStorage -cne 'source_volume_reported_for_all') {
+    $report.windowsPaging.volumes[0].shadowCopies.differentialStorage -cne 'source_volume_reported_for_all' -or
+    $report.windowsPaging.volumes[0].shadowCopies.differentialProtection -cne 'all_reported_targets_protected') {
   throw 'Active paging, small-dump target or visible snapshot was misclassified.'
 }
 
 $script:storageSnapshotState = 'other'
 $coverage = (Read-FixtureReport).localVolumeEvidence.windows.shadowCopies
-if ($coverage.source -cne 'present' -or $coverage.differentialStorage -cne 'another_volume_id_reported') {
+if ($coverage.source -cne 'present' -or $coverage.differentialStorage -cne 'another_volume_id_reported' -or
+    $coverage.differentialProtection -cne 'all_reported_targets_protected') {
   throw 'Differential storage with a different volume identifier was not detected.'
+}
+
+foreach ($state in @('off','partial','denied','missing','mismatched')) {
+  $script:otherEncryptionState = $state
+  $coverage = (Read-FixtureReport).localVolumeEvidence.windows.shadowCopies
+  $expected = if ($state -eq 'off') { 'at_least_one_target_not_protected' } else { 'unknown' }
+  if ($coverage.differentialStorage -cne 'another_volume_id_reported' -or
+      $coverage.differentialProtection -cne $expected) {
+    throw 'The other volume inherited the source volume protection or lost verified negative evidence.'
+  }
+}
+$script:otherEncryptionState = 'complete'
+
+$script:storageSnapshotState = 'incomplete'
+$coverage = (Read-FixtureReport).localVolumeEvidence.windows.shadowCopies
+if ($coverage.differentialStorage -cne 'another_volume_id_reported' -or
+    $coverage.evidence -cne 'differential_location_unreported' -or $coverage.differentialProtection -cne 'unknown') {
+  throw 'A partially mapped differential store was reported as fully protected.'
+}
+
+foreach ($case in @(@{state='malformed'; evidence='differential_location_unreported'},
+                    @{state='many'; evidence='differential_volume_scope_limit'})) {
+  $script:storageSnapshotState = $case.state
+  $differentialLookups.Clear()
+  $coverage = (Read-FixtureReport).localVolumeEvidence.windows.shadowCopies
+  if ($coverage.source -cne 'present' -or $coverage.evidence -cne $case.evidence -or
+      $coverage.differentialProtection -cne 'unknown' -or $differentialLookups.Count -ne 0) {
+    throw 'Malformed or oversized differential storage triggered an encryption lookup.'
+  }
 }
 
 foreach ($fixture in @(@{state='empty'; evidence='differential_location_unreported'}, @{state='denied'; evidence='access_denied'})) {
@@ -144,14 +194,16 @@ if ($coverage.source -cne 'present' -or $coverage.differentialStorage -cne 'unkn
 
 $script:sourceSnapshotState = 'empty'
 $report = Read-FixtureReport
-if ($report.windowsVolumeSnapshots.state -cne 'present' -or $report.localVolumeEvidence.windows.shadowCopies.source -cne 'none_reported') {
+if ($report.windowsVolumeSnapshots.state -cne 'present' -or $report.localVolumeEvidence.windows.shadowCopies.source -cne 'none_reported' -or
+    $report.localVolumeEvidence.windows.shadowCopies.differentialProtection -cne 'not_applicable') {
   throw 'The unscoped snapshot result was mistaken for the selected volume result.'
 }
 
 $script:snapshotState = 'denied'
 $report = Read-FixtureReport
 if ($report.windowsVolumeSnapshots.state -cne 'unknown' -or $report.localVolumeEvidence.windows.shadowCopies.source -cne 'unknown' -or
-    $report.localVolumeEvidence.windows.shadowCopies.evidence -cne 'access_denied') {
+    $report.localVolumeEvidence.windows.shadowCopies.evidence -cne 'access_denied' -or
+    $report.localVolumeEvidence.windows.shadowCopies.differentialProtection -cne 'unknown') {
   throw 'An empty association with unavailable inventory was treated as absence.'
 }
 

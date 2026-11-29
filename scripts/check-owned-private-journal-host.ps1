@@ -8,12 +8,28 @@ function Get-MetadataFailure($Failure) {
   return 'unavailable'
 }
 
+function Get-CanonicalVolumeDeviceId([string]$Value) {
+  if ($Value -match '^\\\\\?\\Volume\{[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\}\\?$') {
+    return $Value.TrimEnd('\') + '\'
+  }
+}
+
 # Only provider metadata for the identified local volumes. Never read key protectors.
-function Get-LocalVolumeEvidence([string]$Mount) {
+function Get-LocalVolumeEvidence([string]$Mount, [string]$DeviceId) {
   $status = 'unknown'; $provider = 'unavailable'
+  $identity = $null
+  if ($DeviceId) {
+    $identity = Get-CanonicalVolumeDeviceId $DeviceId
+    if (-not $identity) { return @{status=$status; evidence='unresolved_volume'} }
+    $filter = "DeviceID = '$($identity.Replace('\','\\'))'"
+  } elseif ($Mount -cmatch '^[A-Za-z]:$') {
+    $filter = "DriveLetter = '$Mount'"
+  } else {
+    return @{status=$status; evidence='unresolved_volume'}
+  }
   try {
-    $volume = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -Filter "DriveLetter = '$Mount'" -OperationTimeoutSec 8)
-    if ($volume.Count -eq 1) {
+    $volume = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -Filter $filter -OperationTimeoutSec 8)
+    if ($volume.Count -eq 1 -and (-not $identity -or (Get-CanonicalVolumeDeviceId $volume[0].DeviceID) -ieq $identity)) {
       $protection = Invoke-CimMethod -InputObject $volume[0] -MethodName GetProtectionStatus -OperationTimeoutSec 8
       $conversion = Invoke-CimMethod -InputObject $volume[0] -MethodName GetConversionStatus -OperationTimeoutSec 8
       if ($protection.ReturnValue -eq 0 -and $conversion.ReturnValue -eq 0) {
@@ -29,10 +45,11 @@ function Get-LocalVolumeEvidence([string]$Mount) {
 }
 
 function Get-LocalVolumeShadowEvidence([string]$Mount, $Inventory) {
-  $result = @{source='unknown'; differentialStorage='unknown'; evidence='unavailable'}
+  $result = @{source='unknown'; differentialStorage='unknown'; differentialProtection='unknown'; evidence='unavailable'}
   try {
     $volumes = @(Get-CimInstance -ClassName Win32_Volume -Filter "DriveLetter = '$Mount'" -Property DeviceID -OperationTimeoutSec 8)
-    if ($volumes.Count -ne 1 -or [string]::IsNullOrWhiteSpace($volumes[0].DeviceID)) {
+    $sourceId = if ($volumes.Count -eq 1) { Get-CanonicalVolumeDeviceId $volumes[0].DeviceID }
+    if (-not $sourceId) {
       $result.evidence = 'unresolved_volume'
       return $result
     }
@@ -42,7 +59,7 @@ function Get-LocalVolumeShadowEvidence([string]$Mount, $Inventory) {
     if ($copies.Count -eq 0) {
       # The association can return no rows when the snapshot inventory is inaccessible.
       if ($Inventory.state -eq 'unknown') { $result.evidence = $Inventory.evidence }
-      else { $result.source = 'none_reported' }
+      else { $result.source = 'none_reported'; $result.differentialProtection = 'not_applicable' }
       return $result
     }
     $result.source = 'present'
@@ -51,21 +68,35 @@ function Get-LocalVolumeShadowEvidence([string]$Mount, $Inventory) {
       return $result
     }
     # ShadowOn describes differential data placement, not every copy or backup mechanism.
-    $sourceId = $volume.DeviceID.TrimEnd('\')
+    $targetIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $complete = $true
     foreach ($copy in $copies) {
       $targets = @(Get-CimAssociatedInstance -InputObject $copy -Association Win32_ShadowOn -ResultClassName Win32_Volume -KeyOnly -OperationTimeoutSec 8)
+      if ($targets.Count -gt 8) { $result.evidence = 'differential_volume_scope_limit'; return $result }
       if (-not $targets.Count) { $complete = $false }
       foreach ($target in $targets) {
-        if ([string]::IsNullOrWhiteSpace($target.DeviceID)) { $complete = $false }
-        elseif ($target.DeviceID.TrimEnd('\') -ine $sourceId) {
-          $result.differentialStorage = 'another_volume_id_reported'
+        $targetId = Get-CanonicalVolumeDeviceId $target.DeviceID
+        if (-not $targetId) { $complete = $false; continue }
+        if ($targetId -ine $sourceId) { $result.differentialStorage = 'another_volume_id_reported' }
+        if ($targetIds.Add($targetId) -and $targetIds.Count -gt 8) {
+          $result.evidence = 'differential_volume_scope_limit'
           return $result
         }
       }
     }
-    if ($complete) { $result.differentialStorage = 'source_volume_reported_for_all' }
-    else { $result.evidence = 'differential_location_unreported' }
+    if (-not $complete) { $result.evidence = 'differential_location_unreported' }
+    elseif ($result.differentialStorage -eq 'unknown') { $result.differentialStorage = 'source_volume_reported_for_all' }
+
+    $protectionComplete = $complete
+    foreach ($targetId in $targetIds) {
+      $protection = Get-LocalVolumeEvidence -DeviceId $targetId
+      if ($protection.status -eq 'not_protected') {
+        $result.differentialProtection = 'at_least_one_target_not_protected'
+        return $result
+      }
+      if ($protection.status -ne 'protected') { $protectionComplete = $false }
+    }
+    if ($protectionComplete -and $targetIds.Count) { $result.differentialProtection = 'all_reported_targets_protected' }
   } catch { $result.evidence = Get-MetadataFailure $_ }
   return $result
 }
@@ -91,7 +122,7 @@ function Get-LocalPathEvidence([string]$Path) {
   } catch {
     return @{
       status='unknown'; evidence='unresolved_local_path'
-      shadowCopies=@{source='unknown'; differentialStorage='unknown'; evidence='unresolved_local_path'}
+      shadowCopies=@{source='unknown'; differentialStorage='unknown'; differentialProtection='unknown'; evidence='unresolved_local_path'}
     }
   }
 }
