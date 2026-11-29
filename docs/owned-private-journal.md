@@ -215,6 +215,20 @@ access first and prefer a forward repair with independent control intact.
 Loss of that control is a fail-closed case, not authorization to recover
 contents anyway.
 
+### Installed Dormant Checkpoint
+
+On November 29 the owner separately approved the dormant update. The exact
+ordinary archive `owned-20261129-095615240.dpapi` was encrypted and restored
+in an isolated Docker network. Both private schemas were excluded and the
+temporary containers and network were verified removed. The guarded action
+from `524aaa5` installed `e24c42d` as image `e08facb38737` and left the exact
+DEV-10 image `f8b99303c8f8` under `winesnap-owned:private-journal-rollback-f8b99303c8f8`.
+The ordinary ledger stayed at 42 and the non-web services stayed in place.
+Local health and Kitchen returned 200, the anonymous meal-photo check
+returned 401, and both journal posts returned the expected no-store 404.
+No retention job or runtime bridge was installed; the connector stayed paused.
+This is not approval or evidence for live measurements or activation.
+
 ## Synthetic Checks
 
 - The initial disposable database run applied the 42 ordinary migrations,

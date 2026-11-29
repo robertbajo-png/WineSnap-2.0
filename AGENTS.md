@@ -31,7 +31,7 @@
 - Follow the user's standing preference to commit and push completed work.
   Do not automatically merge or deploy while production gates remain unresolved.
 
-Current handoff: DEV-10 is installed and technically accepted on the owned
+Previous owned checkpoint: DEV-10 was technically accepted on the owned
 Windows app. The approved November 28 window verified the fresh encrypted
 archive and exact isolated restore, advanced the ledger from 40 to 42, and
 replaced only the web image with `f8b99303c8f8` from `51b1e64`. The prior
@@ -41,9 +41,16 @@ Its three browser AI replies were simulated; one separate synthetic call
 through the installed server passed on GPT-6.2 Sol. The public connector
 stayed paused. No owner photo, old production or abandoned hosted test was
 used. See `docs/development-plan.md` and `docs/owned-meal-photo-local-update.md`.
-DEV-09 remains blocked outside this work. The owner approved DEV-11 design
-implementation and isolated synthetic tests only. Read the DEV-11 handoff
-in `docs/development-plan.md` and `docs/owned-private-journal.md`. The isolated
+Current handoff: DEV-11 is installed on the owned Windows app with both
+features off, as separately approved on November 29. The exact pre-update
+ordinary archive was encrypted, restored in isolation and cleaned up. The
+reviewed `524aaa5` action installed source `e24c42d` as `e08facb38737` and
+retained DEV-10 image `f8b99303c8f8` for rollback. The 42 ordinary migrations
+and other services are unchanged. Local Kitchen responded, existing photo
+protection held, and both journal paths denied access without caching. The
+connector stayed paused; old production and hosted test were not touched.
+DEV-09 remains blocked outside this work. Read the DEV-11 evidence in
+`docs/development-plan.md` and `docs/owned-private-journal.md`. The isolated
 database/recovery and responsive browser run passed. The separate dormant
 `PrivateJournalUpdate` path was prepared and rehearsed with the retained
 DEV-10 web image, failure injection and both ingress configurations. It was
@@ -59,11 +66,11 @@ mobile withdrawal passed the combined disposable run. The pinned Windows
 executor, unregistered task definition and failed/early/new-process retry
 passed in isolation. The protected staged job bundle from `448d664` matched
 Git, rejected changes, and passed the disposable job rehearsal. The read-only
-host probe did not verify volume protection. Next: separately authorize the
-dormant local window, then freshly verify ordinary backup/restore and the
-retained DEV-10 image before `PrivateJournalUpdate`. No job or runtime bridge
-is installed; leave DEV-11 off and never add its SQL to the ordinary ledger.
-Host/impact evidence, separate approval and opt-in gate any real collection.
+host probe did not verify volume protection. No job or runtime bridge is
+installed; leave DEV-11 off and never add its SQL to the ordinary ledger.
+Next: resolve host/impact evidence and notice approval, then seek separate
+activation approval. Verified installed retention and each account's opt-in
+are required before real collection.
 
 Previous handoff: DEV-08 was installed and accepted on the owned Windows app.
 The approved window on November 24 verified a fresh encrypted backup and its
