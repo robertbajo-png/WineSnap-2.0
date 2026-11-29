@@ -833,6 +833,15 @@ DEV-11 or real measurements.
   not proof of the exact guest device mapping. Prepare one separately
   approved elevated metadata session for the outstanding backing and VSS
   scope. No Windows settings or installed services were changed.
+- **Active guest disk descriptors verified:** the local-only read-only
+  [backing probe](owned-private-journal.md#running-docker-filesystem-and-swap-candidates)
+  found distinct NAA identifiers for the owned database device and active WSL
+  swap before and after the Windows query. It requires an unambiguous
+  compatible descriptor from a reported attachment, not a filename match.
+  Eighteen focused tests passed. Non-elevated Windows did not expose a
+  comparable attachment for the Docker image or the three swap candidates.
+  Run the backing and VSS metadata probes in one separately approved session;
+  neither check establishes activation or authorizes an OS change.
 - **Application crash capture remains an activation blocker:** the live web
   and database containers both route system core capture to WSL despite zero
   process soft limits. The documented default Windows destination maps to

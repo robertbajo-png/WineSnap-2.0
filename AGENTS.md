@@ -80,6 +80,10 @@ Windows reported recognized host processes using the default Docker image
 and one swap candidate. This narrows candidate use but does not link either
 file to an exact guest device. Combine the remaining backing and VSS metadata
 checks in one separately approved elevated session.
+The local read-only backing probe observes distinct, unchanged SCSI NAA
+descriptors for the running database filesystem and active swap. Windows
+did not expose a comparable descriptor for the scoped candidates without
+elevation. Do not infer a backing match, detached state or activation.
 The source probe distinguishes VSS source volumes, differential placement
 and BitLocker protection of each exact reported storage volume. Synthetic
 cases passed for off, partial, denied and mismatched protection. The

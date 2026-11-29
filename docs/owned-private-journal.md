@@ -412,6 +412,34 @@ unused. Queries registered one path at a time and requested closure of each
 temporary session. No process was shut down or restarted, and no paths, process IDs
 or file contents were emitted.
 
+The separate `node scripts/check-owned-private-journal-backing.mjs` probe
+found distinct 16-byte NAA descriptors for the owned database filesystem's
+device and the one visible active WSL swap partition. It reads the running
+guest's [SCSI sysfs metadata](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.58.1/drivers/scsi/scsi_sysfs.c#L992-L1005)
+before and after querying the Windows candidates. It uses the fixed local
+Docker engine and verifies the existing database container before reading
+its filesystem metadata. It does not open database data or swap contents.
+
+The Windows side queries only the documented Docker image and bounded
+default swap candidates. It follows [the reported image attachment](https://learn.microsoft.com/en-us/powershell/module/storage/get-diskimage#example-4-get-the-drive-letter-associated-with-a-mounted-vhd)
+to its [storage descriptor](https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-disk#properties)
+when the provider exposes it. It compares compatible NAA descriptors in
+memory, never VHD metadata GUIDs, paths, file sizes or process ownership as
+identifiers. A changed guest, mismatched format, incomplete candidate group
+or ambiguous result cannot establish a unique match. The non-elevated
+repeat found two unchanged guest descriptors, but Windows did not report a
+comparable host attachment for the Docker candidate or any of the three swap
+candidates. Their exact backing remains unverified. No raw IDs were emitted.
+
+After separate approval, run this probe and
+`./scripts/check-owned-private-journal-host.ps1` independently in the same
+elevated PowerShell 7 session for the same Windows account. The backing
+probe's exit 2 means unknown or not uniquely matched; still run the VSS
+check. Any positive candidate match must still be tied to the exact local
+volume for encryption and snapshot review. If the provider does not expose
+the guest attachment, keep that part unknown. Neither command mounts a
+disk, changes Windows, restarts a service or enables the journal.
+
 ### Application Crash Capture
 
 A read-only check of the running owned web and database containers observed
