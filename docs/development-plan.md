@@ -874,8 +874,17 @@ DEV-11 or real measurements.
   initial export 503, a repeat on the same compiled app passed protected
   export, withdrawal, peer denial and cleanup. The 503 cause is not known;
   no product timeout or protection was relaxed.
+- **Draft notice refused for ordinary accounts:** `bb7fd79` keeps version
+  `1` synthetic even if the feature flags are set early. The ordinary
+  runtime refused access before credential reads in focused tests. The
+  compiled fixture with 42 migrations denied an account with only user-set
+  metadata, even with a valid temporary owner binding and healthy maintenance.
+  An administrator-marked fixture owner could still save and export. The
+  protected file, late denial, paused withdrawal and cleanup passed. This
+  does not review the actual notice, run an installed job or authorize use.
+  All 49 focused tests passed, including the normal and synthetic UI gates.
 - **Current dormant delivery candidate verified:** the refresh now pins
-  `2312d53`. Its synthetic web image `a7064d1c2710` passed replacement,
+  `bb7fd79`. Its synthetic web image `8c56f3edbefd` passed replacement,
   exact rollback to `e08facb38737` after an injected failure, preservation of
   a newer ordinary fixture write, retry without DDL, and both ingress denials.
   All 42 migrations and non-web services stayed unchanged; the filtered dump

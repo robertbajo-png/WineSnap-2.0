@@ -23,6 +23,15 @@ abandoned hosted test untouched.
   true owned backend, a local proof and a GoTrue-verified bearer. Only enrolled
   adult owner eligibility is supported. Database availability and eligibility
   are separate from the browser flag and the two choices.
+- Notice version `1` is a draft, not an enabled owned notice. The ordinary
+  UI and server refuse it even with the feature flags set. The fixture
+  runtime additionally requires the synthetic build marker, a matching test
+  run and the verified test account's administrator-set metadata. The
+  `bb7fd79` compiled rehearsal used a singleton binding for each test
+  separately and denied the account that only had user-set metadata,
+  without recording a choice. The marked fixture owner still passed
+  protected export, late denial and paused withdrawal. No SQL or installed
+  feature state changed for this source check.
 - The owned-only SQL is separate from the ledger and creates a NOLOGIN API
   role, no eligible account and no installation identity. Its private schemas
   are inaccessible through browser REST tokens, including service-role REST.
@@ -557,7 +566,7 @@ below use only the maintenance-guarded journal database calls.
   retains the prior image before applying the exact private DDL separately
   and transactionally, if the schema is absent.
 - **Dormant export refresh:** only from exact current dormant image
-  `e08facb38737` with label `dev11-dormant`; the source pin is `2312d53`.
+  `e08facb38737` with label `dev11-dormant`; the source pin is `bb7fd79`.
   This path needs a new approved window and a fresh archive of that exact
   predecessor, restored in isolation. The previous DEV-10 archive and
   approval do not qualify. The schema must already match the approved,
@@ -630,7 +639,7 @@ Paused withdrawal and cleanup passed. This did not approve or enable the
 draft for real use. Neither check authorizes a live backup, restore,
 replacement, runtime bridge or retention task.
 
-The current pin `2312d53` also clears private browser state synchronously
+The earlier pin `2312d53` also clears private browser state synchronously
 on page hide. Synthetic image `a7064d1c2710` passed the same refresh and
 injected failure against `e08facb38737`. The exact base rebooted, the newer
 ordinary fixture write survived, and retry applied no DDL. The 42 ordinary
@@ -641,6 +650,16 @@ The same compiled revision passed the separate Windows export fixture with
 42 migrations. Only the owner could export with a receipt. Expiry between
 the authorization checks left no new file. Redaction and withdrawal during
 the hold passed, and the temporary Windows directory and backend were removed.
+
+The current pin `bb7fd79` includes the draft-only Auth and UI gate. Synthetic
+image `8c56f3edbefd` passed the exact refresh and failure drill against
+`e08facb38737`. It restored the predecessor, preserved a newer ordinary
+fixture write, reused the empty schema without DDL and verified all 42
+migration hashes, unchanged non-web services, ordinary-dump exclusions and
+both ingress denials. The separate compiled run denied a self-marked fixture
+account before consent, and the marked owner passed protected export and
+paused withdrawal. Both disposable stacks were removed. The owned app was
+never replaced, and the draft was not approved or activated.
 
 ## Synthetic Checks
 
@@ -817,7 +836,7 @@ the hold passed, and the temporary Windows directory and backend were removed.
   byte-identical build with the eventual installed publishable key.
 - For the dormant export refresh rehearsal, add `--protected-export` to both
   the build and delivery fixture commands. The candidate is built from the
-  pinned `2312d53` archive with synthetic public settings. The older local
+  pinned `bb7fd79` archive with synthetic public settings. The older local
   image is started only in the disposable networkless fixture.
 - After that candidate build, `node scripts/check-isolated-private-journal-runtime.mjs --protected-export`
   checks the compiled server through the local export bridge and actual

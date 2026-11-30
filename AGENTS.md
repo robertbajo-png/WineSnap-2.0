@@ -133,11 +133,14 @@ in `3a047fd` discloses recovery, export and the two independent choices before
 opt-in. The isolated 320px/1280px checks and full repeat passed with synthetic
 accounts; an earlier export 503 did not recur and was not diagnosed. Keep
 consent version `1` synthetic until the approved copy has its own version
-in the client, server and SQL. Before seeking
+in the client, server and SQL. Source `bb7fd79` enforces this on the owned
+UI and server. The compiled fixture denied a self-marked account even with
+the journal binding and healthy maintenance, then verified the marked
+owner's protected export and paused withdrawal. Before seeking
 separate activation approval, resolve host/impact evidence and verify the
 actual notice and protected local export destination. The new bounded Windows
 writer and receipt passed isolated Windows and browser tests; the installed
-app is unchanged. The current dormant refresh from `e08facb38737` to `2312d53`
+app is unchanged. The current dormant refresh from `e08facb38737` to `bb7fd79`
 passed isolated web replacement and exact fallback with a newer ordinary
 fixture write preserved. No DDL ran and both ingress paths remained blocked.
 That compiled revision also passed owner-only Windows export, late denial

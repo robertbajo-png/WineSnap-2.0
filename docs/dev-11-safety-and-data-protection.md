@@ -295,6 +295,16 @@ build, not a complete notice or permission for real use. No controller,
 contact or legal basis was inferred. Version `1` is the existing synthetic
 contract and is not evidence that an actual account saw or approved this copy.
 
+The source keeps version `1` out of the owned-use path even if the runtime
+or browser feature flags are set early. The draft runtime path requires
+the synthetic build marker and matching administrator-set Auth metadata for
+the disposable test run; ordinary account metadata does not grant access.
+See [Supabase's distinction between user and application metadata](https://supabase.com/docs/guides/database/postgres/row-level-security#authjwt).
+There is no environment override to mark a notice reviewed. A new, reviewed
+notice must be assigned a distinct matching version in the client, server
+and guarded SQL. This source check does not establish consent, authorize
+an installation or change the current dormant database.
+
 Before delivery, fill in the approved responsibility and rights contact,
 purposes and basis where applicable, recipients and transfers, retention of
 the control metadata, and how to make a request or complain where applicable.

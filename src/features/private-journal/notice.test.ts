@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   isJournalFixtureAccount,
   isReviewedJournalNotice,
@@ -40,4 +40,28 @@ describe("journal notice review boundary", () => {
       isJournalFixtureAccount({ email: "local-owner@example.test", app_metadata: metadata }, run),
     ).toBe(false);
   });
+});
+
+describe("journal UI notice gate", () => {
+  it.each([
+    { mode: "production", origin: "http://127.0.0.1:5212", allowed: false },
+    { mode: "private-journal-check", origin: "http://127.0.0.1:5212", allowed: false },
+    { mode: "private-journal-check", origin: "http://127.0.0.1:5291", allowed: true },
+  ])(
+    "matches the reviewed or isolated audience for $mode on $origin",
+    async ({ mode, origin, allowed }) => {
+      vi.resetModules();
+      try {
+        vi.stubEnv("MODE", mode);
+        vi.stubEnv("VITE_PRIVATE_JOURNAL_ENABLED", "true");
+        vi.stubEnv("VITE_OWNED_BACKEND_ENABLED", "true");
+        vi.stubGlobal("window", { location: { origin } });
+        const { canOpenPrivateJournal } = await import("./feature");
+        expect(canOpenPrivateJournal()).toBe(allowed);
+      } finally {
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 });

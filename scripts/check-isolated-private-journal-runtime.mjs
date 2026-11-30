@@ -125,14 +125,16 @@ async function accept() {
   const owner = await backend.createAccount("owner");
   const peer = await backend.createAccount("peer");
   const unmarked = await backend.createAccount("unmarked");
+  stage("synthetic_signins");
   const token = await signIn(owner);
   const peerToken = await signIn(peer);
   const unmarkedToken = await signIn(unmarked);
+  stage("initialize_singleton_scope");
   await sql(await ddl("dev11.sql"));
   assert.match(owner.id, /^[a-f0-9-]{36}$/);
   assert.match(unmarked.id, /^[a-f0-9-]{36}$/);
   await sql(`INSERT INTO winesnap_dev11_control.installation DEFAULT VALUES;
-    INSERT INTO winesnap_dev11_control.account(owner) VALUES ('${owner.id}'), ('${unmarked.id}');`);
+    INSERT INTO winesnap_dev11_control.account(owner) VALUES ('${owner.id}');`);
   stage("compiled_runtime_without_operations");
   const runtime = await backend.startJournalRuntime(webRevision);
   assert.equal((await runtime.request("journal", token, { action: "read" }, false)).status, 404);
@@ -188,6 +190,11 @@ async function accept() {
   assert.equal((await call({ action: "read" })).maintenancePaused, true);
   await healthyTick();
   stage("reject_self_marked_draft_account");
+  const setFixtureOwner = (from, to) =>
+    sql(`UPDATE winesnap_dev11_control.account
+    SET owner = '${to}' WHERE owner = '${from}' AND goal_consent_at IS NULL
+    AND readings_consent_at IS NULL RETURNING 1;`);
+  assert.equal(await setFixtureOwner(owner.id, unmarked.id), "1");
   const readUnmarkedFixture = async () =>
     JSON.parse(
       await sql(
@@ -205,6 +212,7 @@ async function accept() {
     status: 401,
   });
   assert.equal((await readUnmarkedFixture()).state.goalChoice.enabled, false);
+  assert.equal(await setFixtureOwner(unmarked.id, owner.id), "1");
   report.compiledDraftDeniedSelfMarkedAccount = true;
   let state = await command({ action: "read" });
   assert.ok(state.goalChoice.enabled === false && state.readingsChoice.enabled === false);
