@@ -79,7 +79,10 @@ settings to clear this gate. Keep the detailed report local.
 Windows reported recognized host processes using the default Docker image
 and one swap candidate. This narrows candidate use but does not link either
 file to an exact guest device. Combine the remaining backing and VSS metadata
-checks in one separately approved elevated session.
+checks in one separately approved elevated session using
+`scripts/check-owned-private-journal-host-review.mjs`. It runs both probes
+with the current token and reports its scope; exit 0 only confirms both
+reports were received, not that protection was verified.
 The local read-only backing probe observes distinct, unchanged SCSI NAA
 descriptors for the running database filesystem and active swap. Windows
 did not expose a comparable descriptor for the scoped candidates without

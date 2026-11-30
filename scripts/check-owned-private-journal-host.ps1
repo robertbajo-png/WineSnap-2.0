@@ -8,6 +8,17 @@ function Get-MetadataFailure($Failure) {
   return 'unavailable'
 }
 
+function Get-MetadataTokenScope {
+  $identity = $null
+  try {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+    if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { return 'administrator' }
+    return 'standard'
+  } catch { return 'unknown' }
+  finally { if ($identity) { $identity.Dispose() } }
+}
+
 function Get-CanonicalVolumeDeviceId([string]$Value) {
   if ($Value -match '^\\\\\?\\Volume\{[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\}\\?$') {
     return $Value.TrimEnd('\') + '\'
@@ -215,7 +226,7 @@ foreach ($name in $locations.Keys) {
   $volumes[$name] = Get-LocalPathEvidence $locations[$name]
 }
 [ordered]@{
-  readOnly=$true; localVolumeEvidence=$volumes; journalActivationEvaluated=$false
+  readOnly=$true; tokenScope=Get-MetadataTokenScope; localVolumeEvidence=$volumes; journalActivationEvaluated=$false
   windowsPaging=Get-WindowsPagingEvidence
   windowsSystemDumps=Get-WindowsSystemDumpEvidence
   windowsVolumeSnapshots=$snapshotInventory

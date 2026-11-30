@@ -842,6 +842,15 @@ DEV-11 or real measurements.
   comparable attachment for the Docker image or the three swap candidates.
   Run the backing and VSS metadata probes in one separately approved session;
   neither check establishes activation or authorizes an OS change.
+- **Combined read-only host review prepared:** the command in the
+  [host runbook](owned-private-journal.md#running-docker-filesystem-and-swap-candidates)
+  runs both probes with the current token, even when backing is unknown.
+  Its projected report includes the token scope and does not emit raw
+  identifiers or subprocess errors. The combined real run returned both
+  reports with a standard token; exact Windows backing and VSS scope stayed
+  unknown. 21 focused tests and the PowerShell fixture suite passed. No
+  elevation or installation occurred; the next host check still requires
+  separate approval.
 - **Application crash capture remains an activation blocker:** the live web
   and database containers both route system core capture to WSL despite zero
   process soft limits. The documented default Windows destination maps to

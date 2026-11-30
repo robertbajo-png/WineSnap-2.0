@@ -440,14 +440,27 @@ repeat found two unchanged guest descriptors, but Windows did not report a
 comparable host attachment for the Docker candidate or any of the three swap
 candidates. Their exact backing remains unverified. No raw IDs were emitted.
 
-After separate approval, run this probe and
-`./scripts/check-owned-private-journal-host.ps1` independently in the same
-elevated PowerShell 7 session for the same Windows account. The backing
-probe's exit 2 means unknown or not uniquely matched; still run the VSS
-check. Any positive candidate match must still be tied to the exact local
-volume for encryption and snapshot review. If the provider does not expose
-the guest attachment, keep that part unknown. Neither command mounts a
-disk, changes Windows, restarts a service or enables the journal.
+After separate approval, run the combined read-only review from this
+repository in one elevated PowerShell 7 session for the same Windows account:
+
+```powershell
+$node = Join-Path $HOME '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node.exe'
+& $node ./scripts/check-owned-private-journal-host-review.mjs
+```
+
+The runner does not request elevation. It also runs the Windows and VSS
+probe when the backing probe exits 2, and reports the Windows token scope.
+Runner exit 0 means both redacted reports were received, not that backing or
+protection was verified. Exit 2 means at least one report was unavailable or
+invalid. Any positive candidate match must still be tied to the exact local
+volume for encryption and snapshot review. Keep unknown results unknown.
+The runner does not mount a disk, change Windows, restart a service, run a
+backup or enable the journal.
+
+The first combined run received both reports with a standard Windows token.
+The running guest descriptors were observed, but exact Windows backing and
+VSS scope were still unverified. Three runner tests covered valid unknown
+results, independent probe failures and removal of unexpected fields.
 
 ### Application Crash Capture
 
