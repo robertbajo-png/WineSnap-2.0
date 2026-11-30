@@ -452,10 +452,13 @@ The runner does not request elevation. It also runs the Windows and VSS
 probe when the backing probe exits 2, and reports the Windows token scope.
 Runner exit 0 means both redacted reports were received, not that backing or
 protection was verified. Exit 2 means at least one report was unavailable or
-invalid. Any positive candidate match must still be tied to the exact local
-volume for encryption and snapshot review. Keep unknown results unknown.
-The runner does not mount a disk, change Windows, restart a service, run a
-backup or enable the journal.
+invalid. An unambiguous disk match can now carry `matchedFileVolume` for the
+Windows volume that hosts the exact matched image file. The mount must
+resolve to a single volume identity, used for both the BitLocker and VSS
+source queries. An unverified or ambiguous match cannot carry any volume
+result. A missing field, unknown encryption or unknown snapshot coverage
+is not proof. This review does not mount a disk, change Windows, restart a
+service, run a backup or enable the journal.
 
 The first combined run received both reports with a standard Windows token.
 The running guest descriptors were observed, but exact Windows backing and

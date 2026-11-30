@@ -3,28 +3,32 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { z } from "zod";
+import { hostVolumeEvidence as volume } from "./lib/owned-private-journal-host-evidence.mjs";
 
-const candidateGroup = z.object({
-  evidence: z.enum([
-    "ambiguous_match",
-    "unverified",
-    "unique_candidate_descriptor_match",
-    "no_descriptor_match",
-  ]),
-  candidateStates: z
-    .array(
-      z.enum([
-        "candidate_not_present",
-        "image_not_resolved",
-        "host_attachment_not_reported",
-        "no_unique_host_disk",
-        "provider_unavailable",
-        "descriptor_reported",
-        "descriptor_unavailable",
-      ]),
-    )
-    .max(8),
-});
+const candidateStates = z
+  .array(
+    z.enum([
+      "candidate_not_present",
+      "image_not_resolved",
+      "host_attachment_not_reported",
+      "no_unique_host_disk",
+      "provider_unavailable",
+      "descriptor_reported",
+      "descriptor_unavailable",
+    ]),
+  )
+  .max(8);
+const candidateGroup = z.discriminatedUnion("evidence", [
+  z.object({
+    evidence: z.enum(["ambiguous_match", "unverified", "no_descriptor_match"]),
+    candidateStates,
+  }),
+  z.object({
+    evidence: z.literal("unique_candidate_descriptor_match"),
+    candidateStates,
+    matchedFileVolume: volume.optional(),
+  }),
+]);
 const backingReport = z.discriminatedUnion("evidence", [
   z.object({
     readOnly: z.literal(true),
@@ -41,43 +45,6 @@ const backingReport = z.discriminatedUnion("evidence", [
   }),
 ]);
 const providerFailure = z.enum(["access_denied", "unavailable"]);
-const volume = z.object({
-  status: z.enum(["protected", "not_protected", "unknown"]),
-  evidence: z.enum([
-    "BitLocker",
-    "access_denied",
-    "unavailable",
-    "unresolved_volume",
-    "unresolved_local_path",
-  ]),
-  onWindowsVolume: z.boolean().optional(),
-  shadowCopies: z.object({
-    source: z.enum(["present", "none_reported", "unknown"]),
-    differentialStorage: z.enum([
-      "another_volume_id_reported",
-      "source_volume_reported_for_all",
-      "unknown",
-    ]),
-    differentialProtection: z.enum([
-      "at_least_one_target_not_protected",
-      "all_reported_targets_protected",
-      "not_applicable",
-      "unknown",
-    ]),
-    evidence: z.enum([
-      "access_denied",
-      "unavailable",
-      "unresolved_local_path",
-      "unresolved_volume",
-      "copy_scope_limit",
-      "source_rows_unverified",
-      "source_inventory_mismatch",
-      "vss_sources_cross_checked",
-      "differential_volume_scope_limit",
-      "differential_location_unreported",
-    ]),
-  }),
-});
 const windowsReport = z.object({
   readOnly: z.literal(true),
   journalActivationEvaluated: z.literal(false),

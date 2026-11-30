@@ -83,6 +83,9 @@ checks in one separately approved elevated session using
 `scripts/check-owned-private-journal-host-review.mjs`. It runs both probes
 with the current token and reports its scope; exit 0 only confirms both
 reports were received, not that protection was verified.
+Check `matchedFileVolume` for the exact matched image's BitLocker and scoped
+VSS evidence. An unknown or missing value is not proof, and no host result
+alone authorizes installation or activation.
 The local read-only backing probe observes distinct, unchanged SCSI NAA
 descriptors for the running database filesystem and active swap. Windows
 did not expose a comparable descriptor for the scoped candidates without

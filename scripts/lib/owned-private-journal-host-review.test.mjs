@@ -37,6 +37,7 @@ describe("owned journal host review collection", () => {
           evidence: "unverified",
           candidateStates: ["host_attachment_not_reported"],
           rawDevice: "never include this device",
+          matchedFileVolume: windowsFixture().localVolumeEvidence.windows,
         },
         swap: { evidence: "unverified", candidateStates: ["provider_unavailable"] },
       }),
@@ -45,8 +46,28 @@ describe("owned journal host review collection", () => {
     expect(report.readOnly).toBe(true);
     expect(report.activationEvaluated).toBe(false);
     expect(report.backing.database.evidence).toBe("unverified");
+    expect(report.backing.database.matchedFileVolume).toBeUndefined();
     expect(report.windows.tokenScope).toBe("standard");
     expect(report.windows.localVolumeEvidence.windows.shadowCopies.source).toBe("unknown");
+    expect(JSON.stringify(report)).not.toContain("never include");
+  });
+
+  it("forwards redacted file volume evidence only on a unique match", async () => {
+    const report = await collectOwnedJournalHostReview(
+      async () => ({
+        readOnly: true,
+        activationEvaluated: false,
+        evidence: "two_distinct_guest_descriptors",
+        database: {
+          evidence: "unique_candidate_descriptor_match",
+          candidateStates: ["descriptor_reported"],
+          matchedFileVolume: windowsFixture().localVolumeEvidence.windows,
+        },
+        swap: { evidence: "unverified", candidateStates: ["provider_unavailable"] },
+      }),
+      async () => windowsFixture(),
+    );
+    expect(report.backing.database.matchedFileVolume.status).toBe("unknown");
     expect(JSON.stringify(report)).not.toContain("never include");
   });
 

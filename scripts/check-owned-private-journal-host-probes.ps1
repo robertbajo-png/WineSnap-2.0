@@ -11,7 +11,7 @@ $script:storageSnapshotState = 'same'
 $script:sourceVolumeKey = '\\?\Volume{11111111-1111-1111-1111-111111111111}\'
 $script:otherVolumeKey = '\\?\Volume{22222222-2222-2222-2222-222222222222}\'
 $script:shadowQueries = [Collections.Generic.List[string]]::new()
-$script:differentialLookups = [Collections.Generic.List[string]]::new()
+$script:encryptionLookups = [Collections.Generic.List[string]]::new()
 $script:encryptionState = 'complete'
 $script:otherEncryptionState = 'complete'
 $script:dumpState = 3
@@ -31,20 +31,20 @@ function Get-CimInstance {
   param($Namespace, $ClassName, $Filter, $Property, $OperationTimeoutSec, [switch]$KeyOnly)
   switch -Exact ($ClassName) {
     'Win32_EncryptableVolume' {
-      $state = $encryptionState
-      $device = $sourceVolumeKey
-      if ($Filter -cnotmatch "^DriveLetter = '[A-Za-z]:'$") {
-        $differentialLookups.Add($Filter)
-        if ($Filter -ieq "DeviceID = '$($otherVolumeKey.Replace('\','\\'))'") {
-          $state = $otherEncryptionState
-          $device = $otherVolumeKey
-        } elseif ($Filter -ine "DeviceID = '$($sourceVolumeKey.Replace('\','\\'))'") {
-          throw 'Unexpected encryption query.'
-        }
-      }
+      if ($Filter -ieq "DeviceID = '$($sourceVolumeKey.Replace('\','\\'))'") {
+        $state = $encryptionState
+        $device = $sourceVolumeKey
+      } elseif ($Filter -ieq "DeviceID = '$($otherVolumeKey.Replace('\','\\'))'") {
+        $state = $otherEncryptionState
+        $device = $otherVolumeKey
+      } else { throw 'Unexpected encryption query.' }
+      $encryptionLookups.Add($device)
       if ($state -eq 'denied') { throw [UnauthorizedAccessException]::new() }
       if ($state -eq 'missing') { return }
-      if ($state -eq 'mismatched') { $device = $sourceVolumeKey; $state = 'complete' }
+      if ($state -eq 'mismatched') {
+        $device = if ($device -ieq $sourceVolumeKey) { $otherVolumeKey } else { $sourceVolumeKey }
+        $state = 'complete'
+      }
       [pscustomobject]@{ Fixture = 'volume'; DeviceID = $device; EncryptionState = $state }
     }
     'Win32_PageFileUsage' {
@@ -83,10 +83,11 @@ function Get-CimInstance {
       if ($snapshotState -eq 'present') { [pscustomobject]@{ ID = 'synthetic-vss-copy' } }
     }
     'Win32_Volume' {
-      if ($Filter -cnotmatch "^DriveLetter = '[A-Za-z]:'$" -or $Property -cne 'DeviceID') { throw 'Unexpected volume scope.' }
+      if ($Filter -cnotmatch "^DriveLetter = '([A-Za-z]:)'$" -or ($Property -join ',') -cne 'DeviceID,DriveLetter') { throw 'Unexpected volume scope.' }
       if ($volumeState -eq 'missing') { return }
-      [pscustomobject]@{ Fixture = 'shadow-source'; DeviceID = $sourceVolumeKey }
-      if ($volumeState -eq 'ambiguous') { [pscustomobject]@{ Fixture = 'shadow-source'; DeviceID = $otherVolumeKey } }
+      $mount = if ($volumeState -eq 'wrong_mount') { '??' } else { $Matches[1] }
+      [pscustomobject]@{ Fixture = 'shadow-source'; DeviceID = $sourceVolumeKey; DriveLetter = $mount }
+      if ($volumeState -eq 'ambiguous') { [pscustomobject]@{ Fixture = 'shadow-source'; DeviceID = $otherVolumeKey; DriveLetter = $mount } }
     }
     default { throw 'Unexpected probe.' }
   }
@@ -154,6 +155,16 @@ function Read-FixtureReport {
   return $result
 }
 
+& {
+  $initial = . $script:probe -MetadataFunctionsOnly
+  if ($null -ne $initial -or $encryptionLookups.Count -or $shadowQueries.Count) { throw 'Loading the metadata functions queried the host.' }
+  $evidence = Get-LocalPathEvidence $localFixturePath
+  if ($evidence.status -cne 'protected' -or
+      $evidence.shadowCopies.differentialProtection -cne 'all_reported_targets_protected') {
+    throw 'The separately loaded exact source metadata check did not work.'
+  }
+}
+
 $report = Read-FixtureReport
 if ($report.windowsPaging.state -cne 'reported' -or $report.windowsPaging.volumes.Count -ne 1 -or
     $report.windowsPaging.volumes[0].status -cne 'protected' -or -not $report.windowsPaging.volumes[0].onWindowsVolume -or
@@ -164,6 +175,14 @@ if ($report.windowsPaging.state -cne 'reported' -or $report.windowsPaging.volume
     $report.windowsPaging.volumes[0].shadowCopies.differentialProtection -cne 'all_reported_targets_protected') {
   throw 'Active paging, small-dump target or visible snapshot was misclassified.'
 }
+
+$script:encryptionState = 'mismatched'
+$volume = (Read-FixtureReport).localVolumeEvidence.windows
+if ($volume.status -cne 'unknown' -or $volume.shadowCopies.source -cne 'present' -or
+    $volume.shadowCopies.differentialProtection -cne 'unknown') {
+  throw 'A mismatched encryption provider identity was accepted for the source or same-volume differential data.'
+}
+$script:encryptionState = 'complete'
 
 $script:storageSnapshotState = 'other'
 $coverage = (Read-FixtureReport).localVolumeEvidence.windows.shadowCopies
@@ -193,10 +212,11 @@ if ($coverage.differentialStorage -cne 'another_volume_id_reported' -or
 foreach ($case in @(@{state='malformed'; evidence='differential_location_unreported'},
                     @{state='many'; evidence='differential_volume_scope_limit'})) {
   $script:storageSnapshotState = $case.state
-  $differentialLookups.Clear()
+  $encryptionLookups.Clear()
   $coverage = (Read-FixtureReport).localVolumeEvidence.windows.shadowCopies
   if ($coverage.source -cne 'present' -or $coverage.evidence -cne $case.evidence -or
-      $coverage.differentialProtection -cne 'unknown' -or $differentialLookups.Count -ne 0) {
+      $coverage.differentialProtection -cne 'unknown' -or $encryptionLookups.Count -ne 1 -or
+      $encryptionLookups[0] -cne $sourceVolumeKey) {
     throw 'Malformed or oversized differential storage triggered an encryption lookup.'
   }
 }
@@ -209,11 +229,14 @@ foreach ($fixture in @(@{state='empty'; evidence='differential_location_unreport
   }
 }
 
-foreach ($case in @('missing','ambiguous')) {
+foreach ($case in @('missing','ambiguous','wrong_mount')) {
   $script:volumeState = $case
   $shadowQueries.Clear()
-  $coverage = (Read-FixtureReport).localVolumeEvidence.windows.shadowCopies
-  if ($coverage.source -cne 'unknown' -or $coverage.evidence -cne 'unresolved_volume' -or $shadowQueries.Count -ne 0) {
+  $encryptionLookups.Clear()
+  $volume = (Read-FixtureReport).localVolumeEvidence.windows
+  if ($volume.status -cne 'unknown' -or $volume.evidence -cne 'unresolved_volume' -or
+      $volume.shadowCopies.source -cne 'unknown' -or $volume.shadowCopies.evidence -cne 'unresolved_volume' -or
+      $shadowQueries.Count -ne 0 -or $encryptionLookups.Count -ne 0) {
     throw 'An unresolved source volume was queried or accepted.'
   }
 }

@@ -10,6 +10,16 @@ const compare = (descriptors, host) =>
   ownedBackingEvidence(observed(descriptors), host, observed(descriptors));
 const descriptor = (identifier, format = 3) => ({ state: "reported", identifier, format });
 const absent = { state: "host_attachment_not_reported" };
+const volume = (status) => ({
+  status,
+  evidence: "BitLocker",
+  shadowCopies: {
+    source: "none_reported",
+    differentialStorage: "unknown",
+    differentialProtection: "not_applicable",
+    evidence: "vss_sources_cross_checked",
+  },
+});
 
 describe("owned journal backing evidence", () => {
   it("accepts only observed exact descriptors without reporting raw identifiers", () => {
@@ -42,6 +52,35 @@ describe("owned journal backing evidence", () => {
     expect(report.swap.evidence).toBe("unverified");
     expect(JSON.stringify(report)).not.toContain("local test filename");
   });
+
+  it("preserves only the exact matched file's redacted volume evidence", () => {
+    const report = compare(guest, {
+      database: [{ ...descriptor(db), volume: { ...volume("protected"), path: "private path" } }],
+      swap: [
+        { ...descriptor(unrelated), volume: volume("protected") },
+        { ...descriptor(swap), volume: volume("not_protected") },
+      ],
+    });
+    expect(report.database.matchedFileVolume).toEqual(volume("protected"));
+    expect(report.swap.matchedFileVolume).toEqual(volume("not_protected"));
+    expect(JSON.stringify(report)).not.toContain("private path");
+    expect(report.activationEvaluated).toBe(false);
+  });
+
+  it.each(["partial", "duplicate", "invalid volume"])(
+    "does not bind volume results for %s proof",
+    (state) => {
+      const file = { ...descriptor(swap), volume: volume("protected") };
+      const bad =
+        state === "partial"
+          ? [file, absent]
+          : state === "duplicate"
+            ? [file, file]
+            : [{ ...file, volume: { status: "protected" } }];
+      const report = compare(guest, { database: [absent], swap: bad });
+      expect(report.swap.matchedFileVolume).toBeUndefined();
+    },
+  );
 
   it("distinguishes complete mismatches from ambiguous duplicates", () => {
     const report = compare(guest, {

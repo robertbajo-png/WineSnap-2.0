@@ -1,3 +1,5 @@
+param([switch]$MetadataFunctionsOnly)
+
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib/owned-private-journal-vault.ps1')
 
@@ -33,21 +35,14 @@ function Get-CanonicalShadowId([string]$Value) {
 }
 
 # Only provider metadata for the identified local volumes. Never read key protectors.
-function Get-LocalVolumeEvidence([string]$Mount, [string]$DeviceId) {
+function Get-LocalVolumeEvidence([string]$DeviceId) {
   $status = 'unknown'; $provider = 'unavailable'
-  $identity = $null
-  if ($DeviceId) {
-    $identity = Get-CanonicalVolumeDeviceId $DeviceId
-    if (-not $identity) { return @{status=$status; evidence='unresolved_volume'} }
-    $filter = "DeviceID = '$($identity.Replace('\','\\'))'"
-  } elseif ($Mount -cmatch '^[A-Za-z]:$') {
-    $filter = "DriveLetter = '$Mount'"
-  } else {
-    return @{status=$status; evidence='unresolved_volume'}
-  }
+  $identity = Get-CanonicalVolumeDeviceId $DeviceId
+  if (-not $identity) { return @{status=$status; evidence='unresolved_volume'} }
+  $filter = "DeviceID = '$($identity.Replace('\','\\'))'"
   try {
     $volume = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -Filter $filter -OperationTimeoutSec 8)
-    if ($volume.Count -eq 1 -and (-not $identity -or (Get-CanonicalVolumeDeviceId $volume[0].DeviceID) -ieq $identity)) {
+    if ($volume.Count -eq 1 -and (Get-CanonicalVolumeDeviceId $volume[0].DeviceID) -ieq $identity) {
       $protection = Invoke-CimMethod -InputObject $volume[0] -MethodName GetProtectionStatus -OperationTimeoutSec 8
       $conversion = Invoke-CimMethod -InputObject $volume[0] -MethodName GetConversionStatus -OperationTimeoutSec 8
       if ($protection.ReturnValue -eq 0 -and $conversion.ReturnValue -eq 0) {
@@ -62,16 +57,9 @@ function Get-LocalVolumeEvidence([string]$Mount, [string]$DeviceId) {
   return @{status=$status; evidence=$provider}
 }
 
-function Get-LocalVolumeShadowEvidence([string]$Mount, $Inventory) {
+function Get-LocalVolumeShadowEvidence($Volume, [string]$SourceId, $Inventory) {
   $result = @{source='unknown'; differentialStorage='unknown'; differentialProtection='unknown'; evidence='unavailable'}
   try {
-    $volumes = @(Get-CimInstance -ClassName Win32_Volume -Filter "DriveLetter = '$Mount'" -Property DeviceID -OperationTimeoutSec 8)
-    $sourceId = if ($volumes.Count -eq 1) { Get-CanonicalVolumeDeviceId $volumes[0].DeviceID }
-    if (-not $sourceId) {
-      $result.evidence = 'unresolved_volume'
-      return $result
-    }
-    $volume = $volumes[0]
     $copies = @(Get-CimAssociatedInstance -InputObject $volume -Association Win32_ShadowFor -ResultClassName Win32_ShadowCopy -KeyOnly -OperationTimeoutSec 8)
     if ($copies.Count) { $result.source = 'present' }
     if ($copies.Count -gt 8) {
@@ -110,6 +98,7 @@ function Get-LocalVolumeShadowEvidence([string]$Mount, $Inventory) {
     }
     $result.evidence = 'vss_sources_cross_checked'
     if ($copies.Count -eq 0) {
+      if (-not $Inventory) { $Inventory = Get-WindowsSnapshotEvidence }
       if ($Inventory.state -eq 'unknown') { $result.evidence = $Inventory.evidence }
       else { $result.source = 'none_reported'; $result.differentialProtection = 'not_applicable' }
       return $result
@@ -148,30 +137,44 @@ function Get-LocalVolumeShadowEvidence([string]$Mount, $Inventory) {
   return $result
 }
 
+function Get-UnknownVolumeEvidence([string]$Reason) {
+  return @{
+    status='unknown'; evidence=$Reason
+    shadowCopies=@{source='unknown'; differentialStorage='unknown'; differentialProtection='unknown'; evidence=$Reason}
+  }
+}
+
 $volumeCache = @{}
+function Get-LocalMountEvidence([string]$Mount) {
+  try {
+    $volumes = @(Get-CimInstance -ClassName Win32_Volume -Filter "DriveLetter = '$Mount'" -Property DeviceID, DriveLetter -OperationTimeoutSec 8)
+    $id = if ($volumes.Count -eq 1 -and $volumes[0].DriveLetter -ieq $Mount) {
+      Get-CanonicalVolumeDeviceId $volumes[0].DeviceID
+    }
+    if (-not $id) { return Get-UnknownVolumeEvidence 'unresolved_volume' }
+    if (-not $volumeCache.ContainsKey($id)) {
+      $encryption = Get-LocalVolumeEvidence -DeviceId $id
+      $volumeCache[$id] = @{
+        status=$encryption.status; evidence=$encryption.evidence
+        shadowCopies=(Get-LocalVolumeShadowEvidence $volumes[0] $id $snapshotInventory)
+      }
+    }
+    return $volumeCache[$id]
+  } catch { return Get-UnknownVolumeEvidence (Get-MetadataFailure $_) }
+}
+
 function Get-LocalPathEvidence([string]$Path) {
   try {
     $full = Assert-OwnedJournalPath $Path
     $mount = [IO.Path]::GetPathRoot($full).TrimEnd('\')
     if ($mount -cnotmatch '^[A-Za-z]:$') { throw 'Unexpected local volume.' }
-    if (-not $volumeCache.ContainsKey($mount)) {
-      $volumeCache[$mount] = @{
-        encryption=(Get-LocalVolumeEvidence $mount)
-        shadowCopies=(Get-LocalVolumeShadowEvidence $mount $snapshotInventory)
-      }
-    }
-    $observed = $volumeCache[$mount]
+    $observed = Get-LocalMountEvidence $mount
     return @{
-      status=$observed.encryption.status; evidence=$observed.encryption.evidence
+      status=$observed.status; evidence=$observed.evidence
       onWindowsVolume=($mount -ieq [IO.Path]::GetPathRoot([Environment]::SystemDirectory).TrimEnd('\'))
       shadowCopies=$observed.shadowCopies
     }
-  } catch {
-    return @{
-      status='unknown'; evidence='unresolved_local_path'
-      shadowCopies=@{source='unknown'; differentialStorage='unknown'; differentialProtection='unknown'; evidence='unresolved_local_path'}
-    }
-  }
+  } catch { return Get-UnknownVolumeEvidence 'unresolved_local_path' }
 }
 
 function Get-WindowsPagingEvidence {
@@ -215,6 +218,7 @@ function Get-WindowsSnapshotEvidence {
   } catch { return @{state='unknown'; evidence=(Get-MetadataFailure $_)} }
 }
 
+if ($MetadataFunctionsOnly) { return }
 $snapshotInventory = Get-WindowsSnapshotEvidence
 $locations = [ordered]@{
   windows = [Environment]::SystemDirectory

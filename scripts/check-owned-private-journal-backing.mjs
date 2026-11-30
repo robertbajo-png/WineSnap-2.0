@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { checkOwnedContainer } from "./lib/owned-backend.mjs";
+import { hostVolumeEvidence } from "./lib/owned-private-journal-host-evidence.mjs";
 import { localJournalDocker } from "./lib/owned-private-journal-psql.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -56,7 +57,7 @@ const windowsProbe = String.raw`
 $ErrorActionPreference='Stop'
 $WarningPreference='SilentlyContinue'
 $ProgressPreference='SilentlyContinue'
-. './scripts/lib/owned-private-journal-vault.ps1'
+. './scripts/check-owned-private-journal-host.ps1' -MetadataFunctionsOnly
 function Read-Candidate([string]$Candidate) {
   try {
     $full=Assert-OwnedJournalPath $Candidate
@@ -66,7 +67,10 @@ function Read-Candidate([string]$Candidate) {
     if($image[0].Attached -ne $true){return @{state='host_attachment_not_reported'}}
     $disk=@($image[0] | Get-Disk)
     if($disk.Count -ne 1){return @{state='no_unique_host_disk'}}
-    return @{state='reported'; format=$disk[0].UniqueIdFormat; identifier=$disk[0].UniqueId}
+    return @{
+      state='reported'; format=$disk[0].UniqueIdFormat; identifier=$disk[0].UniqueId
+      volume=(Get-LocalPathEvidence $full)
+    }
   } catch { return @{state='provider_unavailable'} }
 }
 $docker=Join-Path $env:LOCALAPPDATA 'Docker\wsl\disk\docker_data.vhdx'
@@ -86,7 +90,7 @@ foreach($value in $roots) {
     if($swap.Count -gt 8){throw 'Candidate scope limit.'}
   }
 }
-[ordered]@{database=@(Read-Candidate $docker); swap=@(foreach($path in $swap){Read-Candidate $path})} | ConvertTo-Json -Depth 4 -Compress
+[ordered]@{database=@(Read-Candidate $docker); swap=@(foreach($path in $swap){Read-Candidate $path})} | ConvertTo-Json -Depth 7 -Compress
 `;
 
 function naa(value, prefixRequired) {
@@ -104,20 +108,25 @@ function compareCandidates(active, candidates) {
       row?.state === "reported" && [3, 8].includes(format)
         ? naa(row.identifier, format === 8)
         : undefined;
-    return id ? { state: "descriptor_reported", id } : { state: "descriptor_unavailable" };
+    return id
+      ? { state: "descriptor_reported", id, volume: row.volume }
+      : { state: "descriptor_unavailable" };
   });
-  const matches = observed.filter(({ id }) => id === active).length;
+  const matches = observed.filter(({ id }) => id === active);
   const complete = observed.length > 0 && observed.every(({ id }) => id);
+  const matchedVolume =
+    complete && matches.length === 1 ? hostVolumeEvidence.safeParse(matches[0].volume) : null;
   return {
     evidence:
-      matches > 1
+      matches.length > 1
         ? "ambiguous_match"
         : !complete
           ? "unverified"
-          : matches === 1
+          : matches.length === 1
             ? "unique_candidate_descriptor_match"
             : "no_descriptor_match",
     candidateStates: observed.map(({ state }) => state).sort(),
+    ...(matchedVolume?.success ? { matchedFileVolume: matchedVolume.data } : {}),
   };
 }
 

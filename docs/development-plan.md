@@ -851,6 +851,15 @@ DEV-11 or real measurements.
   unknown. 21 focused tests and the PowerShell fixture suite passed. No
   elevation or installation occurred; the next host check still requires
   separate approval.
+- **Matched file and volume protection now reported together:** the
+  read-only backing probe can return the matched VHD file's BitLocker and
+  scoped VSS evidence in that same run. Both providers are checked against
+  the same resolved volume identity; unrelated files, ambiguous matches and
+  invalid volume evidence cannot supply a positive result. The report
+  contains neither the path nor its identity. Twenty-six focused tests and
+  the native PowerShell fixtures passed. The combined standard-token run
+  still returned unverified backing and unknown VSS scope. An elevated
+  result and all other activation gates are still required.
 - **Application crash capture remains an activation blocker:** the live web
   and database containers both route system core capture to WSL despite zero
   process soft limits. The documented default Windows destination maps to
