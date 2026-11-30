@@ -477,13 +477,24 @@ export function isolatedPlanningBackend(
       await ready(async () => assert.equal((await request("storage", "/status")).status, 200));
   }
   async function createAccount(label) {
-    assert.ok(["owner", "peer"].includes(label));
+    assert.ok(["owner", "peer"].includes(label) || (journalRuntime && label === "unmarked"));
     const email = `planning-${label}-${run}@example.test`;
     const accountPassword = randomBytes(24).toString("hex");
     const response = await request("auth", "/admin/users", {
       method: "POST",
       headers: authHeader(tokens.service_role),
-      body: JSON.stringify({ email, password: accountPassword, email_confirm: true }),
+      body: JSON.stringify({
+        email,
+        password: accountPassword,
+        email_confirm: true,
+        ...(journalRuntime
+          ? {
+              [label === "unmarked" ? "user_metadata" : "app_metadata"]: {
+                winesnap_dev11_fixture: run,
+              },
+            }
+          : {}),
+      }),
     });
     assert.ok([200, 201].includes(response.status));
     const { id } = await response.json();
@@ -952,6 +963,7 @@ export function isolatedPlanningBackend(
       vars: {
         WINESNAP_OWNED_BACKEND_ENABLED: "true",
         WINESNAP_OWNED_DEV11_ENABLED: "true",
+        WINESNAP_OWNED_DEV11_FIXTURE_RUN: run,
         SUPABASE_URL: isolatedMealPhotoApi,
       },
       tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=4m,mode=0700,uid=1000,gid=1000"],

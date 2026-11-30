@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { journalConsentVersion } from "./notice";
 
-export const journalConsentVersion = 1;
+export { journalConsentVersion } from "./notice";
 export const journalDays = 90;
 export const journalLimit = 600;
 export const readingMethods = ["blood", "breath", "urine"] as const;

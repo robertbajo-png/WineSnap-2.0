@@ -124,12 +124,15 @@ async function accept() {
   stage("synthetic_identities");
   const owner = await backend.createAccount("owner");
   const peer = await backend.createAccount("peer");
+  const unmarked = await backend.createAccount("unmarked");
   const token = await signIn(owner);
   const peerToken = await signIn(peer);
+  const unmarkedToken = await signIn(unmarked);
   await sql(await ddl("dev11.sql"));
   assert.match(owner.id, /^[a-f0-9-]{36}$/);
+  assert.match(unmarked.id, /^[a-f0-9-]{36}$/);
   await sql(`INSERT INTO winesnap_dev11_control.installation DEFAULT VALUES;
-    INSERT INTO winesnap_dev11_control.account(owner) VALUES ('${owner.id}');`);
+    INSERT INTO winesnap_dev11_control.account(owner) VALUES ('${owner.id}'), ('${unmarked.id}');`);
   stage("compiled_runtime_without_operations");
   const runtime = await backend.startJournalRuntime(webRevision);
   assert.equal((await runtime.request("journal", token, { action: "read" }, false)).status, 404);
@@ -184,6 +187,25 @@ async function accept() {
   assert.equal(await operator.setAccessHold(false), true);
   assert.equal((await call({ action: "read" })).maintenancePaused, true);
   await healthyTick();
+  stage("reject_self_marked_draft_account");
+  const readUnmarkedFixture = async () =>
+    JSON.parse(
+      await sql(
+        `SELECT winesnap_dev11_control.guarded_command('${unmarked.id}','{"action":"read"}');`,
+      ),
+    );
+  const enrolled = await readUnmarkedFixture();
+  assert.equal(enrolled.status, 200);
+  assert.notEqual(enrolled.maintenancePaused, true);
+  assert.equal(typeof enrolled.expiresAt, "string");
+  assert.equal(enrolled.state.goalChoice.enabled, false);
+  await call({ action: "read" }, { account: unmarkedToken, status: 401 });
+  await call(enable("goal", enrolled.state.goalChoice.revision), {
+    account: unmarkedToken,
+    status: 401,
+  });
+  assert.equal((await readUnmarkedFixture()).state.goalChoice.enabled, false);
+  report.compiledDraftDeniedSelfMarkedAccount = true;
   let state = await command({ action: "read" });
   assert.ok(state.goalChoice.enabled === false && state.readingsChoice.enabled === false);
   state = await command(enable("goal", state.goalChoice.revision));

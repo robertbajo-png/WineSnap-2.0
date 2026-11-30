@@ -5,8 +5,13 @@ import { z } from "zod";
 import { approvedLocalBackend, ownedBackendOrigin } from "@/lib/backendScope";
 import { localBackendFetch } from "@/lib/localCredentials.server";
 import { createJournalHandler, journalProofHeader, journalUnavailable } from "./handler.server";
+import { isJournalFixtureAccount, journalNoticeScope } from "./notice";
 
 const location = "/tmp/winesnap-dev11";
+const scope = journalNoticeScope(
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+  process.env.WINESNAP_OWNED_DEV11_FIXTURE_RUN,
+);
 const secret = z.string().regex(/^[a-f0-9]{64}$/);
 const credentials = z.strictObject({
   proof: secret,
@@ -27,7 +32,7 @@ const credentials = z.strictObject({
     }),
 });
 
-async function initialize() {
+async function initialize(notice: NonNullable<typeof scope>) {
   const file = location + "/credentials.json";
   const dir = await lstat(location);
   const entry = await lstat(file);
@@ -64,7 +69,11 @@ async function initialize() {
     proof,
     ownerForToken: async (token) => {
       const result = await auth.getUser(token);
-      return result.error ? undefined : result.data.user?.id;
+      if (result.error) return;
+      const user = result.data.user;
+      if (!user || (notice.kind === "fixture" && !isJournalFixtureAccount(user, notice.run)))
+        return;
+      return user.id;
     },
     command: async (owner, input) => {
       const rows = await sql`
@@ -85,12 +94,13 @@ let runtime: ReturnType<typeof initialize> | undefined;
 
 export async function handleOwnedPrivateJournal(request: Request) {
   if (
+    !scope ||
     process.env.WINESNAP_OWNED_DEV11_ENABLED !== "true" ||
     approvedLocalBackend(process.env) !== ownedBackendOrigin ||
     !/^[a-f0-9]{64}$/.test(request.headers.get(journalProofHeader) ?? "")
   )
     return journalUnavailable();
-  const initializing = (runtime ??= initialize());
+  const initializing = (runtime ??= initialize(scope));
   try {
     const handle = await initializing;
     return handle(request);
