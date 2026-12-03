@@ -94,9 +94,10 @@ The alternative Hyper-V management provider was unavailable. The December 3
 owner approved the Windows-only journal source and synthetic tests, not
 installation or activation. The native store, bodyless Auth boundary,
 protected export, erasure guard, restart and mobile-width browser tests
-passed in the disposable fixture. Real notice/version, native operational
-archive and erasure wiring, rollback, and installed host protection remain
-open. Do not use any journal fixture as the installed route. The separate
+passed in the disposable fixture. The separate encrypted native archive
+also passed with selective recovery and no installed job. Normal erasure
+entry and retry wiring, scheduled delivery and rollback, real notice/version
+and installed host protection remain open. Do not use a fixture as the installed route. The separate
 Android test APK exercises the login preview only; see
 `docs/android-emulator-preview.md`.
 Both running containers route core capture to WSL even with zero soft limits

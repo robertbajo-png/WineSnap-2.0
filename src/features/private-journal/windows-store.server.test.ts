@@ -94,6 +94,7 @@ afterEach(() => {
 function health(store: WindowsJournalStore) {
   const lease = store.beginMaintenance();
   assert.ok(lease);
+  assert.notEqual(store.pruneMaintenance(lease), undefined);
   assert.equal(store.passMaintenance(lease), true);
 }
 
@@ -203,6 +204,9 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
     });
     const lease = f.store.beginMaintenance();
     assert.ok(lease);
+    expect(f.store.passMaintenance(lease)).toBe(false);
+    expect(f.store.capture(f.owner, lease)).toBeUndefined();
+    expect(f.store.pruneMaintenance(lease)).toBe(0);
     const archive = f.store.capture(f.owner, lease);
     assert.ok(archive);
     assert.equal(f.store.passMaintenance(lease), true);

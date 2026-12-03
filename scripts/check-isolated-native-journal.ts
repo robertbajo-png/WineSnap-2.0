@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createWindowsJournalArchive } from "../src/features/private-journal/windows-archive.server";
 import { createWindowsJournalErasure } from "../src/features/private-journal/windows-erasure.server";
 import { createWindowsJournalRuntime } from "../src/features/private-journal/windows-runtime.server";
 import {
@@ -40,6 +41,9 @@ const pwsh = join(
   ".cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe",
 );
 const vault = fileURLToPath(new URL("./lib/owned-private-journal-vault.ps1", import.meta.url));
+const archiveWorker = fileURLToPath(
+  new URL("./run-owned-native-journal-archive.ps1", import.meta.url),
+);
 const requestedOut = resolve("dist");
 await mkdir(requestedOut, { recursive: true });
 const out = await realpath(requestedOut);
@@ -47,6 +51,7 @@ assert.equal(out.toLowerCase(), requestedOut.toLowerCase());
 assert.ok(!/(?:^|[\\/])OneDrive[^\\/]*(?:[\\/]|$)/i.test(out));
 const directory = join(out, "native-store-fixture-" + randomUUID());
 const keyRoot = join(directory, "key");
+const archiveRoot = join(directory, "vault");
 const installation = randomUUID();
 const pageOrigin = "http://127.0.0.1:5291";
 const proof = randomBytes(32).toString("hex");
@@ -81,6 +86,7 @@ function native(command: string, target: string, isDirectory = false) {
         FIXTURE_LIB: vault,
         FIXTURE_DIR: directory,
         FIXTURE_KEY: keyRoot,
+        FIXTURE_ARCHIVE: archiveRoot,
         FIXTURE_ID: installation,
         FIXTURE_PATH: target,
         FIXTURE_IS_DIR: isDirectory ? "yes" : "no",
@@ -148,20 +154,30 @@ async function cleanFixture() {
   if (!fixtureCreated) return;
   assert.equal(dirname(await realpath(directory)).toLowerCase(), out.toLowerCase());
   for (const name of await readdir(directory)) {
-    if (name === "key") continue;
+    if (name === "key" || name === "vault") continue;
     assert.match(name, /^journal-native\.sqlite(?:-wal|-shm|-journal)?$/);
     const path = join(directory, name);
     assert.ok((await lstat(path)).isFile());
     await unlink(path);
   }
-  assert.equal((await realpath(keyRoot)).toLowerCase(), keyRoot.toLowerCase());
-  assert.deepEqual(await readdir(join(keyRoot, "archives")), []);
-  await rmdir(join(keyRoot, "archives"));
-  for (const name of await readdir(keyRoot)) {
-    assert.ok(["anchor.dpapi", "operation.lock"].includes(name));
-    await unlink(join(keyRoot, name));
+  for (const root of [keyRoot, archiveRoot]) {
+    assert.equal((await realpath(root)).toLowerCase(), root.toLowerCase());
+    const archives = join(root, "archives");
+    assert.equal((await realpath(archives)).toLowerCase(), archives.toLowerCase());
+    for (const name of await readdir(archives)) {
+      assert.equal(root, archiveRoot);
+      assert.match(name, /^journal-\d{8}-\d{9}\.wsj$/);
+      const path = join(archives, name);
+      assert.ok((await lstat(path)).isFile());
+      await unlink(path);
+    }
+    await rmdir(archives);
+    for (const name of await readdir(root)) {
+      assert.ok(["anchor.dpapi", "operation.lock"].includes(name));
+      await unlink(join(root, name));
+    }
+    await rmdir(root);
   }
-  await rmdir(keyRoot);
   await rmdir(directory);
 }
 
@@ -220,12 +236,26 @@ try {
   const authOrigin = `http://127.0.0.1:${address.port}`;
 
   report.phase = "private_native_storage";
+  native("$null=New-OwnedJournalDirectory $env:FIXTURE_DIR", directory);
+  fixtureCreated = true;
   native(
-    "$null=New-OwnedJournalDirectory $env:FIXTURE_DIR; Initialize-OwnedJournalVault $env:FIXTURE_KEY $env:FIXTURE_ID",
+    `
+    Initialize-OwnedJournalVault $env:FIXTURE_KEY $env:FIXTURE_ID
+    Initialize-OwnedJournalVault $env:FIXTURE_ARCHIVE $env:FIXTURE_ID -Native
+  `,
     directory,
   );
-  fixtureCreated = true;
   store = open(owner.id, true);
+  const archive = createWindowsJournalArchive({
+    powershell: pwsh,
+    worker: archiveWorker,
+    vaultRoot: archiveRoot,
+    installation,
+    owner: owner.id,
+    currentStore: () => store,
+    verifyCurrentControl: () => false,
+  });
+  const tick = async () => assert.equal((await archive.tick()).healthPublished, true);
   const isolated = {
     enabled: true,
     fixtureBuildKey,
@@ -279,8 +309,7 @@ try {
   assert.equal((await initial!.json()).maintenancePaused, true);
   assert.equal((await call("journal", peerToken, { action: "read" })).status, 401);
   store.setHold(false);
-  const lease = store.beginMaintenance();
-  assert.ok(lease && store.passMaintenance(lease));
+  await tick();
   const read = await call("journal", token, { action: "read" });
   assert.equal(read.status, 200);
   const { state: defaults } = await read.json();
@@ -306,6 +335,9 @@ try {
   });
   assert.equal(saved.status, 200);
   assert.deepEqual((await saved.json()).state.readings[0].reading, reading);
+  await tick();
+  assert.equal((await readdir(join(archiveRoot, "archives"))).length, 1);
+  report.archiveWithLiveFixturePassed = true;
   const input = {
     action: "export",
     goalRevision: enabled.goalChoice.revision,
@@ -333,10 +365,6 @@ try {
       }).status,
       200,
     );
-    const tick = async () => {
-      const attempt = store!.beginMaintenance();
-      assert.ok(attempt && store!.passMaintenance(attempt));
-    };
     store.setHold(false);
     await tick();
     await verifyPrivateJournalBrowser({

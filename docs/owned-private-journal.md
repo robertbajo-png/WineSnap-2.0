@@ -599,11 +599,44 @@ the held Profile rights path and cross-tab withdrawal. All fixture services
 and temporary private files were closed or removed. This was not an Android
 journal test, an installed Auth test or actual health-data use.
 
+### Native Windows Archive Verification
+
+The archive operator uses the open Windows store, not a second SQLite
+connection or the PostgreSQL journal. A maintenance attempt invalidates
+the previous access window before pruning. Only a current attempt that
+pruned the store and finished the archive check can publish fresh health.
+The file cleanup runs independently when the store is unavailable. A
+successful check never lifts an explicit hold.
+
+The private PowerShell subprocess only exchanges bounded frames with the
+Windows operator. It seals snapshots with AES-GCM under a separate
+Windows DPAPI-backed, owner-restricted vault, distinct from the database
+key and the old SQL archive format. It captures at most once per 24
+hours and retires files at seven days. The native store is the only
+component that can apply recovered content. It requires an explicit hold,
+the active owner and an independent confirmation of the current permits
+before and after reading the archive. No valid confirmation means refusal.
+The archive contains no replacement control ledger.
+
+`node --import tsx scripts/check-isolated-native-archive.ts` passed with a
+temporary Windows ACL and real DPAPI. It verified the encrypted files,
+daily capture limit, expiry and cleanup without the store, a failed tick
+holding access until a fresh successful run, and recovery after reopening
+the store with only its content slot removed. A missing or lost operator
+confirmation refused recovery. Deleted, edited, expired and withdrawn
+entries did not come back. The legacy vault regression also passed.
+
+The same archive worker ran in `scripts/check-isolated-native-journal.ts
+--browser` with 42 disposable migrations, real fixture Auth, narrow and
+desktop layouts, protected export, cross-tab withdrawal, purge before
+Auth removal and denial after restart. Both fixtures cleaned up. This
+did not simulate an OS reboot, attest a restored host, or install a job.
+
 The pending owned delivery must still wire the regular erasure entry and
-operator retry, seal native scheduled archives and verify rollback through
-the release package. Verify the actual Windows path, dump/backup coverage
-and notice separately before considering real activation. The old SQL
-data path is not a fallback for the native journal.
+operator retry, pin the Windows package, rehearse scheduled invocation
+and verify rollback. Review the actual Windows path, dump/backup coverage
+and notice separately before considering real activation. Do not recover
+the journal from a whole-host backup or fall back to the old SQL path.
 
 ### Application Crash Capture
 

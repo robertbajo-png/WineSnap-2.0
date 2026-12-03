@@ -29,7 +29,7 @@ const controlSchema = z.strictObject({
   permits: z.array(z.strictObject({ id: uuid, revision: uuid, until: expires })).max(journalLimit),
   held: z.boolean(),
   checked: expires.nullable(),
-  attempt: z.strictObject({ id: uuid, at: expires }).nullable(),
+  attempt: z.strictObject({ id: uuid, at: expires, pruned: z.boolean() }).nullable(),
   erasure: z.strictObject({ id: uuid, purged: z.boolean() }).nullable(),
 });
 const contentSchema = z.strictObject({
@@ -76,6 +76,15 @@ function expiry(control: Control, now: number) {
     ? control.checked + holdMs
     : null;
 }
+
+function currentAttempt(control: Control, id: string, now: number) {
+  const attempt = control.attempt;
+  return !control.erasure && attempt?.id === id && attempt.at <= now && attempt.at > now - attemptMs
+    ? attempt
+    : undefined;
+}
+
+const restoreHeld = (control: Control) => control.held && !control.erasure && !control.attempt;
 
 function prune({ control, content }: State, now: number) {
   const live = control.permits.filter(({ until }) => until > now);
@@ -396,29 +405,33 @@ export function openWindowsJournalStore({
     },
     beginMaintenance() {
       return transaction(() => {
-        const state = load();
-        const { control } = state;
+        const control = readControl();
         const at = clock();
         if (control.erasure || (control.attempt && control.attempt.at > at - attemptMs)) return;
-        prune(state, at);
-        control.attempt = { id: randomUUID(), at };
+        control.attempt = { id: randomUUID(), at, pruned: false };
         control.checked = null;
         renew(control);
-        save(state);
+        write("control", control);
         return control.attempt.id;
+      });
+    },
+    pruneMaintenance(id: string) {
+      return transaction(() => {
+        const state = load();
+        const at = clock();
+        const attempt = currentAttempt(state.control, id, at);
+        if (!attempt || attempt.pruned) return;
+        const removed = prune(state, at);
+        attempt.pruned = true;
+        save(state);
+        return removed;
       });
     },
     passMaintenance(id: string) {
       return transaction(() => {
         const control = readControl();
         const at = clock();
-        if (
-          control.erasure ||
-          control.attempt?.id !== id ||
-          control.attempt.at > at ||
-          control.attempt.at <= at - attemptMs
-        )
-          return false;
+        if (!currentAttempt(control, id, at)?.pruned) return false;
         control.attempt = null;
         control.checked = at;
         renew(control);
@@ -431,13 +444,7 @@ export function openWindowsJournalStore({
       return transaction(() => {
         const state = load();
         const at = clock();
-        if (
-          state.control.erasure ||
-          state.control.attempt?.id !== attempt ||
-          state.control.attempt.at > at ||
-          state.control.attempt.at <= at - attemptMs
-        )
-          return;
+        if (!currentAttempt(state.control, attempt, at)?.pruned) return;
         if (prune(state, at)) save(state);
         return archiveSchema.parse({
           version: 1,
@@ -448,6 +455,9 @@ export function openWindowsJournalStore({
           state: summary(state, false),
         });
       });
+    },
+    canRestore(actor: string) {
+      return actor === owner && restoreHeld(readControl());
     },
     restore(actor: string, source: unknown, continuity: "verified-current-control" | "unknown") {
       if (actor !== owner || continuity !== "verified-current-control") return;
@@ -463,14 +473,7 @@ export function openWindowsJournalStore({
         const { control, content } = state;
         const at = clock();
         const captured = Date.parse(archive.data.capturedAt);
-        if (
-          !control.held ||
-          control.erasure ||
-          control.attempt ||
-          captured > at ||
-          captured <= at - 7 * 24 * hour
-        )
-          return;
+        if (!restoreHeld(control) || captured > at || captured <= at - 7 * 24 * hour) return;
         prune(state, at);
         const incoming = archive.data.state;
         let goals = 0;

@@ -84,9 +84,10 @@ function Write-OwnedJournalCipher([string]$Path, [byte[]]$Bytes, [bool]$Replace 
   [IO.File]::Move($pending, $Path, $Replace)
 }
 
-function Get-OwnedJournalBinding([string]$Installation) {
+function Get-OwnedJournalBinding([string]$Installation, [switch]$Native) {
   if ($Installation -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$') { throw 'Invalid vault binding.' }
-  return ,$script:JournalUtf8.GetBytes('WineSnap:DEV-11:Windows:v1:' + $Installation)
+  $prefix = if ($Native) { 'WineSnap:DEV-11:NativeArchive:v1:' } else { 'WineSnap:DEV-11:Windows:v1:' }
+  return ,$script:JournalUtf8.GetBytes($prefix + $Installation)
 }
 
 function Write-OwnedJournalAnchor($Vault, [long]$Observed, [bool]$Replace) {
@@ -99,8 +100,8 @@ function Write-OwnedJournalAnchor($Vault, [long]$Observed, [bool]$Replace) {
   } finally { [Array]::Clear($plain, 0, $plain.Length) }
 }
 
-function Initialize-OwnedJournalVault([string]$Root, [string]$Installation, [scriptblock]$Clock = { [DateTimeOffset]::UtcNow }) {
-  $binding = Get-OwnedJournalBinding $Installation
+function Initialize-OwnedJournalVault([string]$Root, [string]$Installation, [scriptblock]$Clock = { [DateTimeOffset]::UtcNow }, [switch]$Native) {
+  $binding = Get-OwnedJournalBinding $Installation -Native:$Native
   $now = (& $Clock).ToUnixTimeMilliseconds()
   if ($now -lt 0) { throw 'Untrusted vault time.' }
   $directory = New-OwnedJournalDirectory $Root
@@ -110,8 +111,8 @@ function Initialize-OwnedJournalVault([string]$Root, [string]$Installation, [scr
   finally { [Array]::Clear($key, 0, $key.Length) }
 }
 
-function Open-OwnedJournalVault([string]$Root, [string]$Installation) {
-  $binding = Get-OwnedJournalBinding $Installation
+function Open-OwnedJournalVault([string]$Root, [string]$Installation, [switch]$Native) {
+  $binding = Get-OwnedJournalBinding $Installation -Native:$Native
   $directory = Assert-OwnedJournalPrivate $Root $true
   $archives = Assert-OwnedJournalPrivate (Join-Path $directory 'archives') $true
   $path = Join-Path $directory 'operation.lock'
@@ -126,7 +127,9 @@ function Open-OwnedJournalVault([string]$Root, [string]$Installation) {
       if ($observed -lt 0 -or $observed -gt 253402300799999) { throw 'Invalid vault time.' }
       $key = [byte[]]::new(32)
       [Array]::Copy($plain, $key, 32)
-      return @{Root=$directory; Archives=$archives; Installation=$Installation; Binding=$binding; Key=$key; Observed=$observed; Lock=$lock}
+      $prefix = if ($Native) { 'winesnap-dev11-native-archive-v1:' } else { 'winesnap-dev11-v1:' }
+      $aad = $script:JournalUtf8.GetBytes($prefix + $Installation)
+      return @{Root=$directory; Archives=$archives; Binding=$binding; Key=$key; Observed=$observed; Lock=$lock; Installation=$Installation; Aad=$aad; Native=[bool]$Native}
     } finally { [Array]::Clear($plain, 0, $plain.Length) }
   } catch { $lock.Dispose(); throw }
 }
@@ -145,7 +148,7 @@ function Update-OwnedJournalTime($Vault, [scriptblock]$Clock) {
   return $now
 }
 
-function Get-OwnedJournalSnapshotInfo([byte[]]$Bytes, [string]$Installation) {
+function Get-OwnedJournalSnapshotInfo([byte[]]$Bytes, [string]$Installation, [switch]$Native) {
   if (-not $Bytes -or $Bytes.Length -gt $script:JournalPayloadLimit) { throw 'Vault snapshot size refused.' }
   $document = [Text.Json.JsonDocument]::Parse([ReadOnlyMemory[byte]]::new($Bytes))
   try {
@@ -153,6 +156,7 @@ function Get-OwnedJournalSnapshotInfo([byte[]]$Bytes, [string]$Installation) {
     if ($item.GetProperty('version').GetInt32() -ne 1 -or
       $item.GetProperty('installation').GetString() -cne $Installation -or
       $item.GetProperty('owner').GetString() -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$') { throw 'Private snapshot binding refused.' }
+    if ($Native -and $item.GetProperty('format').GetString() -cne 'owned-windows-native') { throw 'Native snapshot required.' }
     $stamp = $item.GetProperty('capturedAt').GetString()
     if ($stamp -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|[+-]\d\d:\d\d)$') { throw 'Invalid capture time.' }
     $at = [DateTimeOffset]::Parse($stamp, [Globalization.CultureInfo]::InvariantCulture).ToUnixTimeMilliseconds()
@@ -170,7 +174,7 @@ function Protect-OwnedJournalBytes($Vault, [byte[]]$Plain) {
   $cipher = [byte[]]::new($Plain.Length)
   $aes = [Security.Cryptography.AesGcm]::new($Vault.Key, 16)
   try {
-    $aes.Encrypt($nonce, $Plain, $cipher, $tag, $script:JournalUtf8.GetBytes('winesnap-dev11-v1:' + $Vault.Installation))
+    $aes.Encrypt($nonce, $Plain, $cipher, $tag, $Vault.Aad)
     return ,([byte[]]($nonce + $tag + $cipher))
   } finally { $aes.Dispose() }
 }
@@ -180,8 +184,7 @@ function Unprotect-OwnedJournalBytes($Vault, [byte[]]$Cipher) {
   $plain = [byte[]]::new($Cipher.Length - 28)
   $aes = [Security.Cryptography.AesGcm]::new($Vault.Key, 16)
   try {
-    $aes.Decrypt([byte[]]$Cipher[0..11], [byte[]]$Cipher[28..($Cipher.Length-1)], [byte[]]$Cipher[12..27], $plain,
-      $script:JournalUtf8.GetBytes('winesnap-dev11-v1:' + $Vault.Installation))
+    $aes.Decrypt([byte[]]$Cipher[0..11], [byte[]]$Cipher[28..($Cipher.Length-1)], [byte[]]$Cipher[12..27], $plain, $Vault.Aad)
     return ,$plain
   } catch { [Array]::Clear($plain, 0, $plain.Length); throw }
   finally { $aes.Dispose() }
@@ -196,7 +199,7 @@ function Read-OwnedJournalEntry($Vault, [string]$Name) {
   $cipher = Read-OwnedJournalFile (Join-Path $Vault.Archives $Name) ($script:JournalPayloadLimit + 28)
   $plain = Unprotect-OwnedJournalBytes $Vault $cipher
   try {
-    $info = Get-OwnedJournalSnapshotInfo $plain $Vault.Installation
+    $info = Get-OwnedJournalSnapshotInfo $plain $Vault.Installation -Native:($Vault.Native)
     if ($Name -cne (Get-OwnedJournalArchiveName $info.At)) { throw 'Journal backup name does not match its sealed time.' }
     return @{Captured=$info.At; Bytes=$plain}
   } catch { [Array]::Clear($plain, 0, $plain.Length); throw }
@@ -238,7 +241,7 @@ function Invoke-OwnedJournalSweep($Vault, [long]$Now, $Report) {
 
 # Trusted adapters supply only the operator-only prune/capture calls, never browser input.
 function Invoke-OwnedJournalMaintenance([string]$Root, [string]$Installation, [scriptblock]$Prune, [scriptblock]$Capture,
-  [scriptblock]$Clock = { [DateTimeOffset]::UtcNow }) {
+  [scriptblock]$Clock = { [DateTimeOffset]::UtcNow }, [switch]$Native) {
   $report = @{completed=$false; databasePruned=$false; expiredArchivesRemoved=0; pendingRemoved=0; fileFailures=0; prunedReadings=0; archiveWritten=$false; phase='vault'}
   $vault = $null; $bytes = $null
   # Either store can be unavailable. Attempt both cleanups before considering capture.
@@ -250,7 +253,7 @@ function Invoke-OwnedJournalMaintenance([string]$Root, [string]$Installation, [s
     $report.databasePruned = $true
   } catch { $report.databasePruned = $false }
   try {
-    $vault = Open-OwnedJournalVault $Root $Installation
+    $vault = Open-OwnedJournalVault $Root $Installation -Native:$Native
     $now = Update-OwnedJournalTime $vault $Clock
     $report.phase = 'retire_files'
     $latest = Invoke-OwnedJournalSweep $vault $now $report
@@ -262,7 +265,7 @@ function Invoke-OwnedJournalMaintenance([string]$Root, [string]$Installation, [s
       if ($null -ne $bytes) {
         if ($bytes -isnot [byte[]]) { throw 'Unverified private snapshot.' }
         $now = Update-OwnedJournalTime $vault $Clock
-        $info = Get-OwnedJournalSnapshotInfo $bytes $Installation
+        $info = Get-OwnedJournalSnapshotInfo $bytes $Installation -Native:$Native
         if ($info.At -gt $now -or $info.At -le $now - $script:JournalCaptureIntervalMs) { throw 'Unexpected capture time.' }
         if ($info.HasContent) {
           $name = Get-OwnedJournalArchiveName $info.At
@@ -310,20 +313,31 @@ function Invoke-OwnedJournalRetentionTick([string]$Root, [string]$Installation, 
   return $report
 }
 
+function Read-OwnedJournalRestorableEntry($Vault, [string]$Name, [scriptblock]$Clock = { [DateTimeOffset]::UtcNow }) {
+  $entry = $null
+  try {
+    $now = Update-OwnedJournalTime $Vault $Clock
+    if ($Name -cnotmatch $script:JournalArchiveName) { throw 'Invalid journal backup ID.' }
+    $claimed = [DateTimeOffset]::ParseExact($Matches[1], 'yyyyMMdd-HHmmssfff', [Globalization.CultureInfo]::InvariantCulture,
+      [Globalization.DateTimeStyles]::AssumeUniversal).ToUnixTimeMilliseconds()
+    if ($claimed -gt $now -or $claimed -le $now - $script:JournalLifetimeMs) { throw 'Journal backup is past its recovery window.' }
+    $entry = Read-OwnedJournalEntry $Vault $Name
+    $now = Update-OwnedJournalTime $Vault $Clock
+    if ($entry.Captured -gt $now -or $entry.Captured -le $now - $script:JournalLifetimeMs) { throw 'Journal backup is past its recovery window.' }
+    return $entry
+  } catch {
+    if ($entry) { [Array]::Clear($entry.Bytes, 0, $entry.Bytes.Length) }
+    throw
+  }
+}
+
 # The restore adapter must consult independent live permits; it never returns journal data.
 function Invoke-OwnedJournalRestore([string]$Root, [string]$Installation, [string]$Name, [scriptblock]$Restore,
   [scriptblock]$Clock = { [DateTimeOffset]::UtcNow }) {
   $vault = $null; $entry = $null
   try {
     $vault = Open-OwnedJournalVault $Root $Installation
-    $now = Update-OwnedJournalTime $vault $Clock
-    if ($Name -cnotmatch $script:JournalArchiveName) { throw 'Invalid journal backup ID.' }
-    $claimed = [DateTimeOffset]::ParseExact($Matches[1], 'yyyyMMdd-HHmmssfff', [Globalization.CultureInfo]::InvariantCulture,
-      [Globalization.DateTimeStyles]::AssumeUniversal).ToUnixTimeMilliseconds()
-    if ($claimed -gt $now -or $claimed -le $now - $script:JournalLifetimeMs) { throw 'Journal backup is past its recovery window.' }
-    $entry = Read-OwnedJournalEntry $vault $Name
-    $now = Update-OwnedJournalTime $vault $Clock
-    if ($entry.Captured -gt $now -or $entry.Captured -le $now - $script:JournalLifetimeMs) { throw 'Journal backup is past its recovery window.' }
+    $entry = Read-OwnedJournalRestorableEntry $vault $Name $Clock
     $result = & $Restore $entry.Bytes
     if ($result.status -ne 200 -or $result.goals -notin @(0, 1) -or
       ($result.goals -isnot [int] -and $result.goals -isnot [long]) -or $result.readings -lt 0 -or $result.readings -gt 600 -or

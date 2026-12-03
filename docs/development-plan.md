@@ -900,6 +900,16 @@ DEV-11 or real measurements.
   browser save did not complete; the instrumented rerun passed, without
   weakening a control. This is not an installed maintenance or host test.
   See [native source evidence](owned-private-journal.md#native-windows-source-verification).
+- **Native Windows archive verified in isolation:** maintenance uses the
+  same open SQLite store and a separate DPAPI-backed archive vault. The
+  synthetic Windows run passed encrypted capture, seven-day file cleanup
+  without the store, and refusal after a failed tick until a fresh success.
+  Reopening a store with missing content recovered only entries still
+  permitted by its current ledger. The worker also passed in the full
+  42-migration browser fixture with two accounts, protected export,
+  cross-tab withdrawal and purge before Auth deletion. No job was installed
+  and neither host-wide recovery nor the live paths were verified. See
+  [archive evidence](owned-private-journal.md#native-windows-archive-verification).
 - **Android preview verified separately:** the disposable
   [WineSnap Test APK](android-emulator-preview.md) ran in the existing
   Android emulator and displayed the isolated sign-in screen. This did not
@@ -998,8 +1008,9 @@ DEV-11 or real measurements.
   Quality and Database Safety passed for the source revision. No live task
   or journal infrastructure was installed.
 - Next: keep both choices off. A dormant refresh requires its own approved
-  backup, isolated restore and update window. Finish the native Windows
-  operator package, normal erasure entry and retention scheduling rehearsal.
+  backup, isolated restore and update window. Wire the normal erasure entry
+  and operator retry, then verify the pinned Windows package, retention
+  scheduling and rollback in isolation.
   Before real activation, verify the actual native paths, application dump
   controls and backup/sync coverage. Do not mount or reconfigure owned disks
   or put journal contents into WSL for this design.
