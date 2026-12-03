@@ -498,6 +498,60 @@ Application dump and backup/sync review also remain open. No Windows
 setting, app, job, tunnel or journal data was changed. The detailed redacted
 report stays on the local computer.
 
+### Windows-Only Storage Candidate
+
+The December 3 follow-up checked the alternative local Hyper-V provider
+without listing VMs or disks. Host Compute Service was running, but the VM
+management service, `Get-VMHardDiskDrive` and `root/virtualization/v2`
+were unavailable. Microsoft's [active settings association](https://learn.microsoft.com/en-us/windows/win32/hyperv_v2/msvm-settingsdefinestate)
+uses that provider. This host does not currently have that documented
+route; no Windows feature was enabled. Do not mount a live image to get a
+mapping, or enable Hyper-V for this check.
+
+A candidate for separate review is to keep the private journal entirely
+on the Windows side. The existing loopback bridge forwards the full POST
+to the web container; that is the data path that would have to change.
+Terminate the two exact journal paths in the Windows process, retain the
+loopback, origin, no-cache and owner gates, and use the existing typed
+handler and independent choices. Docker would receive only an identity
+lookup against the pinned local Auth endpoint: no journal request,
+response, measurement, consent state or export. Both internet denials and
+the dormant container routes stay in place. Ordinary WineSnap and Auth
+would not be moved.
+
+Before approving this candidate:
+
+- Require a protected native Windows data and export path with owner-only
+  permissions. Seal journal content before any persistent write, including
+  transactional and temporary files. Reuse the protected Windows key and
+  archive approach where suitable, and verify swap, Windows application
+  dumps, VSS and backup/sync coverage for the actual host service and paths.
+  The existing Windows volume result does not prove these controls by itself.
+- Preserve transactional owner binding, separate choice revisions, expiry,
+  deletion and late release checks. Moving the store would remove the
+  existing SQL deletion cascade. Define a durable denied state and
+  idempotent account-erasure coordination with Auth before deleting the
+  account, including failures between either service's writes.
+- Keep 90-day measurement expiry, seven-day selective recovery and
+  independent current restore permits. An old archive cannot re-enroll an
+  owner or bring back a withdrawn, deleted or expired entry. Loss of the
+  current control ledger holds recovery rather than trusting a backup copy.
+- Rehearse native persistent writes, paused rights, export, erasure, backup,
+  restore, browser and crash behavior with synthetic data. Keep rollback
+  dormant and never move journal content into WSL as part of rollback. No
+  existing database, app installation or real-data opt-in changes before
+  the revised review and separate approvals.
+
+Feasibility only: the [synthetic boundary test](../src/features/private-journal/host-boundary.test.ts)
+ran the existing handler in the native Node process with an ephemeral
+store and a separate loopback Auth HTTP fixture. It rejected a wrong
+proof, a mismatched unit, a peer's writes and exports, and a late export.
+It accepted the owner's write and an in-process export. All five network
+requests were bodyless identity GETs on the one Auth path. This proves the
+adapter can separate identity from journal content in that fixture, not
+that native storage, installed Auth, browser routing or crash protection
+has been implemented or verified.
+
 ### Application Crash Capture
 
 A read-only check of the running owned web and database containers observed

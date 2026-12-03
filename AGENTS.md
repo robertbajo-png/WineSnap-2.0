@@ -90,6 +90,11 @@ unchanged inputs. Look for a supported read-only mapping or review a
 verifiable storage design before any separately approved change. See the
 December 3 result in `docs/owned-private-journal.md`. No host result alone
 authorizes installation or activation.
+The alternative Hyper-V management provider was unavailable on this host.
+The Windows-only journal candidate is only a review proposal: a synthetic
+native Node fixture kept commands and exports local and used bodyless Auth
+identity requests. Do not change the live data path before reviewing native
+storage, erasure coordination, recovery, dump and exclusion evidence.
 Both running containers route core capture to WSL even with zero soft limits
 on the sampled web and database processes. The documented default directory
 is on the protected Windows volume but absent. That is not proof of a

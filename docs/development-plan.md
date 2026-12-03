@@ -869,6 +869,16 @@ DEV-11 or real measurements.
   supersedes the pending elevation prompt, not the backing blocker. Do not
   retry the same query unchanged. No settings, installation or activation
   changed; Kitchen still answered and the connector stayed paused.
+- **Windows-only boundary candidate exercised in isolation:** the local
+  Hyper-V management provider was unavailable. The
+  [alternative](owned-private-journal.md#windows-only-storage-candidate)
+  retains journal behavior while removing journal contents from Docker/WSL.
+  On Windows the existing handler ran with an ephemeral local adapter and
+  a separate HTTP Auth fixture. Only bodyless identity requests reached
+  Auth; owner write/export and peer/late denial passed. All 23 focused
+  tests, lint and typecheck passed. This is a feasibility proposal, not
+  native persistence or authorization to change production code or install
+  it. Review storage, account erasure, recovery and crash protection first.
 - **Application crash capture remains an activation blocker:** the live web
   and database containers both route system core capture to WSL despite zero
   process soft limits. The documented default Windows destination maps to
