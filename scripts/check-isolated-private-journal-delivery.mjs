@@ -55,7 +55,7 @@ const backend = isolatedPlanningBackend(report, {
   privateJournal: true,
 });
 const root = new URL("../", import.meta.url);
-const checkPackage = () => verifyStagedNativeJournal(fileURLToPath(root));
+const checkPackage = (marker) => verifyStagedNativeJournal(fileURLToPath(root), marker);
 const sql = backend.journalFixtureSql;
 const stage = (phase) => {
   report.phase = phase;
@@ -325,6 +325,12 @@ async function rehearse() {
   await fixture.checkJournalIngress(ownerToken);
   await verifyBackend();
   report.bothIngressModesDeniedPrivatePaths = true;
+  if (nativeDormant) {
+    stage("restore_ordinary_archive_after_native_candidate");
+    report.ordinaryRelationsRestored = await fixture.restoreOrdinaryJournalArchive(owner.id);
+    report.ordinaryRestoreWithoutPrivateSchemas = true;
+    report.ordinaryAccountErasureAfterRestore = true;
+  }
 }
 
 try {

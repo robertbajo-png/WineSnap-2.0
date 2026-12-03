@@ -4,11 +4,19 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-export const nativeDormantWebRevision = "7ec34768f4ef9c7accdcc0a9f021126df90dd3ae";
-export const nativeDormantPackageRevision = "8f7cc8e0770274d1ce8ca7920d207daca1b58a8f";
+export const nativeDormantWebRevision = "a24738ec49b9453ceb4cda49a2288572a2a7a326";
+export const nativeDormantPackageRevision = "83344dcf3d47b092323f8a946e16d22d1b88eb69";
 export const nativeDormantManifest =
-  "de217f00033d168c61ec89c0db4491a989620e44c72bc293f80e30e46b8b4e72";
+  "e8c71af61cecdcf2a193f6cc9d0785a5c29e20c5f6b7c96ba2a525e0810d5ad2";
 export const nativeDormantLabel = "winesnap.native-journal-stage";
+const dormantPins = new Map([
+  [nativeDormantManifest, { revision: nativeDormantPackageRevision, files: 7 }],
+  // The earlier reviewed pairing remains verifiable, but no new refresh selects it.
+  [
+    "de217f00033d168c61ec89c0db4491a989620e44c72bc293f80e30e46b8b4e72",
+    { revision: "8f7cc8e0770274d1ce8ca7920d207daca1b58a8f", files: 4 },
+  ],
+]);
 const exec = promisify(execFile);
 
 // Metadata only. This refresh cannot install or remove any native erasure fence.
@@ -26,7 +34,7 @@ ROLLBACK;`;
 export function nativeDormantWebMarker(web) {
   const marker = web?.Config?.Labels?.[nativeDormantLabel];
   if (marker === undefined) return;
-  assert.equal(marker, nativeDormantManifest, "Unreviewed native journal package marker");
+  assert.ok(dormantPins.has(marker), "Unreviewed native journal package marker");
   assert.equal(web.Config.Labels["winesnap.private-journal"], "dev11-dormant");
   assert.ok(Array.isArray(web.Config.Env));
   assert.ok(
@@ -43,12 +51,14 @@ export function nativeDormantWebMarker(web) {
   return marker;
 }
 
-export async function verifyStagedNativeJournal(root) {
+export async function verifyStagedNativeJournal(root, marker = nativeDormantManifest) {
+  const pin = dormantPins.get(marker);
+  assert.ok(pin, "Unreviewed native journal package marker");
   const pwsh = join(
     homedir(),
     ".cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe",
   );
-  const bundle = join(root, "dist", "dev11-native-host-package-" + nativeDormantPackageRevision);
+  const bundle = join(root, "dist", "dev11-native-host-package-" + pin.revision);
   const { stdout } = await exec(
     pwsh,
     [
@@ -59,9 +69,9 @@ export async function verifyStagedNativeJournal(root) {
       "-Bundle",
       bundle,
       "-Revision",
-      nativeDormantPackageRevision,
+      pin.revision,
       "-ManifestSha256",
-      nativeDormantManifest,
+      marker,
     ],
     {
       cwd: root,
@@ -79,16 +89,17 @@ export async function verifyStagedNativeJournal(root) {
   );
   assert.deepEqual(JSON.parse(stdout), {
     verified: true,
-    revision: nativeDormantPackageRevision,
-    files: 4,
+    revision: pin.revision,
+    files: pin.files,
     installed: false,
   });
 }
 
 export async function nativeDormantStartup(web, verifyPackage) {
-  if (!nativeDormantWebMarker(web)) return;
+  const marker = nativeDormantWebMarker(web);
+  if (marker === undefined) return;
   try {
-    await verifyPackage();
+    await verifyPackage(marker);
     return "bundle_verified_dormant";
   } catch {
     // Missing candidate artifacts must not stop ordinary WineSnap or open the journal.

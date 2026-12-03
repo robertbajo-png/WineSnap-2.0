@@ -707,7 +707,7 @@ installed launcher or a restore of the whole computer.
 ### Guarded Dormant Delivery and Startup
 
 The dedicated `PrivateJournalUpdate` native-dormant option pairs the
-exact staged manifest with a web refresh from source `7ec3476`. It only
+exact staged manifest with a web refresh from source `a24738e`. It only
 accepts the known prior image `e08facb38737`, a clean reviewed checkout
 and a freshly restored encrypted ordinary backup tied to the same image
 and installation. The public tunnel must be paused. The legacy journal
@@ -722,18 +722,32 @@ pairing and report whether the package is verifiable. The verifier mode
 does not launch the package; a missing or unverified bundle does not make
 the ordinary app unavailable. Unknown markers and activation environment
 variables on a paired image are refused. Without a paired image the
-existing startup path is unchanged.
+existing startup path is unchanged. The earlier `7ec3476` pairing remains
+verifiable by its own historical manifest; it is not selected for a new
+refresh. A recognized image checks its own digest, not a fallback package.
 
-The exact synthetic candidate `d0384447a269` passed the 42-migration
-delivery rehearsal. A failed replacement rebooted the prior image and
-preserved an ordinary write made during the attempt. A retry booted the
-candidate without DDL or changes to non-web services. The same test
-verified the staged package, exercised the missing-package branch, and
-denied journal, export and account-erasure endpoints under both ingress
-configurations. These were isolated containers and an owner-only staged
-package; no installed image, task, credentials or user data changed.
-The real launcher separately refused missing approval arguments before
-reading owned state. Passing rehearsal does not supply an approval.
+The updated synthetic web image `018fcaf14cbd` was built from exact source
+`a24738e` with the journal off and paired with the seven-payload Windows
+package `83344dc` (manifest SHA-256
+`e8c71af61cecdcf2a193f6cc9d0785a5c29e20c5f6b7c96ba2a525e0810d5ad2`).
+The 42-migration delivery rehearsal refused missing and nonempty journal
+schemas, an existing native fence and a drifted role. A failed replacement
+brought back the exact prior image and preserved an ordinary write made
+during the attempt. A retry booted the candidate with neither DDL nor a
+change to non-web services. Both ingress configurations denied journal,
+export and account-erasure endpoints. Startup verified the staged
+package without launching it and stayed dormant when package verification
+was unavailable.
+
+The same rehearsal then restored 79 matching ordinary relations in a
+separate networkless PostgreSQL fixture, excluded the private schemas
+from the dump and verified ordinary account erasure after restoration.
+All disposable resources were removed. The prior candidate
+`d0384447a269` remains historical evidence. The latest run did not open
+or create an installed backup, install an image or task, or change any
+credentials or user data. The real launcher still requires the separate
+approval arguments before reading owned state. Passing rehearsal does
+not supply an approval.
 
 Before a local dormant refresh, obtain approval for the maintenance
 window and verify the exact fresh backup and isolated restore. Before

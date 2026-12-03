@@ -153,6 +153,12 @@ empty, the 32-bit one absent, and no exact image keys for this candidate.
 The isolated staged refusal and normal archive/export/rollback passed;
 this is not proof of suppressed effective collection or authorization to
 change Windows. See `docs/owned-private-journal.md#localdumps-start-check`.
+The current dormant pairing is now web source `a24738e` with staged
+package `83344dc`. Its isolated delivery, exact rollback, ordinary
+write preservation and 79-relation ordinary restore passed. Older paired
+metadata still verifies by its own identifier. The installed app
+remains on `e08facb38737`; no actual backup, installation or activation
+is authorized. See `docs/owned-private-journal.md#guarded-dormant-delivery-and-startup`.
 The seven-file `e96f1eb` staged package now checks private inheritance and
 registered Cloud Files status on exact destinations. Its synthetic startup
 test refused inside/unknown results before opening the store, and the

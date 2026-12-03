@@ -570,8 +570,8 @@ async function verify({ syncWebKeys = true } = {}) {
   for (const value of services.values()) {
     assert.ok(value?.State.Running);
   }
-  report.nativeJournalStartup = await nativeDormantStartup(services.get(name("web")), () =>
-    verifyStagedNativeJournal(fileURLToPath(new URL("../", import.meta.url))),
+  report.nativeJournalStartup = await nativeDormantStartup(services.get(name("web")), (marker) =>
+    verifyStagedNativeJournal(fileURLToPath(new URL("../", import.meta.url)), marker),
   );
   assert.equal(await sql("SELECT id FROM winesnap_local.installation"), keys.installationId);
   assert.equal((await request("/auth/v1/health")).status, 200);

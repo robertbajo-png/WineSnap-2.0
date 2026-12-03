@@ -258,6 +258,7 @@ describe("dormant journal delivery safety", () => {
       .mockResolvedValueOnce(undefined);
     expect(await nativeDormantStartup(web, verify)).toBe("bundle_unverified_dormant");
     expect(await nativeDormantStartup(web, verify)).toBe("bundle_verified_dormant");
+    expect(verify.mock.calls).toEqual([[nativeDormantManifest], [nativeDormantManifest]]);
     web.Config.Env.push("WINESNAP_OWNED_DEV11_ENABLED=true");
     await expect(nativeDormantStartup(web, verify)).rejects.toThrow("activation settings");
     web.Config.Env.pop();
@@ -266,6 +267,23 @@ describe("dormant journal delivery safety", () => {
     web.Config.Labels[nativeDormantLabel] = "unknown";
     await expect(nativeDormantStartup(web, verify)).rejects.toThrow("Unreviewed");
     expect(verify).toHaveBeenCalledTimes(2);
+  });
+
+  it("verifies the historical dormant pair by its own marker without selecting it for refresh", async () => {
+    const historical = "de217f00033d168c61ec89c0db4491a989620e44c72bc293f80e30e46b8b4e72";
+    const web = {
+      Config: {
+        Labels: { [journalLabelKey]: journalDeliveryLabel, [nativeDormantLabel]: historical },
+        Env: ["VITE_PRIVATE_JOURNAL_ENABLED=false"],
+      },
+    };
+    const verify = vi.fn().mockResolvedValue(undefined);
+    expect(historical).not.toBe(nativeDormantManifest);
+    expect(await nativeDormantStartup(web, verify)).toBe("bundle_verified_dormant");
+    expect(verify).toHaveBeenCalledExactlyOnceWith(historical);
+    web.Config.Env.push("WINESNAP_NATIVE_HOST_FIXTURE_ROOT=example");
+    await expect(nativeDormantStartup(web, verify)).rejects.toThrow("activation settings");
+    expect(verify).toHaveBeenCalledTimes(1);
   });
 
   it("reboots the precise dormant baseline with its label on refresh failure without running DDL", async () => {

@@ -1102,6 +1102,17 @@ DEV-11 or real measurements.
   capture and independent copies remain unverified. The installed dormant
   version responded with the tunnel paused. No registry setting, runtime
   installation, existing data or account activation changed.
+- **Refreshed dormant pairing and exact fallback verified:** the
+  [new pairing](owned-private-journal.md#guarded-dormant-delivery-and-startup)
+  uses web source `a24738e` and staged Windows package `83344dc`.
+  The isolated `018fcaf14cbd` image and 42 migrations verified startup
+  without launching the native host, exact fallback and preservation of a
+  newer ordinary write, retry without new DDL, and both ingress denials.
+  The filtered ordinary backup restored 79 matching relations and
+  ordinary account erasure worked in the networkless clone. Fixtures
+  cleaned up; this is not a real backup, install, release or mobile test.
+  An approved maintenance window and a freshly restored installed
+  backup are still required before a dormant update.
 - **A protected WebView2 test profile passed:** the
   [synthetic rehearsal](owned-private-journal.md#webview2-protected-profile-rehearsal)
   confirmed an exact existing runtime, InPrivate operation, a loopback deny
