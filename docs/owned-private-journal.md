@@ -1218,6 +1218,38 @@ cover, and what the reviewed notice discloses. A synthetic app pass does not
 attest installed binding, physical mobile use, diagnostic uploads or backup
 exclusions. Do not fall back to ordinary Chrome for real journal values.
 
+### Private Connection Interruption
+
+`node --import tsx scripts/check-isolated-native-journal.ts --browser`
+used the compiled `private-journal-check` app at 320px with two synthetic
+accounts and 42 disposable migrations. The browser test refused only the
+selected private requests before forwarding them. The ordinary app still
+answered and the browser remained online. This is separate from the
+operator hold, real network-offline rehearsal and WebView2 fixture.
+
+- A failed export showed that it was unconfirmed, removed the previous
+  receipt and hid the reading. No new file or browser download appeared.
+  The same signed-in owner could read again and later export after a fresh
+  protected maintenance tick.
+- A failed withdrawal was unconfirmed and hid the reading. A fresh read
+  showed that the choice remained enabled and that no withdrawal was
+  replayed automatically. The later explicit withdrawal returned a
+  receipt and removed the readings in both tabs.
+- A refused account-erasure request left the user signed in, with no
+  queued/deleted message, no native operation and no ordinary fallback.
+  In a separate attempt the server queued the erasure and the test dropped
+  its reply. The browser still showed an unconfirmed action. Its explicit
+  retry received a queued receipt for the exact existing operation.
+  The ordinary worker still waited for native purge acknowledgement.
+
+Both fixture scopes cleaned up. This verifies error handling and
+idempotent recovery in the isolated mobile-width browser, not a physical
+phone, service crash, installed rights route or staffed private contact.
+See the
+[interruption process](dev-11-safety-and-data-protection.md#draft-rights-process-during-local-interruptions)
+for the remaining first-use decisions. No real data or installed app was
+used and no contact was published.
+
 ### Deferred WebView2 Profile Retirement
 
 ```powershell

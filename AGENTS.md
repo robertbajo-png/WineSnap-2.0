@@ -208,6 +208,11 @@ exposing values, denies export until a fresh tick and recovers owner-only
 Windows export. The focused repeat confirmed withdrawal after re-hold in
 both tabs, real synthetic sign-in, peer denial and fixture cleanup.
 The draft interruption process is not a verified contact or live rights route.
+The 320px private transport probe now verifies unconfirmed export,
+withdrawal and account erasure during refused requests. A lost queued
+erasure reply still recovers the exact existing operation on explicit
+retry. No ordinary fallback or installed rights check was run. See
+`docs/owned-private-journal.md#private-connection-interruption`.
 Revision `2312d53` clears readings and drafts before simulated browser
 page-hide and hidden-tab events return; a new server read on return still
 honors the hold. The complete isolated browser run and source CI passed.

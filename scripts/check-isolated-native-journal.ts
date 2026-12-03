@@ -511,6 +511,7 @@ try {
       proof,
       report,
       eraseAccount,
+      erasureOperation: () => store?.erasureState(owner.id)?.id,
       webview,
       maintenance: {
         hold: async () => store!.setHold(true),

@@ -347,11 +347,30 @@ in the actual notice. Do not reuse the published app's contact without review.
    Escalate when safe recovery cannot complete; do not turn on public access,
    dump private tables or recover expired or withdrawn entries for an export.
 
+Distinguish a reachable but held journal from a failed private connection.
+In the latter case, treat an action without a receipt as **unconfirmed**.
+It may not have reached the service, or it may already be pending. Do not
+replay it through ordinary account deletion, require renewed consent or
+interpret a queued receipt as completion. Re-read state on the same
+verified account when the private connection returns. If the interruption
+persists, confirm receipt and status through the approved private contact,
+without requesting the journal contents. The recipient of a request should
+preserve the actual receipt time where [GDPR time limits apply](https://www.imy.se/privatperson/dataskydd/dina-rattigheter/galler-for-alla-rattigheterna/tidsfrister);
+do not reset it merely because a confirmation was lost.
+
 Record the approved contact, fallback and response responsibility in the
 activation review. Verify the installed local flow with a synthetic owner,
 including a hold, release without a fresh run, recovered receipt and withdrawal.
 The isolated rehearsal does not verify the installed destination, a staffed
 contact or the process for actual requests.
+
+The [synthetic interruption follow-up](owned-private-journal.md#private-connection-interruption)
+verified separate failure and recovery in the browser, including a lost
+account-erasure receipt. It does not show that a person can submit a request
+through an actual private fallback when WineSnap is unavailable. Before real
+use, confirm who receives those requests, at what private contact, and how
+the responsible person verifies identity, acknowledges receipt and follows
+up without collecting measurements or requiring a working journal login.
 
 ## Windows-Only Design Decision
 

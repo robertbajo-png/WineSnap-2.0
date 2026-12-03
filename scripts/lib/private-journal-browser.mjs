@@ -44,6 +44,11 @@ async function asRouteResponse(response) {
   return { status: response.status, headers, body: Buffer.from(await response.arrayBuffer()) };
 }
 
+const journalPost = (request, path, action) =>
+  request.method() === "POST" &&
+  request.url() === gate + "/api/dev11/" + path &&
+  request.postDataJSON()?.action === action;
+
 export async function verifyPrivateJournalBrowser({
   backend,
   owner,
@@ -53,6 +58,7 @@ export async function verifyPrivateJournalBrowser({
   report,
   maintenance,
   eraseAccount,
+  erasureOperation,
   webview = false,
 }) {
   const root = new URL("../../", import.meta.url);
@@ -61,6 +67,8 @@ export async function verifyPrivateJournalBrowser({
   const viewerProof = webview ? randomBytes(32).toString("hex") : undefined;
   let proxy, upstream, bridge, web, browser, exportFixture;
   let cleanup = true;
+  let privateTransportFault;
+  let interruptedPrivatePosts = 0;
   const stage = (phase) => {
     report.phase = phase;
     console.log("DEV11 " + phase);
@@ -196,8 +204,18 @@ export async function verifyPrivateJournalBrowser({
             !url.search,
         );
         const headers = await request.allHeaders();
-        if (request.method() === "POST")
+        const fault =
+          privateTransportFault &&
+          journalPost(request, privateTransportFault.path, privateTransportFault.action)
+            ? privateTransportFault
+            : undefined;
+        if (request.method() === "POST") {
           assert.equal(fixture.browserOwner(headers.authorization?.slice(7)), account.id);
+          if (fault && !fault.afterQueue) {
+            interruptedPrivatePosts++;
+            return await route.abort("connectionrefused");
+          }
+        }
         const reply = await fetch(address(bridge) + url.pathname, {
           method: request.method(),
           redirect: "error",
@@ -217,6 +235,13 @@ export async function verifyPrivateJournalBrowser({
           },
           body: request.postDataBuffer() ?? undefined,
         });
+        if (fault?.afterQueue) {
+          assert.equal(url.pathname, "/api/dev11/account-erasure");
+          assert.equal(reply.status, 202);
+          assert.deepEqual(await reply.json(), { complete: false, queued: true });
+          interruptedPrivatePosts++;
+          return await route.abort("connectionreset");
+        }
         await route.fulfill(await asRouteResponse(reply));
       } catch {
         report.browserFixtureFailures = (report.browserFixtureFailures ?? 0) + 1;
@@ -266,6 +291,36 @@ export async function verifyPrivateJournalBrowser({
       "network-denied",
     );
     await probe.close();
+
+    async function withInterruptedPrivatePost(
+      view,
+      path,
+      action,
+      button,
+      error,
+      { afterQueue = false } = {},
+    ) {
+      const before = interruptedPrivatePosts;
+      privateTransportFault = { path, action, afterQueue };
+      try {
+        const [failed] = await Promise.all([
+          view.waitForEvent("requestfailed", {
+            predicate: (request) => journalPost(request, path, action),
+          }),
+          button.click(),
+        ]);
+        assert.equal(
+          failed.failure()?.errorText,
+          afterQueue ? "net::ERR_CONNECTION_RESET" : "net::ERR_CONNECTION_REFUSED",
+        );
+        await error.waitFor();
+        assert.equal(interruptedPrivatePosts, before + 1);
+        assert.equal(await view.evaluate(() => navigator.onLine), true);
+        assert.equal((await fetch(base + "/api/health")).status, 200);
+      } finally {
+        privateTransportFault = undefined;
+      }
+    }
 
     async function login(account, width) {
       const context = await browser.newContext({
@@ -474,6 +529,58 @@ export async function verifyPrivateJournalBrowser({
     }
     const initialExportFile = await verifyProtectedExport(page, panel);
     report.protectedLocalExportPassed = true;
+    if (eraseAccount) {
+      async function rereadAfterInterruption() {
+        const [read] = await Promise.all([
+          page.waitForResponse((response) => journalPost(response.request(), "journal", "read")),
+          panel.getByRole("button", { name: "Läs om", exact: true }).click(),
+        ]);
+        assert.equal(read.status(), 200);
+        assert.equal((await read.json()).state.readingsChoice.enabled, true);
+        await journal.getByText("7,381 mmol/L", { exact: true }).waitFor();
+      }
+      await page.setViewportSize({ width: 320, height: 760 });
+      stage("browser_export_private_connection_refused");
+      const lastExportCalls = report.browserExportUpstreamCalls;
+      await withInterruptedPrivatePost(
+        page,
+        "export",
+        "export",
+        panel.getByRole("button", { name: "Exportera privata uppgifter" }),
+        panel.getByRole("alert").filter({ hasText: "Exporten kunde inte bekräftas" }),
+      );
+      assert.equal(report.browserExportUpstreamCalls, lastExportCalls);
+      assert.equal(await panel.getByText(initialExportFile).count(), 0);
+      assert.equal(await journal.getByText("7,381 mmol/L").count(), 0);
+      assert.equal(browserDownloads, 0);
+      await exportFixture.read(initialExportFile);
+      await rereadAfterInterruption();
+      report.interruptedExportUnconfirmedAndNoNewFile = true;
+
+      stage("browser_withdrawal_private_connection_refused");
+      let disables = 0;
+      const countDisables = (request) => {
+        if (journalPost(request, "journal", "disable")) disables++;
+      };
+      page.on("request", countDisables);
+      try {
+        await withInterruptedPrivatePost(
+          page,
+          "journal",
+          "disable",
+          journal.getByRole("button", { name: "Stäng av och radera journalen" }),
+          panel.getByRole("alert").filter({ hasText: "Ändringen kunde inte bekräftas" }),
+        );
+        assert.equal(await panel.getByText("7,381 mmol/L").count(), 0);
+        assert.equal(await panel.getByText("Avstängt", { exact: true }).count(), 0);
+        assert.equal(await enableJournal.count(), 0);
+        await rereadAfterInterruption();
+        assert.equal(disables, 1);
+      } finally {
+        page.off("request", countDisables);
+      }
+      report.interruptedWithdrawalUnconfirmedAndNotReplayed = true;
+    }
     const clientStores = await page.evaluate(async () => ({
       local: JSON.stringify(localStorage),
       session: JSON.stringify(sessionStorage),
@@ -723,25 +830,85 @@ export async function verifyPrivateJournalBrowser({
       report.supersededChoiceWithdrawalPassed = true;
     }
     if (eraseAccount) {
-      stage("browser_normal_account_erasure");
+      stage("browser_account_erasure_private_connection_refused");
       await other.goto(base + "/me", { waitUntil: "domcontentloaded" });
       await other.getByRole("button", { name: "Radera mitt konto", exact: true }).click();
       const dialog = other.getByRole("alertdialog");
       await dialog.getByRole("checkbox", { name: "Jag vill genomföra åtgärden" }).check();
+      const erase = dialog.getByRole("button", { name: "Radera kontot", exact: true });
+      let otherErasureRequests = 0;
+      const countOrdinaryErasureRequests = (request) => {
+        if (
+          request.method() === "POST" &&
+          [
+            "/api/privacy/privacy-controls",
+            "/functions/v1/privacy-controls",
+            "/rest/v1/rpc/request_account_erasure",
+            "/auth/v1/logout",
+          ].includes(new URL(request.url()).pathname)
+        )
+          otherErasureRequests++;
+      };
+      other.on("request", countOrdinaryErasureRequests);
+      let acceptedOperation;
+      try {
+        assert.equal(typeof erasureOperation, "function");
+        const assertUnconfirmedErasure = async () => {
+          assert.equal(otherErasureRequests, 0);
+          assert.equal(
+            await other.getByText("Raderingen är begärd och fortsätter i bakgrunden.").count(),
+            0,
+          );
+          assert.equal(await other.getByText("Kontot är raderat.", { exact: true }).count(), 0);
+          assert.equal(other.url(), base + "/me");
+        };
+        const unconfirmed = dialog
+          .getByRole("alert")
+          .filter({ hasText: "Åtgärden kunde inte bekräftas" });
+        await withInterruptedPrivatePost(
+          other,
+          "account-erasure",
+          "delete_account",
+          erase,
+          unconfirmed,
+        );
+        await assertUnconfirmedErasure();
+        assert.equal(erasureOperation(), undefined);
+        report.interruptedAccountErasureWithoutFallbackOrAcknowledgement = true;
+
+        stage("browser_account_erasure_queue_receipt_lost");
+        await withInterruptedPrivatePost(
+          other,
+          "account-erasure",
+          "delete_account",
+          erase,
+          unconfirmed,
+          { afterQueue: true },
+        );
+        await assertUnconfirmedErasure();
+        acceptedOperation = erasureOperation();
+        assert.match(acceptedOperation, /^[a-f0-9-]{36}$/);
+      } finally {
+        other.off("request", countOrdinaryErasureRequests);
+      }
+
+      stage("browser_normal_account_erasure");
       const [receipt] = await Promise.all([
         other.waitForResponse(
           (response) =>
             response.url() === gate + "/api/dev11/account-erasure" &&
             response.request().method() === "POST",
         ),
-        dialog.getByRole("button", { name: "Radera kontot", exact: true }).click(),
+        erase.click(),
       ]);
       assert.equal(receipt.status(), 202);
       assert.deepEqual(await receipt.json(), { complete: false, queued: true });
+      assert.equal(erasureOperation(), acceptedOperation);
       await other
         .getByText("Raderingen är begärd och fortsätter i bakgrunden.", { exact: true })
         .waitFor();
       report.profileRequestedNativeErasure = true;
+      report.lostErasureReceiptRecoveredSameOperation = true;
     }
     await context.close();
     const noAccess = await login(peer, 390);

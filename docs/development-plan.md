@@ -1032,6 +1032,15 @@ DEV-11 or real measurements.
   The [draft rights process](dev-11-safety-and-data-protection.md#draft-rights-process-during-local-interruptions)
   still needs contact, responsibility and installed verification. No live
   rights route, retention job or app was changed.
+- **Private transport interruption and lost receipt verified in isolation:**
+  at 320px, the [browser rehearsal](owned-private-journal.md#private-connection-interruption)
+  refused the selected private requests while the ordinary app remained
+  available. Export, withdrawal and account erasure were unconfirmed;
+  no extra export, automatic withdrawal retry or ordinary erasure bypass
+  occurred. When the test dropped a valid queued erasure reply, a new
+  confirmation recovered that exact operation. The 42-migration test,
+  both fixture accounts and cleanup passed. The private fallback contact
+  and installed rights process still require review.
 - **Browser page lifecycle verified in isolation:** the earlier build did
   not clear all private values before `pagehide` returned. With `2312d53`,
   a saved reading and an unsaved goal draft were both absent before the
