@@ -10,6 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'owned-private-journal-vault.ps1')
 . (Join-Path $PSScriptRoot 'owned-native-journal-webview-retirement.ps1')
+. (Join-Path $PSScriptRoot 'owned-native-journal-wer.ps1')
 $report = [ordered]@{
   synthetic=$true; realUseQualified=$false; completed=$false; phase='scope'
   vendorUploadEvaluated=$false; systemCrashCaptureEvaluated=$false; backupCoverageEvaluated=$false
@@ -122,6 +123,8 @@ try {
   if ($launcher.HasExited -or $launcher.StartTime.ToUniversalTime().Ticks -ne $LauncherStarted) {
     throw 'Fixture launcher identity changed.'
   }
+  Enter-NativeJournalWerScope
+  $report.viewerHostWerHeapRestricted = $true
   if ($ApplicationFixture) {
     if ($ExerciseFailure -or -not [Console]::IsInputRedirected) { throw 'Application fixture only accepts private input.' }
     $line = [Console]::ReadLine()
@@ -257,6 +260,7 @@ public static class WineSnapWebViewCommandLine {
     $report.profileSelection -notin @('fixture_root','fixture_engine_subdirectory')) { throw 'Unexpected fixture process options.' }
   $null = Assert-OwnedJournalPath $runtimeProfile
   $report.runtimeAndProfileVerified = $true
+  $report.browserWerHeapState = Get-NativeJournalWerState $browser
   Assert-ViewerLauncher
   $report.phase = 'failure_destination'
   $report.failureFolder = Get-FixtureReportFolderEvidence $environment.FailureReportFolderPath $profile

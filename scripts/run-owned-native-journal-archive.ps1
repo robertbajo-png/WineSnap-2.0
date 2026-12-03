@@ -15,6 +15,8 @@ try {
     -not [Console]::IsOutputRedirected -or -not [Console]::IsErrorRedirected -or
     $env:DOTNET_EnableDiagnostics -cne '0' -or $env:POWERSHELL_TELEMETRY_OPTOUT -cne '1') { exit 1 }
   . (Join-Path $PSScriptRoot 'lib/owned-private-journal-vault.ps1')
+  . (Join-Path $PSScriptRoot 'lib/owned-native-journal-wer.ps1')
+  Enter-NativeJournalWerScope
   $request = Read-NativeJournalFrame 4096
   if ($request.Count -ne 5 -or $request.protocol -cne 'winesnap-native-archive-v1' -or
     $request.root -isnot [string] -or $request.installation -isnot [string]) { exit 1 }

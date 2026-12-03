@@ -15,6 +15,10 @@ import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import {
+  buildPinnedJournalWer,
+  journalWerBuildFiles,
+} from "./lib/build-owned-native-journal-wer.mjs";
 
 assert.equal(process.platform, "win32");
 const revision = process.argv[2];
@@ -43,6 +47,7 @@ const launcher = join(root, "scripts", "run-owned-native-journal-host.ps1");
 const vault = join(root, "scripts", "lib", "owned-private-journal-vault.ps1");
 const sources = [
   "scripts/owned-native-journal-host.ts",
+  "scripts/owned-native-journal-wer.cc",
   "scripts/lib/owned-dev11-loopback.mjs",
   "scripts/lib/owned-native-journal-erasure.mjs",
   "scripts/lib/owned-private-journal-export.mjs",
@@ -65,12 +70,14 @@ const sources = [
 const copied = new Map([
   ["dev11-native-erasure.sql", "config/owned-windows/dev11-native-erasure.sql"],
   ["lib/owned-private-journal-vault.ps1", "scripts/lib/owned-private-journal-vault.ps1"],
+  ["lib/owned-native-journal-wer.ps1", "scripts/lib/owned-native-journal-wer.ps1"],
   ["run-owned-native-journal-archive.ps1", "scripts/run-owned-native-journal-archive.ps1"],
 ]);
 
 const id = randomUUID().replaceAll("-", "");
 const source = join(out, "dev11-native-host-source-" + id);
 const scratch = join(out, "dev11-native-host-stage-" + id);
+const nativeBuild = join(out, "dev11-native-host-build-" + id);
 const destination = join(out, "dev11-native-host-package-" + revision);
 const done = (path) =>
   lstat(path).then(
@@ -136,6 +143,7 @@ try {
   privateDirectory(source);
   privateDirectory(scratch);
   privateDirectory(join(scratch, "lib"));
+  privateDirectory(nativeBuild);
   for (const path of sources) {
     await mkdir(dirname(join(source, path)), { recursive: true });
     await writeFile(join(source, path), file(path), { flag: "wx" });
@@ -168,6 +176,10 @@ try {
   const assets = new Map([
     ...Array.from(copied, ([name, path]) => [name, file(path)]),
     ["host.mjs", bundle.outputFiles[0].contents],
+    [
+      "journal-wer.node",
+      await buildPinnedJournalWer(join(source, "scripts/owned-native-journal-wer.cc"), nativeBuild),
+    ],
   ]);
   const records = [];
   for (const path of [...assets.keys()].sort()) {
@@ -175,7 +187,7 @@ try {
     await writeFile(join(scratch, path), bytes, { flag: "wx" });
     records.push({ path, sha256: hash(bytes) });
   }
-  const manifest = JSON.stringify({ version: 1, revision, files: records });
+  const manifest = JSON.stringify({ version: 2, revision, files: records });
   const manifestSha256 = hash(manifest);
   await writeFile(join(scratch, "manifest.json"), manifest, { flag: "wx" });
   const verified = JSON.parse(
@@ -214,5 +226,6 @@ try {
   );
 } finally {
   await clean(source, sources);
-  await clean(scratch, ["manifest.json", "host.mjs", ...copied.keys()]);
+  await clean(nativeBuild, journalWerBuildFiles);
+  await clean(scratch, ["manifest.json", "host.mjs", "journal-wer.node", ...copied.keys()]);
 }

@@ -80,7 +80,7 @@ function native(code, path) {
     },
   );
 }
-const argumentsFor = (path) => [
+const argumentsFor = (path, manifestDigest = digest) => [
   "-NoProfile",
   "-NonInteractive",
   "-File",
@@ -90,7 +90,7 @@ const argumentsFor = (path) => [
   "-Revision",
   revision,
   "-ManifestSha256",
-  digest,
+  manifestDigest,
 ];
 const verify = (path) =>
   JSON.parse(
@@ -226,15 +226,77 @@ async function cleanup(path, allowed, base = path) {
 const packageFiles = [
   "manifest.json",
   "host.mjs",
+  "journal-wer.node",
   "dev11-native-erasure.sql",
   "run-owned-native-journal-archive.ps1",
+  "lib/owned-native-journal-wer.ps1",
   "lib/owned-private-journal-vault.ps1",
 ];
+
+async function assertWerReadbackBeforePrivateInput() {
+  const control = join(out, "dev11-native-host-fixture-" + randomUUID().replaceAll("-", ""));
+  const manifest = JSON.parse(await readFile(join(bundle, "manifest.json"), "utf8"));
+  const script = [
+    'import { writeFileSync } from "node:fs";',
+    'import { join } from "node:path";',
+    "const root = process.env.WINESNAP_NATIVE_HOST_FIXTURE_ROOT;",
+    'writeFileSync(join(root, "wer-ready-seen"), "synthetic");',
+    'process.stdout.write("winesnap-native-wer-ready-v1\\n");',
+    'for await (const chunk of process.stdin) if (chunk.length) writeFileSync(join(root, "wer-input-seen"), "synthetic");',
+  ].join("\n");
+  const item = manifest.files.find(({ path }) => path === "host.mjs");
+  assert.ok(item);
+  item.sha256 = sha(script);
+  const serialized = JSON.stringify(manifest);
+  native("$null=New-OwnedJournalDirectory $env:WSJ_PATH", control);
+  try {
+    await writeFile(join(clone, "host.mjs"), script);
+    await writeFile(join(clone, "manifest.json"), serialized);
+    assert.throws(
+      () =>
+        execFileSync(
+          ps,
+          [
+            ...argumentsFor(clone, sha(serialized)),
+            "-FixtureRoot",
+            control,
+            "-NodePath",
+            node,
+            "-NodeSha256",
+            nodeDigest,
+            "-PowerShellSha256",
+            powershellDigest,
+          ],
+          {
+            cwd: root,
+            timeout: 25_000,
+            windowsHide: true,
+            env: { ...psEnv, DOTNET_EnableDiagnostics: "0", POWERSHELL_TELEMETRY_OPTOUT: "1" },
+            input: "synthetic input that must not be forwarded\n",
+            stdio: ["pipe", "ignore", "ignore"],
+          },
+        ),
+      { status: 1 },
+    );
+    assert.equal(await readFile(join(control, "wer-ready-seen"), "utf8"), "synthetic");
+    await assert.rejects(() => lstat(join(control, "wer-input-seen")), { code: "ENOENT" });
+  } finally {
+    for (const file of ["host.mjs", "manifest.json"])
+      await writeFile(join(clone, file), await readFile(join(bundle, file)));
+    await cleanup(
+      control,
+      (path, isDir) =>
+        !isDir && ["session.lock", "wer-ready-seen", "wer-input-seen"].includes(path),
+    );
+  }
+}
+
 try {
   assert.equal(verify(bundle).verified, true);
   const source = new Map([
     ["dev11-native-erasure.sql", "config/owned-windows/dev11-native-erasure.sql"],
     ["lib/owned-private-journal-vault.ps1", "scripts/lib/owned-private-journal-vault.ps1"],
+    ["lib/owned-native-journal-wer.ps1", "scripts/lib/owned-native-journal-wer.ps1"],
     ["run-owned-native-journal-archive.ps1", "scripts/run-owned-native-journal-archive.ps1"],
   ]);
   for (const [file, path] of source) {
@@ -253,6 +315,15 @@ try {
   await writeFile(join(clone, "host.mjs"), "// synthetic tampering\n");
   assert.throws(() => verify(clone), { status: 1 });
   await writeFile(join(clone, "host.mjs"), await readFile(join(bundle, "host.mjs")));
+  await writeFile(join(clone, "journal-wer.node"), "synthetic tampering");
+  assert.throws(() => verify(clone), { status: 1 });
+  await writeFile(
+    join(clone, "journal-wer.node"),
+    await readFile(join(bundle, "journal-wer.node")),
+  );
+  report.nativeWerBinaryTamperingRefused = true;
+  await assertWerReadbackBeforePrivateInput();
+  report.unrestrictedNativeHostRefusedBeforeFrame = true;
   await writeFile(join(clone, "extra.txt"), "fixture", { flag: "wx" });
   assert.throws(() => verify(clone), { status: 1 });
   await unlink(join(clone, "extra.txt"));

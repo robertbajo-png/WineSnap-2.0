@@ -4,6 +4,7 @@ import { once } from "node:events";
 import type { Server } from "node:http";
 import { existsSync, realpathSync } from "node:fs";
 import { url as inspectorUrl } from "node:inspector";
+import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -85,6 +86,8 @@ try {
     dirname(root).toLowerCase() !== dirname(packageRoot).toLowerCase()
   )
     throw refuse();
+  createRequire(import.meta.url)(join(packageRoot, "journal-wer.node"));
+  process.stdout.write("winesnap-native-wer-ready-v1\n");
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   try {
     const input = lines[Symbol.asyncIterator]();
@@ -112,6 +115,7 @@ try {
     const keyRoot = join(root, "key");
     const exportRoot = join(root, "exports");
     const library = join(packageRoot, "lib", "owned-private-journal-vault.ps1");
+    const werLibrary = join(packageRoot, "lib", "owned-native-journal-wer.ps1");
     const archiveWorker = join(packageRoot, "run-owned-native-journal-archive.ps1");
     const environment = journalPowerShellEnvironment();
     const native = (command: string, path: string, folder: boolean) =>
@@ -121,11 +125,12 @@ try {
           "-NoProfile",
           "-NonInteractive",
           "-Command",
-          `$ErrorActionPreference='Stop'; . $env:WSJ_LIB; ${command}`,
+          `$ErrorActionPreference='Stop'; . $env:WSJ_WER; Enter-NativeJournalWerScope; . $env:WSJ_LIB; ${command}`,
         ],
         {
           env: {
             ...environment,
+            WSJ_WER: werLibrary,
             WSJ_LIB: library,
             WSJ_PATH: path,
             WSJ_FOLDER: folder ? "yes" : "no",

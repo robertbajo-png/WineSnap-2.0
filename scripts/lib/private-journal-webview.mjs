@@ -62,6 +62,11 @@ async function runViewer({ proxyPort, viewerProof, account, step, report }) {
   report.webviewPhase = /^[a-z_]{1,60}$/.test(result.phase ?? "") ? result.phase : "unknown";
   report.webviewFixtureCleaned = result.fixtureCleaned === true;
   report.webviewNormalGroupExit = result.browserGroupExitKind === "Normal";
+  report.webviewHostWerHeapRestricted = result.viewerHostWerHeapRestricted === true;
+  report.webviewBrowserWerHeapObserved = ["no_heap", "not_restricted"].includes(
+    result.browserWerHeapState,
+  );
+  report.webviewBrowserWerHeapRestricted = result.browserWerHeapState === "no_heap";
   if (code !== 0 && /^0x[0-9a-f]{8}$/i.test(result.failureCode ?? ""))
     report.webviewFailureCode = result.failureCode;
   assert.equal(code, 0);
@@ -70,6 +75,7 @@ async function runViewer({ proxyPort, viewerProof, account, step, report }) {
   assert.equal(result.realUseQualified, false);
   assert.equal(result.inPrivateVerified, true);
   assert.equal(result.runtimeAndProfileVerified, true);
+  assert.equal(result.viewerHostWerHeapRestricted, true);
   assert.equal(result.externalDebuggerRequested, false);
   assert.equal(result.browserExitVerified, true);
   assert.equal(result.browserGroupExitKind, "Normal");

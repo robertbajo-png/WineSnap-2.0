@@ -10,7 +10,8 @@ param(
 $ErrorActionPreference = 'Stop'
 # Only the trusted checkout launcher is run before the staged files are checked and locked.
 . (Join-Path $PSScriptRoot 'lib/owned-private-journal-vault.ps1')
-$files = @('dev11-native-erasure.sql','host.mjs','lib/owned-private-journal-vault.ps1','run-owned-native-journal-archive.ps1')
+$priorFiles = @('dev11-native-erasure.sql','host.mjs','lib/owned-private-journal-vault.ps1','run-owned-native-journal-archive.ps1')
+$protectedFiles = @('dev11-native-erasure.sql','host.mjs','journal-wer.node','lib/owned-native-journal-wer.ps1','lib/owned-private-journal-vault.ps1','run-owned-native-journal-archive.ps1')
 $handles = [Collections.Generic.List[IO.FileStream]]::new()
 $child = $null
 function Lock-HostFile([string]$Path, [int]$Limit) {
@@ -43,15 +44,26 @@ try {
   $out = Assert-OwnedJournalPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist')
   $package = Assert-OwnedJournalPrivate $Bundle $true
   if ([IO.Path]::GetDirectoryName($package) -ine $out) { throw 'Native package must be staged, not installed.' }
-  Check-Inventory $package @('manifest.json','dev11-native-erasure.sql','host.mjs','lib','run-owned-native-journal-archive.ps1')
-  Check-Inventory (Join-Path $package 'lib') @('owned-private-journal-vault.ps1')
   $manifest = Lock-HostFile (Join-Path $package 'manifest.json') 8KB
   if ((HostDigest $manifest) -cne $ManifestSha256) { throw 'Native package manifest mismatch.' }
   $manifest.Position = 0
   $bytes = [byte[]]::new([int]$manifest.Length)
   $manifest.ReadExactly($bytes, 0, $bytes.Length)
   $spec = ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString($bytes)) -AsHashtable -Depth 4
-  if ($spec.Count -ne 3 -or $spec.version -ne 1 -or $spec.revision -cne $Revision -or $spec.files.Count -ne $files.Length) { throw 'Native package manifest refused.' }
+  if ($spec.Count -ne 3 -or $spec.revision -cne $Revision) { throw 'Native package manifest refused.' }
+  $items = @('manifest.json','dev11-native-erasure.sql','host.mjs','lib','run-owned-native-journal-archive.ps1')
+  $libs = @('owned-private-journal-vault.ps1')
+  $files = if ($spec.version -eq 2) {
+    $items += 'journal-wer.node'
+    $libs += 'owned-native-journal-wer.ps1'
+    $protectedFiles
+  } elseif ($spec.version -eq 1 -and -not $FixtureRoot) {
+    # Keep read-only verification of the already pinned dormant checkpoint.
+    $priorFiles
+  } else { throw 'Native package manifest refused.' }
+  if ($spec.files.Count -ne $files.Length) { throw 'Native package inventory mismatch.' }
+  Check-Inventory $package $items
+  Check-Inventory (Join-Path $package 'lib') $libs
   for ($i=0; $i -lt $files.Length; $i++) {
     $item = $spec.files[$i]
     if ($item.Count -ne 2 -or $item.path -cne $files[$i] -or $item.sha256 -cnotmatch '^[a-f0-9]{64}$') { throw 'Native package inventory mismatch.' }
@@ -69,6 +81,8 @@ try {
   if ([IO.Path]::GetDirectoryName($root) -ine $out -or [IO.Path]::GetFileName($root) -cnotmatch '^dev11-native-host-fixture-[a-f0-9]{32}$') { exit 1 }
   $node = Lock-HostExecutable $NodePath 'node.exe' $NodeSha256
   $powershell = Lock-HostExecutable ([Environment]::ProcessPath) 'pwsh.exe' $PowerShellSha256
+  . (Join-Path $package 'lib/owned-native-journal-wer.ps1')
+  Enter-NativeJournalWerScope
   $entryLock = Join-Path $root 'session.lock'
   if ([IO.File]::Exists($entryLock)) { $null = Assert-OwnedJournalPrivate $entryLock $false }
   $handles.Add([IO.File]::Open($entryLock,'OpenOrCreate','ReadWrite','None'))
@@ -86,9 +100,15 @@ try {
   $start.Environment['WINESNAP_NATIVE_HOST_POWERSHELL'] = $powershell
   $start.ArgumentList.Add((Join-Path $package 'host.mjs'))
   $child = [Diagnostics.Process]::Start($start)
+  $null = $child.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
+  $ready = $child.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(15)).GetAwaiter().GetResult()
+  if ($ready -cne 'winesnap-native-wer-ready-v1' -or (Get-NativeJournalWerState $child) -cne 'no_heap') {
+    $child.StandardInput.Close()
+    throw 'The journal host did not verify its WER heap policy.'
+  }
+  # The pinned host produces no more stdout until this first private frame arrives.
   $inputCopy = [Console]::OpenStandardInput().CopyToAsync($child.StandardInput.BaseStream)
   $outputCopy = $child.StandardOutput.BaseStream.CopyToAsync([Console]::OpenStandardOutput())
-  $null = $child.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
   $inputOpen = $true
   while (-not $child.WaitForExit(200)) {
     if ($inputOpen -and $inputCopy.IsCompleted) { $child.StandardInput.Close(); $inputOpen = $false }
