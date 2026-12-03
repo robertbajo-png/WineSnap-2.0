@@ -265,11 +265,52 @@ describe("private journal loopback boundary", () => {
         expect(names[0]).toMatch(privateJournalExportName);
         expect(await response.json()).toEqual({ file: names[0] });
         expect(await readFile(join(directory, names[0]), "utf8")).toBe(example);
-        expect(requests).toBe(2);
+        expect(requests).toBe(3);
       },
       async () => {
         verifications++;
       },
+    );
+  });
+
+  it("removes staged plaintext and returns no receipt when the final copy-scope check fails", async () => {
+    let checks = 0;
+    let requests = 0;
+    let temporarySeen = false;
+    await exportFixture(
+      (_request, response) => {
+        requests++;
+        sendSnapshot(response);
+      },
+      async (bridge, directory) => {
+        const response = await requestExport(bridge);
+        expect(response.status).toBe(503);
+        expect(await response.text()).toBe("");
+        expect(await readdir(directory)).toEqual([]);
+        expect(temporarySeen).toBe(true);
+        expect(requests).toBe(2);
+      },
+      async (directory) => {
+        if (++checks !== 3) return;
+        const names = await readdir(directory);
+        temporarySeen = names.length === 1 && names[0].endsWith(".json.pending");
+        throw new Error("Synthetic copy-scope denial");
+      },
+    );
+  });
+
+  it("still refuses authorization lost after the final destination check", async () => {
+    let requests = 0;
+    await exportFixture(
+      (_request, response) => sendSnapshot(response, example, ++requests === 3 ? 403 : 200),
+      async (bridge, directory) => {
+        const response = await requestExport(bridge);
+        expect(response.status).toBe(409);
+        expect(await response.text()).toBe("");
+        expect(await readdir(directory)).toEqual([]);
+        expect(requests).toBe(3);
+      },
+      async () => {},
     );
   });
 

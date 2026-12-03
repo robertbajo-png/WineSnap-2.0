@@ -116,6 +116,7 @@ try {
     const exportRoot = join(root, "exports");
     const library = join(packageRoot, "lib", "owned-private-journal-vault.ps1");
     const werLibrary = join(packageRoot, "lib", "owned-native-journal-wer.ps1");
+    const copyLibrary = join(packageRoot, "lib", "owned-native-journal-copy-scope.ps1");
     const archiveWorker = join(packageRoot, "run-owned-native-journal-archive.ps1");
     const environment = journalPowerShellEnvironment();
     const native = (command: string, path: string, folder: boolean) =>
@@ -125,12 +126,13 @@ try {
           "-NoProfile",
           "-NonInteractive",
           "-Command",
-          `$ErrorActionPreference='Stop'; . $env:WSJ_WER; Enter-NativeJournalWerScope; . $env:WSJ_LIB; ${command}`,
+          `$ErrorActionPreference='Stop'; . $env:WSJ_WER; Enter-NativeJournalWerScope; . $env:WSJ_LIB; . $env:WSJ_COPY; ${command}`,
         ],
         {
           env: {
             ...environment,
             WSJ_WER: werLibrary,
+            WSJ_COPY: copyLibrary,
             WSJ_LIB: library,
             WSJ_PATH: path,
             WSJ_FOLDER: folder ? "yes" : "no",
@@ -146,7 +148,7 @@ try {
       if (path !== directory && path !== exportRoot && (folder || dirname(path) !== directory))
         throw refuse();
       native(
-        "$null=Assert-OwnedJournalPrivate $env:WSJ_PATH ($env:WSJ_FOLDER -eq 'yes')",
+        "if ($env:WSJ_FOLDER -eq 'yes') { $null=Assert-OwnedNativeJournalCopyDirectory $env:WSJ_PATH } else { $null=Assert-OwnedJournalPrivate $env:WSJ_PATH $false }",
         path,
         folder,
       );
@@ -154,6 +156,8 @@ try {
     const sealed = native(
       `
       if (-not [Console]::IsOutputRedirected) { exit 1 }
+      $null=Assert-OwnedNativeJournalCopyDirectory $env:WSJ_PATH
+      $null=Assert-OwnedNativeJournalCopyDirectory (Join-Path $env:WSJ_PATH 'archives')
       $key=Open-OwnedJournalVault $env:WSJ_PATH $env:WSJ_INSTALLATION
       try { [Console]::OpenStandardOutput().Write($key.Key,0,$key.Key.Length) }
       finally { Close-OwnedJournalVault $key }

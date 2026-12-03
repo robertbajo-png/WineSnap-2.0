@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'These fixtures require Windows filesystem and ACLs.' }
 
 $loadResult = . (Join-Path $PSScriptRoot 'check-owned-native-journal-host.ps1') -EvidenceFunctionsOnly
-if ($null -ne $loadResult -or ('WineSnap.NativeJournalMetadata' -as [type])) {
+if ($null -ne $loadResult -or ('WineSnap.NativeJournalMetadata' -as [type]) -or ('WineSnapNativeJournalCloudFiles' -as [type])) {
   throw 'Loading the probe functions must not run the host inspection.'
 }
 
@@ -32,16 +32,6 @@ Assert-ProbeState $keyState.folderOverride $false 'no folder override'
 $fakeKey.testNames = @('DumpFolder')
 Assert-ProbeState (Get-NativeWerDumpKeyEvidence $fakeKey).folderOverride $true 'presence of folder override'
 
-$observations = [Collections.Generic.List[string]]::new()
-function Get-NativeCloudFilesEvidence([string]$Path) {
-  $observations.Add($Path)
-  return 'outside_registered_root'
-}
-function Get-LocalPathEvidence([string]$Path) {
-  $observations.Add($Path)
-  return Get-UnknownVolumeEvidence 'access_denied'
-}
-
 $project = Assert-OwnedJournalPath (Split-Path -Parent $PSScriptRoot)
 $out = Assert-OwnedJournalPath (Join-Path $project 'dist')
 $null = [IO.Directory]::CreateDirectory($out)
@@ -56,6 +46,28 @@ try {
   $null = [IO.Directory]::CreateDirectory($ordinary)
   [IO.File]::WriteAllBytes($file, [byte[]]@(0))
   $null = New-Item -ItemType Junction -Path $link -Target $private
+
+  Assert-ProbeState (Assert-OwnedNativeJournalCopyDirectory $private) $private 'actual fixed local copy scope'
+  $observations = [Collections.Generic.List[string]]::new()
+  $simulatedCopyScope = 'outside_registered_root'
+  function Get-NativeCloudFilesEvidence([string]$Path) {
+    $observations.Add($Path)
+    return $simulatedCopyScope
+  }
+  function Get-LocalPathEvidence([string]$Path) {
+    $observations.Add($Path)
+    return Get-UnknownVolumeEvidence 'access_denied'
+  }
+
+  foreach ($simulatedCopyScope in @('inside_registered_root','unknown')) {
+    $accepted = $true
+    try { $null = Assert-OwnedNativeJournalCopyDirectory $private }
+    catch { $accepted = $false }
+    Assert-ProbeState $accepted $false 'native copy guard refuses non-affirmative evidence'
+  }
+  Assert-ProbeState $observations.Count 2 'each copy guard checks the exact directory'
+  $observations.Clear()
+  $simulatedCopyScope = 'outside_registered_root'
 
   $proof = Get-NativeJournalDirectoryEvidence $private -ExpectPrivateAcl
   Assert-ProbeState $proof.observedScope 'exact_directory' 'existing private scope'

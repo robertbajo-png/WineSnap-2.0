@@ -71,6 +71,7 @@ const copied = new Map([
   ["dev11-native-erasure.sql", "config/owned-windows/dev11-native-erasure.sql"],
   ["lib/owned-private-journal-vault.ps1", "scripts/lib/owned-private-journal-vault.ps1"],
   ["lib/owned-native-journal-wer.ps1", "scripts/lib/owned-native-journal-wer.ps1"],
+  ["lib/owned-native-journal-copy-scope.ps1", "scripts/lib/owned-native-journal-copy-scope.ps1"],
   ["run-owned-native-journal-archive.ps1", "scripts/run-owned-native-journal-archive.ps1"],
 ]);
 
@@ -194,7 +195,7 @@ try {
     await writeFile(join(scratch, path), bytes, { flag: "wx" });
     records.push({ path, sha256: hash(bytes) });
   }
-  const manifest = JSON.stringify({ version: 2, revision, files: records });
+  const manifest = JSON.stringify({ version: 3, revision, files: records });
   const manifestSha256 = hash(manifest);
   await writeFile(join(scratch, "manifest.json"), manifest, { flag: "wx" });
   const verified = JSON.parse(

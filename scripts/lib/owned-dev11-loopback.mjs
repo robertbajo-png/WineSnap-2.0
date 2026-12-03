@@ -167,6 +167,7 @@ export async function openDev11Loopback({
           const name = await writeExport(payload, {
             signal,
             async confirm() {
+              confirmed = false;
               signal.throwIfAborted();
               const current = await submit();
               if (current.status !== 200) {

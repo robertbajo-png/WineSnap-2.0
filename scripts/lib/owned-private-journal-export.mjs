@@ -76,6 +76,10 @@ export async function preparePrivateJournalExportWriter(directory, verifyDirecto
         await file.close();
       }
       await assertDirectory(directory, original);
+      await verifyDirectory(directory, signal);
+      signal.throwIfAborted();
+      if (!(await confirm())) return undefined;
+      await assertDirectory(directory, original);
       signal.throwIfAborted();
       // Publish the complete file without replacing an existing export.
       await link(temporary, join(directory, name));

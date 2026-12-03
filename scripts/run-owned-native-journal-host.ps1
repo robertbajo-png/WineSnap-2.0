@@ -12,6 +12,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib/owned-private-journal-vault.ps1')
 $priorFiles = @('dev11-native-erasure.sql','host.mjs','lib/owned-private-journal-vault.ps1','run-owned-native-journal-archive.ps1')
 $protectedFiles = @('dev11-native-erasure.sql','host.mjs','journal-wer.node','lib/owned-native-journal-wer.ps1','lib/owned-private-journal-vault.ps1','run-owned-native-journal-archive.ps1')
+$copyCheckedFiles = @('dev11-native-erasure.sql','host.mjs','journal-wer.node','lib/owned-native-journal-copy-scope.ps1','lib/owned-native-journal-wer.ps1','lib/owned-private-journal-vault.ps1','run-owned-native-journal-archive.ps1')
 $handles = [Collections.Generic.List[IO.FileStream]]::new()
 $child = $null
 function Lock-HostFile([string]$Path, [int]$Limit) {
@@ -53,7 +54,11 @@ try {
   if ($spec.Count -ne 3 -or $spec.revision -cne $Revision) { throw 'Native package manifest refused.' }
   $items = @('manifest.json','dev11-native-erasure.sql','host.mjs','lib','run-owned-native-journal-archive.ps1')
   $libs = @('owned-private-journal-vault.ps1')
-  $files = if ($spec.version -eq 2) {
+  $files = if ($spec.version -eq 3) {
+    $items += 'journal-wer.node'
+    $libs += @('owned-native-journal-copy-scope.ps1','owned-native-journal-wer.ps1')
+    $copyCheckedFiles
+  } elseif ($spec.version -eq 2 -and -not $FixtureRoot) {
     $items += 'journal-wer.node'
     $libs += 'owned-native-journal-wer.ps1'
     $protectedFiles
@@ -82,7 +87,11 @@ try {
   $node = Lock-HostExecutable $NodePath 'node.exe' $NodeSha256
   $powershell = Lock-HostExecutable ([Environment]::ProcessPath) 'pwsh.exe' $PowerShellSha256
   . (Join-Path $package 'lib/owned-native-journal-wer.ps1')
+  . (Join-Path $package 'lib/owned-native-journal-copy-scope.ps1')
   Enter-NativeJournalWerScope
+  foreach ($relative in @('.', 'store', 'key', 'key/archives', 'vault', 'vault/archives', 'exports')) {
+    $null = Assert-OwnedNativeJournalCopyDirectory (Join-Path $root $relative)
+  }
   $entryLock = Join-Path $root 'session.lock'
   if ([IO.File]::Exists($entryLock)) { $null = Assert-OwnedJournalPrivate $entryLock $false }
   $handles.Add([IO.File]::Open($entryLock,'OpenOrCreate','ReadWrite','None'))

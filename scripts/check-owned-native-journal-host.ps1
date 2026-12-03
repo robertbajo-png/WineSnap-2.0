@@ -3,6 +3,7 @@ param([switch]$EvidenceFunctionsOnly)
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'The journal host check requires Windows.' }
 . (Join-Path $PSScriptRoot 'check-owned-private-journal-host.ps1') -MetadataFunctionsOnly
+. (Join-Path $PSScriptRoot 'lib/owned-native-journal-copy-scope.ps1')
 
 function Initialize-NativeJournalMetadataApi {
   if ('WineSnap.NativeJournalMetadata' -as [type]) { return }
@@ -12,16 +13,6 @@ using System.Runtime.InteropServices;
 
 namespace WineSnap {
     public static class NativeJournalMetadata {
-        [DllImport("CldApi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        private static extern int CfGetSyncRootInfoByPath(
-            string path, int infoClass, out long rootId, uint bytes, IntPtr returnedLength);
-
-        public static int QueryCloudFiles(string path) {
-            // CF_SYNC_ROOT_INFO_BASIC holds one LARGE_INTEGER. Do not retain it.
-            return CfGetSyncRootInfoByPath(path, 0, out _, sizeof(long), IntPtr.Zero);
-        }
-
         [ComImport, Guid("6A5FEA5B-BF8F-4EE5-B8C3-44D8A0D7331C")]
         [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         private interface IFhConfigMgr {
@@ -37,21 +28,6 @@ namespace WineSnap {
     }
 }
 '@
-}
-
-function ConvertFrom-NativeCloudFilesResult([int]$Result) {
-  switch ($Result) {
-    0 { 'inside_registered_root' }
-    0x80070186 { 'outside_registered_root' } # ERROR_CLOUD_FILE_NOT_UNDER_SYNC_ROOT
-    default { 'unknown' }
-  }
-}
-
-function Get-NativeCloudFilesEvidence([string]$Path) {
-  try {
-    Initialize-NativeJournalMetadataApi
-    ConvertFrom-NativeCloudFilesResult ([WineSnap.NativeJournalMetadata]::QueryCloudFiles($Path))
-  } catch { 'unknown' }
 }
 
 function ConvertFrom-NativeFileHistoryResult([int]$Result) {
@@ -94,10 +70,10 @@ function Get-NativeJournalDirectoryEvidence([string]$Path, [switch]$ExpectPrivat
     if ($observed -ieq $target) {
       $result.observedScope = 'exact_directory'
       if ($ExpectPrivateAcl) {
-        $acl = & (Join-Path $PSScriptRoot 'check-owned-private-journal-export-directory.ps1') -Directory $observed
-        $result.privateAcl = if ($acl -ceq 'private_journal_export_path_verified') {
-          'private_inheritable_acl_observed'
-        } else { 'private_acl_unverified' }
+        try {
+          $null = Assert-OwnedJournalInheritingDirectory $observed
+          $result.privateAcl = 'private_inheritable_acl_observed'
+        } catch { $result.privateAcl = 'private_acl_unverified' }
       }
     } else {
       $result.observedScope = 'existing_ancestor_only'

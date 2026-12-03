@@ -229,6 +229,7 @@ const packageFiles = [
   "journal-wer.node",
   "dev11-native-erasure.sql",
   "run-owned-native-journal-archive.ps1",
+  "lib/owned-native-journal-copy-scope.ps1",
   "lib/owned-native-journal-wer.ps1",
   "lib/owned-private-journal-vault.ps1",
 ];
@@ -291,12 +292,92 @@ async function assertWerReadbackBeforePrivateInput() {
   }
 }
 
+async function assertCopyScopeBeforeSession() {
+  const control = join(out, "dev11-native-host-fixture-" + randomUUID().replaceAll("-", ""));
+  const file = "lib/owned-native-journal-copy-scope.ps1";
+  const original = await readFile(join(bundle, file), "utf8");
+  const script =
+    original +
+    `
+function Get-NativeCloudFilesEvidence([string]$Path) {
+  if ([IO.Path]::GetFileName($Path) -ceq 'key') {
+    [IO.File]::WriteAllText(
+      (Join-Path ([IO.Path]::GetDirectoryName($Path)) 'copy-check-reached'),
+      $env:WINESNAP_FIXTURE_SYNC_CLASS)
+    return $env:WINESNAP_FIXTURE_SYNC_CLASS
+  }
+  return 'outside_registered_root'
+}
+`;
+  const manifest = JSON.parse(await readFile(join(bundle, "manifest.json"), "utf8"));
+  const item = manifest.files.find(({ path }) => path === file);
+  assert.ok(item);
+  item.sha256 = sha(script);
+  const serialized = JSON.stringify(manifest);
+  native(
+    `$null=New-OwnedJournalDirectory $env:WSJ_PATH
+    foreach ($name in @('store','key','key/archives','vault','vault/archives','exports')) {
+      $null=New-OwnedJournalDirectory (Join-Path $env:WSJ_PATH $name)
+    }`,
+    control,
+  );
+  try {
+    await writeFile(join(clone, file), script);
+    await writeFile(join(clone, "manifest.json"), serialized);
+    for (const scope of ["inside_registered_root", "unknown"]) {
+      assert.throws(
+        () =>
+          execFileSync(
+            ps,
+            [
+              ...argumentsFor(clone, sha(serialized)),
+              "-FixtureRoot",
+              control,
+              "-NodePath",
+              node,
+              "-NodeSha256",
+              nodeDigest,
+              "-PowerShellSha256",
+              powershellDigest,
+            ],
+            {
+              cwd: root,
+              timeout: 25_000,
+              windowsHide: true,
+              env: {
+                ...psEnv,
+                DOTNET_EnableDiagnostics: "0",
+                POWERSHELL_TELEMETRY_OPTOUT: "1",
+                WINESNAP_FIXTURE_SYNC_CLASS: scope,
+              },
+              input: "synthetic input withheld when copy scope is not verified\n",
+              stdio: ["pipe", "ignore", "ignore"],
+            },
+          ),
+        { status: 1 },
+      );
+      assert.equal(await readFile(join(control, "copy-check-reached"), "utf8"), scope);
+      await assert.rejects(() => lstat(join(control, "session.lock")), { code: "ENOENT" });
+      assert.deepEqual(await readdir(join(control, "store")), []);
+    }
+  } finally {
+    await writeFile(join(clone, file), original);
+    await writeFile(join(clone, "manifest.json"), await readFile(join(bundle, "manifest.json")));
+    await cleanup(control, (path, isDir) =>
+      isDir
+        ? /^(store|exports|key|vault)(?:\/archives)?$/.test(path)
+        : path === "copy-check-reached",
+    );
+  }
+}
+
 try {
   assert.equal(verify(bundle).verified, true);
   const source = new Map([
     ["dev11-native-erasure.sql", "config/owned-windows/dev11-native-erasure.sql"],
     ["lib/owned-private-journal-vault.ps1", "scripts/lib/owned-private-journal-vault.ps1"],
     ["lib/owned-native-journal-wer.ps1", "scripts/lib/owned-native-journal-wer.ps1"],
+    ["lib/owned-native-journal-copy-scope.ps1", "scripts/lib/owned-native-journal-copy-scope.ps1"],
     ["run-owned-native-journal-archive.ps1", "scripts/run-owned-native-journal-archive.ps1"],
   ]);
   for (const [file, path] of source) {
@@ -324,6 +405,8 @@ try {
   report.nativeWerBinaryTamperingRefused = true;
   await assertWerReadbackBeforePrivateInput();
   report.unrestrictedNativeHostRefusedBeforeFrame = true;
+  await assertCopyScopeBeforeSession();
+  report.unverifiedCloudCopyScopeRefusedBeforeSession = true;
   await writeFile(join(clone, "extra.txt"), "fixture", { flag: "wx" });
   assert.throws(() => verify(clone), { status: 1 });
   await unlink(join(clone, "extra.txt"));
