@@ -4,7 +4,8 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import {
-  journalCommand,
+  hasCurrentJournalChoice,
+  journalCommandsForNotice,
   journalConsentVersion,
   journalDays,
   journalLimit,
@@ -20,7 +21,12 @@ const holdMs = 75 * 60_000;
 const attemptMs = 5 * 60_000;
 const retentionMs = journalDays * 24 * hour;
 const expires = z.number().int().nonnegative();
-const choice = z.strictObject({ revision: uuid, since: expires.nullable() });
+const notice = z.number().int().positive();
+const choice = z.strictObject({
+  revision: uuid,
+  since: expires.nullable(),
+  notice: notice.nullable().default(null),
+});
 const controlSchema = z.strictObject({
   stamp: uuid,
   goal: choice,
@@ -43,13 +49,10 @@ const archiveSchema = z.strictObject({
   format: z.literal("owned-windows-native"),
   installation: uuid,
   owner: uuid,
+  noticeVersion: notice,
   capturedAt: z.iso.datetime(),
   state: journalState,
 });
-const commandSchema = z.union([
-  journalCommand,
-  z.strictObject({ action: z.literal("export"), goalRevision: uuid, readingsRevision: uuid }),
-]);
 
 type Control = z.infer<typeof controlSchema>;
 type Content = z.infer<typeof contentSchema>;
@@ -66,7 +69,7 @@ type CommandResult =
   | { status: 400 | 403 | 409 | 429 };
 
 const empty = (): Content => ({ goal: null, readings: [] });
-const newChoice = () => ({ revision: randomUUID(), since: null });
+const newChoice = () => ({ revision: randomUUID(), since: null, notice: null });
 const renew = (control: Control) => (control.stamp = randomUUID());
 
 function expiry(control: Control, now: number) {
@@ -100,17 +103,23 @@ function prune({ control, content }: State, now: number) {
   return removed;
 }
 
-function summary({ control, content }: State, redact: boolean) {
+const currentChoice = (value: Control["goal"], version: number) =>
+  value.since !== null && value.notice === version;
+
+function summary({ control, content }: State, redact: boolean, version: number) {
   const revisions = new Map(control.permits.map(({ id, revision }) => [id, revision]));
+  const choiceSummary = (value: Control["goal"]) => ({
+    enabled: value.since !== null,
+    revision: value.revision,
+    ...(value.since !== null && !currentChoice(value, version) ? { needsReview: true } : {}),
+  });
   return journalState.parse({
-    goalChoice: { enabled: control.goal.since !== null, revision: control.goal.revision },
-    readingsChoice: {
-      enabled: control.readings.since !== null,
-      revision: control.readings.revision,
-    },
-    goal: !redact && control.goal.since !== null && control.goalSaved ? content.goal : null,
+    goalChoice: choiceSummary(control.goal),
+    readingsChoice: choiceSummary(control.readings),
+    goal:
+      !redact && currentChoice(control.goal, version) && control.goalSaved ? content.goal : null,
     readings:
-      !redact && control.readings.since !== null
+      !redact && currentChoice(control.readings, version)
         ? content.readings
             .filter(({ id, revision }) => revisions.get(id) === revision)
             .sort(
@@ -144,6 +153,7 @@ export function openWindowsJournalStore({
   verifyPath,
   initialize = false,
   now = Date.now,
+  noticeVersion = journalConsentVersion,
 }: {
   directory: string;
   installation: string;
@@ -153,11 +163,18 @@ export function openWindowsJournalStore({
   verifyPath: (path: string, directory: boolean) => void;
   initialize?: boolean;
   now?: () => number;
+  // The host uses the compiled notice; synthetic fixtures can exercise a version change.
+  noticeVersion?: number;
 }) {
   if (process.platform !== "win32" || key.length !== 32)
     throw new Error("Native Windows journal required");
   uuid.parse(installation);
   uuid.parse(owner);
+  notice.parse(noticeVersion);
+  const commandSchema = z.union([
+    journalCommandsForNotice(noticeVersion),
+    z.strictObject({ action: z.literal("export"), goalRevision: uuid, readingsRevision: uuid }),
+  ]);
   if (!/^[a-z]:\\/i.test(directory)) throw new Error("Absolute native journal directory required");
   const root = resolve(directory);
   const filename = join(root, "journal-native.sqlite");
@@ -304,6 +321,11 @@ export function openWindowsJournalStore({
       const pruned = prune(state, at);
       if (action === "export") {
         if (
+          !currentChoice(control.goal, noticeVersion) &&
+          !currentChoice(control.readings, noticeVersion)
+        )
+          return { status: 409 };
+        if (
           request.goalRevision !== control.goal.revision ||
           request.readingsRevision !== control.readings.revision
         )
@@ -322,9 +344,8 @@ export function openWindowsJournalStore({
         )
           return { status: 409 };
         if (action === "enable" || action === "disable") {
-          if (action === "enable" && request.notice !== journalConsentVersion)
-            return { status: 409 };
           selected.since = action === "enable" ? at : null;
+          selected.notice = action === "enable" ? request.notice : null;
           selected.revision = randomUUID();
           if (feature === "goal") {
             control.goalSaved = false;
@@ -334,10 +355,14 @@ export function openWindowsJournalStore({
             content.readings = [];
           }
         } else if (action === "setGoal" || action === "deleteGoal") {
+          if (action === "setGoal" && !currentChoice(selected, noticeVersion))
+            return { status: 409 };
           content.goal = action === "setGoal" ? request.goal : null;
           control.goalSaved = action === "setGoal";
           selected.revision = randomUUID();
         } else {
+          if (action !== "deleteReading" && !currentChoice(selected, noticeVersion))
+            return { status: 409 };
           if ("reading" in request && !readingInWindow(request.reading, at)) return { status: 400 };
           if (action === "addReading") {
             if (control.permits.length >= journalLimit) return { status: 429 };
@@ -375,7 +400,7 @@ export function openWindowsJournalStore({
       return {
         status: 200,
         stamp: control.stamp,
-        state: summary(state, deadline === null),
+        state: summary(state, deadline === null, noticeVersion),
         expiresAt: until,
         ...(deadline === null ? { maintenancePaused: true } : {}),
       };
@@ -453,8 +478,9 @@ export function openWindowsJournalStore({
           format: "owned-windows-native",
           installation,
           owner,
+          noticeVersion,
           capturedAt: new Date(at).toISOString(),
-          state: summary(state, false),
+          state: summary(state, false, noticeVersion),
         });
       });
     },
@@ -467,7 +493,9 @@ export function openWindowsJournalStore({
       if (
         !archive.success ||
         archive.data.owner !== owner ||
-        archive.data.installation !== installation
+        archive.data.installation !== installation ||
+        archive.data.noticeVersion !== noticeVersion ||
+        !hasCurrentJournalChoice(archive.data.state)
       )
         return;
       return transaction(() => {
@@ -482,19 +510,23 @@ export function openWindowsJournalStore({
         let readings = 0;
         if (
           !content.goal &&
+          currentChoice(control.goal, noticeVersion) &&
           control.goal.since !== null &&
           control.goal.since <= captured &&
           control.goalSaved &&
           incoming.goalChoice.revision === control.goal.revision &&
+          !incoming.goalChoice.needsReview &&
           incoming.goal
         ) {
           content.goal = incoming.goal;
           goals = 1;
         }
         if (
+          currentChoice(control.readings, noticeVersion) &&
           control.readings.since !== null &&
           control.readings.since <= captured &&
-          incoming.readingsChoice.revision === control.readings.revision
+          incoming.readingsChoice.revision === control.readings.revision &&
+          !incoming.readingsChoice.needsReview
         ) {
           const exists = new Set(content.readings.map(({ id }) => id));
           const permits = new Map(control.permits.map((p) => [p.id, p]));

@@ -265,7 +265,8 @@ try {
   assert.ok(run);
   const token = await signIn(owner);
   const other = await signIn(peer);
-  await sql(await readFile(join(bundle, "dev11-native-erasure.sql"), "utf8"));
+  const schema = await readFile(join(bundle, "dev11-native-erasure.sql"), "utf8");
+  await sql(schema);
   await sql(
     `INSERT INTO winesnap_native_erasure.binding (owner,installation) VALUES ('${owner.id}','${installation}'); NOTIFY pgrst, 'reload schema';`,
   );
@@ -273,24 +274,23 @@ try {
   const priorWeb = await baseline.startWeb(journalExportPriorWebImage, journalDeliveryLabel);
   assert.equal((await baseline.readWeb()).Image, journalExportPriorWebImage);
   const services = await baseline.services();
+  const accessPath = schema.includes("public.windows_journal_access(")
+    ? "/rpc/windows_journal_access?_installation=" + installation
+    : "/rpc/windows_journal_account_active";
   relay = createServer((req, res) => {
     void (async () => {
       const auth = req.url === "/auth/v1/user";
       if (
-        (!auth && req.url !== "/rest/v1/rpc/windows_journal_account_active") ||
+        (!auth && req.url !== "/rest/v1" + accessPath) ||
         req.method !== "GET" ||
         typeof req.headers.authorization !== "string" ||
         req.headers["content-length"] ||
         req.headers["transfer-encoding"]
       )
         return res.writeHead(404).end();
-      const response = await backend.request(
-        auth ? "auth" : "rest",
-        auth ? "/user" : "/rpc/windows_journal_account_active",
-        {
-          headers: { authorization: req.headers.authorization, apikey: backend.anon },
-        },
-      );
+      const response = await backend.request(auth ? "auth" : "rest", auth ? "/user" : accessPath, {
+        headers: { authorization: req.headers.authorization, apikey: backend.anon },
+      });
       res.writeHead(response.status, {
         "Content-Type": "application/json",
         "Cache-Control": "no-store",
@@ -325,6 +325,12 @@ try {
     initialize: true,
   };
   report.phase = "scheduled_archive";
+  if (accessPath.startsWith("/rpc/windows_journal_access?")) {
+    const wrongOwner = launch({ ...options, owner: peer.id });
+    assert.equal(await wrongOwner.close(), 1);
+    assert.deepEqual(await readdir(join(fixture, "store")), []);
+    report.unboundOwnerRefusedBeforeStoreOpened = true;
+  }
   host = launch(options);
   const { port } = await host.next((message) => message.event === "ready");
   await host.next((message) => message.event === "maintenance" && message.healthPublished);

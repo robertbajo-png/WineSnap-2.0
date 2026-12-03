@@ -3,6 +3,7 @@ import { Pencil, Save, Trash2, X } from "lucide-react";
 import type { RecipeVersion } from "../kitchen/domain";
 import {
   journalConsentVersion,
+  hasCurrentJournalChoice,
   mealGoal,
   reading,
   readingInWindow,
@@ -427,7 +428,12 @@ export function PrivateJournalPanel({
             <h2 id="journal-goal">Måltidsmål</h2>
             {state.goalChoice.enabled ? (
               <>
-                {!maintenancePaused && (
+                {state.goalChoice.needsReview && (
+                  <p className="journal-muted">
+                    Målet är spärrat eftersom valet gäller en äldre informationstext.
+                  </p>
+                )}
+                {!maintenancePaused && !state.goalChoice.needsReview && (
                   <GoalForm key={state.goalChoice.revision} state={state} run={run} busy={busy} />
                 )}
                 {state.goal?.period === "day" && (
@@ -473,7 +479,12 @@ export function PrivateJournalPanel({
             <h2 id="journal-readings">Privat ketonjournal</h2>
             {state.readingsChoice.enabled ? (
               <>
-                {!maintenancePaused && (
+                {state.readingsChoice.needsReview && (
+                  <p className="journal-muted">
+                    Mätningarna är spärrade eftersom valet gäller en äldre informationstext.
+                  </p>
+                )}
+                {!maintenancePaused && !state.readingsChoice.needsReview && (
                   <Readings
                     key={state.readingsChoice.revision}
                     state={state}
@@ -508,7 +519,7 @@ export function PrivateJournalPanel({
               />
             )}
           </section>
-          {!maintenancePaused && (state.goalChoice.enabled || state.readingsChoice.enabled) && (
+          {!maintenancePaused && hasCurrentJournalChoice(state) && (
             <section>
               <button
                 type="button"
@@ -521,6 +532,9 @@ export function PrivateJournalPanel({
               <p className="journal-muted">
                 JSON-filen är okrypterad och sparas som en separat kopia i den privata exportmappen.
               </p>
+              {(state.goalChoice.needsReview || state.readingsChoice.needsReview) && (
+                <p className="journal-muted">Exporten innehåller inte uppgifter som är spärrade.</p>
+              )}
               {exportedFile && (
                 <p className="journal-muted journal-export-result" role="status">
                   Sparad i <code>WineSnapOwned\private-journal-exports</code>:{" "}

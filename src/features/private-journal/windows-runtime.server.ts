@@ -20,6 +20,7 @@ const identitySchema = z.object({
   app_metadata: z.record(z.string(), z.unknown()).optional(),
 });
 const loopback = /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/;
+const accessStatus = z.enum(["active", "erasing", "unbound", "unavailable"]);
 const deletion = z.strictObject({
   action: z.literal("delete_account"),
   confirm: z.literal("delete_account"),
@@ -60,6 +61,7 @@ type IdentityConfig = {
   fixtureRun?: string;
   authOrigin: string;
   anonKey: string;
+  installation: string;
 };
 
 function fixtureIdentity({
@@ -68,6 +70,7 @@ function fixtureIdentity({
   fixtureRun,
   authOrigin,
   anonKey,
+  installation,
 }: IdentityConfig) {
   const scope = journalNoticeScope(fixtureBuildKey, fixtureRun);
   // The actual notice and delivery path are not approved. Ordinary builds cannot use this adapter.
@@ -80,6 +83,9 @@ function fixtureIdentity({
     throw new Error("Native journal requires a pinned local identity endpoint");
 
   const run = scope.run;
+  const accessPath =
+    "/rest/v1/rpc/windows_journal_access?" +
+    new URLSearchParams({ _installation: uuid.parse(installation) });
   async function get(path: string, token: string) {
     const response = await fetch(authOrigin + path, {
       method: "GET",
@@ -96,25 +102,27 @@ function fixtureIdentity({
   }
   return {
     user,
-    active: async (token: string) =>
-      (await get("/rest/v1/rpc/windows_journal_account_active", token)) === true,
+    access: async (token: string) => accessStatus.safeParse(await get(accessPath, token)).data,
   };
 }
 
 export function createWindowsJournalRuntime({
   proof,
+  owner,
   store,
   ...options
 }: IdentityConfig & {
   proof: string;
+  owner: string;
   store: Pick<WindowsJournalStore, "command" | "confirm">;
 }) {
   const identity = fixtureIdentity(options);
   if (!identity) return async () => journalUnavailable();
+  uuid.parse(owner);
 
   const verify = async (token: string) => {
     const user = await identity.user(token);
-    if (user && (await identity.active(token))) return user.id;
+    if (user?.id === owner && (await identity.access(token)) === "active") return user.id;
   };
 
   return createJournalHandler({
@@ -134,7 +142,7 @@ export function createWindowsAccountErasureHandler({
 }: IdentityConfig & {
   proof: string;
   owner: string;
-  erasure: Pick<ReturnType<typeof createWindowsJournalErasure>, "request">;
+  erasure: Pick<ReturnType<typeof createWindowsJournalErasure>, "request" | "retry">;
 }) {
   const identity = fixtureIdentity(options);
   if (!identity) return async () => journalUnavailable();
@@ -160,9 +168,14 @@ export function createWindowsAccountErasureHandler({
           { status: 403, headers: journalResponseHeaders },
         );
       request.signal.throwIfAborted();
-      if (user.id !== owner)
+      const disposition = await identity.access(token);
+      request.signal.throwIfAborted();
+      if (disposition === "unbound" && user.id !== owner)
         return new Response(null, { status: 204, headers: journalResponseHeaders });
-      const result = await erasure.request(user.id);
+      if (user.id !== owner || (disposition !== "active" && disposition !== "erasing"))
+        return journalUnavailable(503);
+      const result =
+        disposition === "erasing" ? await erasure.retry() : await erasure.request(user.id);
       // Only a durable ordinary receipt can be acknowledged as queued to the caller.
       return result.queued
         ? Response.json(

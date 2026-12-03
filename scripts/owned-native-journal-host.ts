@@ -88,6 +88,14 @@ try {
       Number(port) < 20_000
     )
       throw refuse();
+    const commands = createNativeErasureCommands({
+      pin,
+      installation,
+      owner,
+      isolated: true,
+      run: undefined,
+    });
+    if (!(await commands.verifyBinding())) throw refuse();
     const directory = join(root, "store");
     const vaultRoot = join(root, "vault");
     const keyRoot = join(root, "key");
@@ -167,7 +175,7 @@ try {
       verifyCurrentControl: () => false,
     });
     const erasure = createWindowsJournalErasure({
-      ...createNativeErasureCommands({ pin, installation, owner, isolated: true, run: undefined }),
+      ...commands,
       owner,
       currentStore: () => store,
     });
@@ -178,6 +186,8 @@ try {
       anonKey: options.anonKey,
       proof: randomBytes(32).toString("hex"),
       enabled: true,
+      installation,
+      owner,
     };
     const writeExport = await preparePrivateJournalExportWriter(
       exportRoot,

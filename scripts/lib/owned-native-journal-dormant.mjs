@@ -17,6 +17,7 @@ BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '5s';
 SELECT to_regnamespace('winesnap_native_erasure') IS NULL
   AND to_regprocedure('public.windows_journal_account_active()') IS NULL
+  AND to_regprocedure('public.windows_journal_access(uuid)') IS NULL
   AND to_regprocedure('winesnap_local.native_journal_binding(uuid)') IS NULL
   AND NOT EXISTS (SELECT 1 FROM pg_trigger WHERE NOT tgisinternal
     AND tgname IN ('native_journal_hold_before_request','native_journal_purge_before_auth_erasure'));

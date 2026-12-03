@@ -47,41 +47,56 @@ export function readingInWindow(value: Reading, now = Date.now()) {
 }
 
 const revision = { revision: uuid };
-export const journalCommand = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("read") }),
-  z.strictObject({
-    action: z.literal("enable"),
-    feature,
-    ...revision,
-    notice: z.literal(journalConsentVersion),
-  }),
-  z.strictObject({ action: z.literal("disable"), feature, ...revision }),
-  z.strictObject({ action: z.literal("setGoal"), ...revision, goal: mealGoal }),
-  z.strictObject({ action: z.literal("deleteGoal"), ...revision }),
-  z.strictObject({ action: z.literal("addReading"), ...revision, reading }),
-  z.strictObject({
-    action: z.literal("editReading"),
-    ...revision,
-    reading,
-    id: uuid,
-    entryRevision: uuid,
-  }),
-  z.strictObject({
-    action: z.literal("deleteReading"),
-    ...revision,
-    id: uuid,
-    entryRevision: uuid,
-  }),
-]);
+export const journalCommandsForNotice = (noticeVersion: number) =>
+  z.discriminatedUnion("action", [
+    z.strictObject({ action: z.literal("read") }),
+    z.strictObject({
+      action: z.literal("enable"),
+      feature,
+      ...revision,
+      notice: z.literal(noticeVersion),
+    }),
+    z.strictObject({ action: z.literal("disable"), feature, ...revision }),
+    z.strictObject({ action: z.literal("setGoal"), ...revision, goal: mealGoal }),
+    z.strictObject({ action: z.literal("deleteGoal"), ...revision }),
+    z.strictObject({ action: z.literal("addReading"), ...revision, reading }),
+    z.strictObject({
+      action: z.literal("editReading"),
+      ...revision,
+      reading,
+      id: uuid,
+      entryRevision: uuid,
+    }),
+    z.strictObject({
+      action: z.literal("deleteReading"),
+      ...revision,
+      id: uuid,
+      entryRevision: uuid,
+    }),
+  ]);
+export const journalCommand = journalCommandsForNotice(journalConsentVersion);
 
-const choice = z.strictObject({ enabled: z.boolean(), revision: uuid });
+const choice = z
+  .strictObject({ enabled: z.boolean(), revision: uuid, needsReview: z.literal(true).optional() })
+  .refine(({ enabled, needsReview }) => !needsReview || enabled);
 const storedReading = z.strictObject({ id: uuid, revision: uuid, reading });
-export const journalState = z.strictObject({
-  goalChoice: choice,
-  readingsChoice: choice,
-  goal: mealGoal.nullable(),
-  readings: z.array(storedReading).max(journalLimit),
-});
+export const journalState = z
+  .strictObject({
+    goalChoice: choice,
+    readingsChoice: choice,
+    goal: mealGoal.nullable(),
+    readings: z.array(storedReading).max(journalLimit),
+  })
+  .refine(
+    ({ goalChoice, readingsChoice, goal, readings }) =>
+      (!goalChoice.needsReview || goal === null) &&
+      (!readingsChoice.needsReview || readings.length === 0),
+  );
+
+export const hasCurrentJournalChoice = (state: JournalState) =>
+  [state.goalChoice, state.readingsChoice].some(
+    ({ enabled, needsReview }) => enabled && !needsReview,
+  );
 export const journalReply = z
   .strictObject({
     state: journalState,

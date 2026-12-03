@@ -14,5 +14,13 @@ export function createNativeErasureCommands({ pin, installation, owner, isolated
     );
     return result.trim() === "t";
   };
-  return { queue: command("queue"), acknowledgePurge: command("purge_confirmed") };
+  async function verifyBinding() {
+    const result = await execute(`BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+      SET LOCAL statement_timeout = '4s';
+      SELECT EXISTS (SELECT 1 FROM winesnap_native_erasure.binding
+        WHERE owner = '${owner}'::uuid AND installation = '${checked.journalId}'::uuid);
+      ROLLBACK;`);
+    return result.trim() === "t";
+  }
+  return { verifyBinding, queue: command("queue"), acknowledgePurge: command("purge_confirmed") };
 }

@@ -30,12 +30,25 @@ BEGIN
   RETURN bound;
 END $$;
 
-CREATE FUNCTION public.windows_journal_account_active()
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT winesnap_local.native_journal_binding(auth.uid()) AND public.privacy_account_active(auth.uid());
-$$;
-REVOKE ALL ON FUNCTION public.windows_journal_account_active() FROM PUBLIC, anon, authenticator, service_role;
-GRANT EXECUTE ON FUNCTION public.windows_journal_account_active() TO authenticated;
+-- Return only the authenticated caller's disposition for this exact installation.
+CREATE FUNCTION public.windows_journal_access(_installation uuid)
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE actor uuid := auth.uid();
+BEGIN
+  IF actor IS NULL OR to_regclass('winesnap_native_erasure.binding') IS NULL OR NOT EXISTS (
+    SELECT 1 FROM auth.users WHERE id = actor AND deleted_at IS NULL
+  ) THEN RETURN 'unavailable'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM winesnap_native_erasure.binding WHERE installation = _installation)
+    THEN RETURN 'unavailable'; END IF;
+  IF NOT winesnap_local.native_journal_binding(actor) THEN
+    IF public.privacy_account_active(actor) THEN RETURN 'unbound'; END IF;
+    RETURN 'unavailable';
+  END IF;
+  IF public.privacy_account_active(actor) THEN RETURN 'active'; END IF;
+  RETURN 'erasing';
+END $$;
+REVOKE ALL ON FUNCTION public.windows_journal_access(uuid) FROM PUBLIC, anon, authenticator, service_role;
+GRANT EXECUTE ON FUNCTION public.windows_journal_access(uuid) TO authenticated;
 
 CREATE FUNCTION winesnap_local.native_journal_require_hold()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$

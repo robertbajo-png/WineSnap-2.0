@@ -104,7 +104,7 @@ function native(command: string, target: string, isDirectory = false) {
   return output;
 }
 
-function open(owner: string, initialize: boolean) {
+function open(owner: string, initialize: boolean, noticeVersion = 1) {
   const output = native(
     `
     if (-not [Console]::IsOutputRedirected) { throw 'Private fixture pipe required' }
@@ -122,6 +122,7 @@ function open(owner: string, initialize: boolean) {
       installation,
       key,
       initialize,
+      noticeVersion,
       verifyPath(path, folder) {
         assert.equal(folder ? path : dirname(path), directory);
         native(
@@ -221,22 +222,25 @@ try {
   );
   report.ordinaryWorkerSafeWithoutNativeSchema = true;
 
+  const rpcPath = "/rpc/windows_journal_access?_installation=" + installation;
+  const access = (actor: string, instance = installation) =>
+    backend.request("rest", "/rpc/windows_journal_access?_installation=" + instance, {
+      headers: { authorization: `Bearer ${actor}`, apikey: backend.anon },
+    });
   relay = createServer((req, res) => {
     void (async () => {
       const auth = req.url === "/auth/v1/user";
       if (
-        (!auth && req.url !== "/rest/v1/rpc/windows_journal_account_active") ||
+        (!auth && req.url !== "/rest/v1" + rpcPath) ||
         req.method !== "GET" ||
         typeof req.headers.authorization !== "string" ||
         req.headers["content-length"] ||
         req.headers["transfer-encoding"]
       )
         return res.writeHead(404).end();
-      const response = await backend.request(
-        auth ? "auth" : "rest",
-        auth ? "/user" : "/rpc/windows_journal_account_active",
-        { headers: { authorization: req.headers.authorization, apikey: backend.anon } },
-      );
+      const response = await backend.request(auth ? "auth" : "rest", auth ? "/user" : rpcPath, {
+        headers: { authorization: req.headers.authorization, apikey: backend.anon },
+      });
       res.writeHead(response.status, {
         "Content-Type": "application/json",
         "Cache-Control": "no-store",
@@ -308,6 +312,10 @@ try {
     verifyCurrentControl: () => false,
   });
   const tick = async () => assert.equal((await archive.tick()).healthPublished, true);
+  const exposedStore: Pick<WindowsJournalStore, "command" | "confirm"> = {
+    command: (...args) => store!.command(...args),
+    confirm: (...args) => store!.confirm(...args),
+  };
   const isolated = {
     enabled: true,
     fixtureBuildKey,
@@ -315,7 +323,9 @@ try {
     authOrigin,
     anonKey: backend.anon,
     proof,
-    store,
+    store: exposedStore,
+    installation,
+    owner: owner.id,
   };
   const dormant = createWindowsJournalRuntime({ ...isolated, enabled: false });
   assert.equal((await dormant()).status, 404);
@@ -326,6 +336,7 @@ try {
     owner: owner.id,
     isolated: true,
   });
+  assert.equal(await commands.verifyBinding(), true);
   let queueAvailable = true;
   let acknowledgement: "unavailable" | "response_lost" | "normal" = "unavailable";
   const erasure = createWindowsJournalErasure({
@@ -396,6 +407,22 @@ try {
   assert.equal(initial?.status, 200);
   assert.equal((await initial!.json()).maintenancePaused, true);
   assert.equal((await call("journal", peerToken, { action: "read" })).status, 401);
+  report.phase = "native_installation_bound_identity";
+  const mismatch = randomUUID();
+  assert.equal(await (await access(token)).json(), "active");
+  assert.equal(await (await access(peerToken)).json(), "unbound");
+  assert.equal(await (await access(token, mismatch)).json(), "unavailable");
+  assert.equal((await access(backend.anon)).ok, false);
+  assert.equal((await access(backend.serviceRole)).ok, false);
+  await sql(`UPDATE winesnap_native_erasure.binding SET installation='${mismatch}';`);
+  assert.equal(await commands.verifyBinding(), false);
+  assert.equal((await call("journal", token, { action: "read" })).status, 401);
+  const deletionProbe = { action: "delete_account", confirm: "delete_account" };
+  assert.equal((await call("account-erasure", token, deletionProbe)).status, 503);
+  assert.equal((await call("account-erasure", peerToken, deletionProbe)).status, 503);
+  assert.equal(store.erasureState(owner.id), undefined);
+  await sql(`UPDATE winesnap_native_erasure.binding SET installation='${installation}';`);
+  report.nativeInstallationBoundIdentity = true;
   store.setHold(false);
   await tick();
   const read = await call("journal", token, { action: "read" });
@@ -487,10 +514,17 @@ try {
         hold: async () => store!.setHold(true),
         release: async () => store!.setHold(false),
         tick,
+        async supersedeNotice() {
+          store!.close();
+          store = open(owner.id, false, 2);
+          store.setHold(false);
+          await tick();
+        },
       },
     });
     assert.equal(report.isolatedBrowserPassed, true);
     assert.equal(report.profileRequestedNativeErasure, true);
+    assert.equal(report.supersededChoiceWithdrawalPassed, true);
   } else {
     queueAvailable = false;
     assert.equal((await call("account-erasure", token, deletion)).status, 503);
@@ -519,6 +553,11 @@ try {
   assert.equal(await commands.acknowledgePurge(peer.id, operation.id), false);
   assert.equal((await call("journal", token, { action: "read" })).status, 401);
   assert.equal(await sql(`SELECT public.privacy_account_active('${owner.id}');`), "f");
+  assert.equal(await (await access(token)).json(), "erasing");
+  const repeated = await call("account-erasure", token, deletion);
+  assert.equal(repeated.status, 202);
+  assert.deepEqual(await repeated.json(), { complete: false, queued: true });
+  assert.equal(store.erasureState(owner.id)?.id, operation.id);
   await assert.rejects(sql(`DELETE FROM auth.users WHERE id='${owner.id}';`));
   await assert.rejects(sql(`UPDATE auth.users SET deleted_at=now() WHERE id='${owner.id}';`));
   await sql(`SELECT public.request_account_erasure('${ordinary.id}');`);

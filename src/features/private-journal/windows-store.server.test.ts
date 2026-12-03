@@ -30,6 +30,7 @@ function fixture() {
   const installation = randomUUID();
   const key = randomBytes(32);
   let time = base;
+  let noticeVersion = 1;
   let store: WindowsJournalStore;
   const open = (initialize = false) =>
     openWindowsJournalStore({
@@ -38,6 +39,7 @@ function fixture() {
       owner,
       installation,
       key,
+      noticeVersion,
       now: () => time,
       verifyPath(path, directory) {
         assert.equal(directory ? path : dirname(path), root);
@@ -55,8 +57,9 @@ function fixture() {
     advance(ms: number) {
       time += ms;
     },
-    reopen() {
+    reopen(version = noticeVersion) {
       store.close();
+      noticeVersion = version;
       store = open();
     },
     loseContent() {
@@ -309,5 +312,76 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
     expect(f.store.command(f.owner, { action: "read" }).status).toBe(403);
     f.store.setHold(false);
     expect(f.store.beginMaintenance()).toBeUndefined();
+  });
+
+  it("keeps earlier choices and archives blocked without preventing withdrawal or a separate fresh opt-in", () => {
+    const f = fixture();
+    f.store.setHold(false);
+    health(f.store);
+    const goal = allow(f.store, f.owner, "goal");
+    success(f.store, f.owner, {
+      action: "setGoal",
+      revision: goal.goalChoice.revision,
+      goal: { period: "meal", grams: "133.007" },
+    });
+    allow(f.store, f.owner, "readings");
+    add(f.store, f.owner, { at: "2026-12-03T10:42:00Z", value: "6.907" });
+    const lease = f.store.beginMaintenance()!;
+    expect(f.store.pruneMaintenance(lease)).toBe(0);
+    const old = f.store.capture(f.owner, lease);
+    assert.ok(old);
+    expect(old.noticeVersion).toBe(1);
+
+    f.reopen(2);
+    expect(f.store.restore(f.owner, old, "verified-current-control")).toBeUndefined();
+    f.store.setHold(false);
+    health(f.store);
+    const { state: redacted } = success(f.store, f.owner);
+    expect(redacted.goalChoice.needsReview && redacted.readingsChoice.needsReview).toBe(true);
+    expect(redacted.goal).toBeNull();
+    expect(redacted.readings).toEqual([]);
+    expect(
+      f.store.command(f.owner, {
+        action: "export",
+        goalRevision: redacted.goalChoice.revision,
+        readingsRevision: redacted.readingsChoice.revision,
+      }).status,
+    ).toBe(409);
+    expect(
+      f.store.command(f.owner, {
+        action: "setGoal",
+        revision: redacted.goalChoice.revision,
+        goal: { period: "meal", grams: "12.0" },
+      }).status,
+    ).toBe(409);
+    const off = success(f.store, f.owner, {
+      action: "disable",
+      feature: "goal",
+      revision: redacted.goalChoice.revision,
+    }).state;
+    const enable = { action: "enable", feature: "goal", revision: off.goalChoice.revision };
+    expect(f.store.command(f.owner, { ...enable, notice: 1 }).status).toBe(400);
+    const fresh = success(f.store, f.owner, { ...enable, notice: 2 }).state;
+    const saved = success(f.store, f.owner, {
+      action: "setGoal",
+      revision: fresh.goalChoice.revision,
+      goal: { period: "meal", grams: "15.125" },
+    }).state;
+    const exported = success(f.store, f.owner, {
+      action: "export",
+      goalRevision: saved.goalChoice.revision,
+      readingsRevision: saved.readingsChoice.revision,
+    }).state;
+    expect(exported.goal?.grams).toBe("15.125");
+    expect(exported.readingsChoice.needsReview).toBe(true);
+    expect(exported.readings).toEqual([]);
+    f.store.setHold(true);
+    const withdrawn = success(f.store, f.owner, {
+      action: "disable",
+      feature: "readings",
+      revision: saved.readingsChoice.revision,
+    }).state;
+    expect(withdrawn.readingsChoice.enabled).toBe(false);
+    expect(withdrawn.goalChoice.enabled).toBe(true);
   });
 });

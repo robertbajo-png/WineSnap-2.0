@@ -664,6 +664,35 @@ export async function verifyPrivateJournalBrowser({
       report.maintenancePausedMobileWithdrawalPassed = true;
     } else await enableJournal.waitFor();
     assert.equal(await journal.getByText("7,381 mmol/L").count(), 0);
+    if (maintenance?.supersedeNotice) {
+      stage("browser_superseded_choice_withdrawal");
+      await maintenance.supersedeNotice();
+      await other.reload({ waitUntil: "domcontentloaded" });
+      await other
+        .getByText("Målet är spärrat eftersom valet gäller en äldre informationstext.")
+        .waitFor();
+      assert.equal(await other.getByRole("button", { name: "Spara mål", exact: true }).count(), 0);
+      assert.equal(
+        await other
+          .getByRole("button", { name: "Exportera privata uppgifter", exact: true })
+          .count(),
+        0,
+      );
+      const [oldChoice] = await Promise.all([
+        other.waitForResponse(
+          (response) =>
+            response.url() === gate + "/api/dev11/journal" &&
+            response.request().method() === "POST" &&
+            response.request().postDataJSON().action === "disable",
+        ),
+        other.getByRole("button", { name: "Stäng av och radera målet", exact: true }).click(),
+      ]);
+      assert.equal(oldChoice.status(), 200);
+      const cleared = await oldChoice.json();
+      assert.equal(cleared.state.goalChoice.enabled, false);
+      assert.equal(cleared.state.goal, null);
+      report.supersededChoiceWithdrawalPassed = true;
+    }
     if (eraseAccount) {
       stage("browser_normal_account_erasure");
       await other.goto(base + "/me", { waitUntil: "domcontentloaded" });

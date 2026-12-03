@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { exportJournal, JournalRequestError, sendJournal } from "./client";
-import type { JournalCommand, JournalState } from "./domain";
+import { hasCurrentJournalChoice, type JournalCommand, type JournalState } from "./domain";
 
 export function useJournal(owner: string, offline: boolean) {
   const [data, setData] = useState<Awaited<ReturnType<typeof sendJournal>>>();
@@ -32,11 +32,7 @@ export function useJournal(owner: string, offline: boolean) {
       if (command !== "export" && command.action === "disable") setData(undefined);
       try {
         if (command === "export") {
-          if (
-            !exportState ||
-            (!exportState.goalChoice.enabled && !exportState.readingsChoice.enabled)
-          )
-            return false;
+          if (!exportState || !hasCurrentJournalChoice(exportState)) return false;
           const { file } = await exportJournal(exportState, scope, abort.signal);
           if (!current()) return false;
           setExportedFile(file);
