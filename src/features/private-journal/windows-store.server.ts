@@ -1,0 +1,558 @@
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+import {
+  journalCommand,
+  journalConsentVersion,
+  journalDays,
+  journalLimit,
+  journalState,
+  mealGoal,
+  readingInWindow,
+  uuid,
+  type JournalState,
+} from "./domain";
+
+const hour = 3_600_000;
+const holdMs = 75 * 60_000;
+const attemptMs = 5 * 60_000;
+const retentionMs = journalDays * 24 * hour;
+const expires = z.number().int().nonnegative();
+const choice = z.strictObject({ revision: uuid, since: expires.nullable() });
+const controlSchema = z.strictObject({
+  stamp: uuid,
+  goal: choice,
+  readings: choice,
+  goalSaved: z.boolean(),
+  permits: z.array(z.strictObject({ id: uuid, revision: uuid, until: expires })).max(journalLimit),
+  held: z.boolean(),
+  checked: expires.nullable(),
+  attempt: z.strictObject({ id: uuid, at: expires }).nullable(),
+  erasure: z.strictObject({ id: uuid, purged: z.boolean() }).nullable(),
+});
+const contentSchema = z.strictObject({
+  goal: mealGoal.nullable(),
+  readings: journalState.shape.readings,
+});
+const archiveSchema = z.strictObject({
+  version: z.literal(1),
+  format: z.literal("owned-windows-native"),
+  installation: uuid,
+  owner: uuid,
+  capturedAt: z.iso.datetime(),
+  state: journalState,
+});
+const commandSchema = z.union([
+  journalCommand,
+  z.strictObject({ action: z.literal("export"), goalRevision: uuid, readingsRevision: uuid }),
+]);
+
+type Control = z.infer<typeof controlSchema>;
+type Content = z.infer<typeof contentSchema>;
+type State = { control: Control; content: Content };
+type Slot = "control" | "content";
+type CommandResult =
+  | {
+      status: 200;
+      stamp: string;
+      state: JournalState;
+      expiresAt: string | null;
+      maintenancePaused?: true;
+    }
+  | { status: 400 | 403 | 409 | 429 };
+
+const empty = (): Content => ({ goal: null, readings: [] });
+const newChoice = () => ({ revision: randomUUID(), since: null });
+const renew = (control: Control) => (control.stamp = randomUUID());
+
+function expiry(control: Control, now: number) {
+  return !control.held &&
+    !control.attempt &&
+    control.checked !== null &&
+    control.checked <= now &&
+    control.checked + holdMs > now
+    ? control.checked + holdMs
+    : null;
+}
+
+function prune({ control, content }: State, now: number) {
+  const live = control.permits.filter(({ until }) => until > now);
+  const removed = control.permits.length - live.length;
+  if (removed) {
+    const ids = new Set(live.map(({ id }) => id));
+    control.permits = live;
+    content.readings = content.readings.filter(({ id }) => ids.has(id));
+    renew(control);
+  }
+  return removed;
+}
+
+function summary({ control, content }: State, redact: boolean) {
+  const revisions = new Map(control.permits.map(({ id, revision }) => [id, revision]));
+  return journalState.parse({
+    goalChoice: { enabled: control.goal.since !== null, revision: control.goal.revision },
+    readingsChoice: {
+      enabled: control.readings.since !== null,
+      revision: control.readings.revision,
+    },
+    goal: !redact && control.goal.since !== null && control.goalSaved ? content.goal : null,
+    readings:
+      !redact && control.readings.since !== null
+        ? content.readings
+            .filter(({ id, revision }) => revisions.get(id) === revision)
+            .sort(
+              (a, b) =>
+                Date.parse(b.reading.at) - Date.parse(a.reading.at) || a.id.localeCompare(b.id),
+            )
+        : [],
+  });
+}
+
+function assertNativePath(path: string) {
+  if (
+    !/^[a-z]:\\/i.test(path) ||
+    path.slice(2).includes(":") ||
+    /(?:^|\\)onedrive[^\\]*(?:\\|$)/i.test(path)
+  )
+    throw new Error("Native journal requires a local protected directory");
+  if (
+    existsSync(path) &&
+    (lstatSync(path).isSymbolicLink() ||
+      realpathSync.native(path).toLowerCase() !== path.toLowerCase())
+  )
+    throw new Error("Native journal path was redirected");
+}
+
+export function openWindowsJournalStore({
+  directory,
+  installation,
+  owner,
+  key,
+  verifyPath,
+  initialize = false,
+  now = Date.now,
+}: {
+  directory: string;
+  installation: string;
+  owner: string;
+  key: Uint8Array;
+  // The host adapter verifies ACLs and local backing; Node checks redirects independently.
+  verifyPath: (path: string, directory: boolean) => void;
+  initialize?: boolean;
+  now?: () => number;
+}) {
+  if (process.platform !== "win32" || key.length !== 32)
+    throw new Error("Native Windows journal required");
+  uuid.parse(installation);
+  uuid.parse(owner);
+  if (!/^[a-z]:\\/i.test(directory)) throw new Error("Absolute native journal directory required");
+  const root = resolve(directory);
+  const filename = join(root, "journal-native.sqlite");
+  assertNativePath(root);
+  verifyPath(root, true);
+  if (existsSync(filename) === initialize)
+    throw new Error("Unexpected native journal initialization state");
+  for (const name of [filename, `${filename}-wal`, `${filename}-shm`, `${filename}-journal`]) {
+    assertNativePath(name);
+    if (existsSync(name)) {
+      if (initialize) throw new Error("Native journal sidecar already exists");
+      verifyPath(name, false);
+    }
+  }
+
+  const secret = Buffer.from(key);
+  const db = new DatabaseSync(filename);
+  let closed = false;
+  const clock = () => expires.parse(now());
+  const aad = (slot: Slot) =>
+    Buffer.from(`winesnap-native-journal:1:${installation}:${owner}:${slot}`);
+
+  function write(slot: Slot, value: unknown) {
+    const iv = randomBytes(12);
+    const plain = Buffer.from(JSON.stringify(value));
+    try {
+      if (plain.length > 256 * 1024) throw new Error("Native journal exceeds its limit");
+      const cipher = createCipheriv("aes-256-gcm", secret, iv);
+      cipher.setAAD(aad(slot));
+      const body = Buffer.concat([cipher.update(plain), cipher.final()]);
+      db.prepare(
+        "INSERT INTO journal (slot, envelope) VALUES (?, ?) ON CONFLICT(slot) DO UPDATE SET envelope = excluded.envelope",
+      ).run(slot, Buffer.concat([iv, cipher.getAuthTag(), body]));
+    } finally {
+      plain.fill(0);
+    }
+  }
+
+  function read(slot: Slot) {
+    const row = db.prepare("SELECT envelope FROM journal WHERE slot = ?").get(slot);
+    if (!row) return undefined;
+    if (
+      !(row.envelope instanceof Uint8Array) ||
+      row.envelope.length <= 28 ||
+      row.envelope.length > 256 * 1024 + 28
+    )
+      throw new Error("Invalid native journal envelope");
+    const body = row.envelope;
+    const cipher = createDecipheriv("aes-256-gcm", secret, body.subarray(0, 12));
+    cipher.setAAD(aad(slot));
+    cipher.setAuthTag(body.subarray(12, 28));
+    const chunk = cipher.update(body.subarray(28));
+    let plain: Buffer | undefined;
+    try {
+      plain = Buffer.concat([chunk, cipher.final()]);
+      return JSON.parse(plain.toString("utf8")) as unknown;
+    } finally {
+      chunk.fill(0);
+      plain?.fill(0);
+    }
+  }
+
+  function transaction<T>(work: () => T): T {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = work();
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  const readControl = () => controlSchema.parse(read("control"));
+  function load(recoverMissingContent = false): State {
+    const control = readControl();
+    const content = read("content");
+    return {
+      control,
+      content:
+        recoverMissingContent && content === undefined ? empty() : contentSchema.parse(content),
+    };
+  }
+  const save = ({ control, content }: State) => {
+    write("control", controlSchema.parse(control));
+    write("content", contentSchema.parse(content));
+  };
+
+  try {
+    if (db.prepare("PRAGMA journal_mode = WAL").get()?.journal_mode !== "wal")
+      throw new Error("Native transaction log unavailable");
+    db.exec("PRAGMA synchronous = FULL; PRAGMA temp_store = MEMORY; PRAGMA trusted_schema = OFF;");
+    transaction(() => {
+      if (initialize) {
+        db.exec(
+          "CREATE TABLE journal (slot TEXT PRIMARY KEY CHECK(slot IN ('control','content')), envelope BLOB NOT NULL) STRICT",
+        );
+        save({
+          control: {
+            stamp: randomUUID(),
+            goal: newChoice(),
+            readings: newChoice(),
+            goalSaved: false,
+            permits: [],
+            held: true,
+            checked: null,
+            attempt: null,
+            erasure: null,
+          },
+          content: empty(),
+        });
+      } else {
+        // A restart is not evidence that the prior access window is safe to resume.
+        const control = readControl();
+        control.held = true;
+        control.attempt = null;
+        control.checked = null;
+        renew(control);
+        write("control", control);
+      }
+    });
+    for (const file of [filename, `${filename}-wal`, `${filename}-shm`]) verifyPath(file, false);
+  } catch (error) {
+    secret.fill(0);
+    db.close();
+    throw error;
+  }
+
+  function command(actor: string, input: unknown): CommandResult {
+    if (actor !== owner) return { status: 403 };
+    const parsed = commandSchema.safeParse(input);
+    if (!parsed.success) return { status: 400 };
+    const request = parsed.data;
+    return transaction<CommandResult>(() => {
+      const state = load();
+      const { control, content } = state;
+      if (control.erasure) return { status: 403 };
+      const at = clock();
+      const deadline = expiry(control, at);
+      const action = request.action;
+      if (deadline === null && !["read", "disable", "deleteGoal", "deleteReading"].includes(action))
+        return { status: 403 };
+      const pruned = prune(state, at);
+      if (action === "export") {
+        if (
+          request.goalRevision !== control.goal.revision ||
+          request.readingsRevision !== control.readings.revision
+        )
+          return { status: 409 };
+      } else if (action !== "read") {
+        const feature =
+          "feature" in request
+            ? request.feature
+            : action === "setGoal" || action === "deleteGoal"
+              ? "goal"
+              : "readings";
+        const selected = control[feature];
+        if (
+          request.revision !== selected.revision ||
+          (action === "enable" ? selected.since !== null : selected.since === null)
+        )
+          return { status: 409 };
+        if (action === "enable" || action === "disable") {
+          if (action === "enable" && request.notice !== journalConsentVersion)
+            return { status: 409 };
+          selected.since = action === "enable" ? at : null;
+          selected.revision = randomUUID();
+          if (feature === "goal") {
+            control.goalSaved = false;
+            content.goal = null;
+          } else {
+            control.permits = [];
+            content.readings = [];
+          }
+        } else if (action === "setGoal" || action === "deleteGoal") {
+          content.goal = action === "setGoal" ? request.goal : null;
+          control.goalSaved = action === "setGoal";
+          selected.revision = randomUUID();
+        } else {
+          if ("reading" in request && !readingInWindow(request.reading, at)) return { status: 400 };
+          if (action === "addReading") {
+            if (control.permits.length >= journalLimit) return { status: 429 };
+            const id = randomUUID();
+            const revision = randomUUID();
+            control.permits.push({
+              id,
+              revision,
+              until: Date.parse(request.reading.at) + retentionMs,
+            });
+            content.readings.push({ id, revision, reading: request.reading });
+          } else {
+            const permit = control.permits.find(({ id }) => id === request.id);
+            if (!permit || permit.revision !== request.entryRevision) return { status: 409 };
+            if (action === "deleteReading") {
+              control.permits = control.permits.filter(({ id }) => id !== request.id);
+              content.readings = content.readings.filter(({ id }) => id !== request.id);
+            } else {
+              const entry = content.readings.find(({ id }) => id === request.id);
+              if (!entry || entry.revision !== permit.revision) return { status: 409 };
+              permit.revision = randomUUID();
+              permit.until = Math.min(permit.until, Date.parse(request.reading.at) + retentionMs);
+              entry.revision = permit.revision;
+              entry.reading = request.reading;
+            }
+          }
+        }
+        renew(control);
+      }
+      if (pruned || (action !== "read" && action !== "export")) save(state);
+      const until =
+        deadline === null
+          ? null
+          : new Date(Math.min(deadline, ...control.permits.map((p) => p.until))).toISOString();
+      return {
+        status: 200,
+        stamp: control.stamp,
+        state: summary(state, deadline === null),
+        expiresAt: until,
+        ...(deadline === null ? { maintenancePaused: true } : {}),
+      };
+    });
+  }
+
+  return {
+    command,
+    confirm(actor: string, stamp: string, until: string | null) {
+      if (actor !== owner) return false;
+      const control = readControl();
+      const at = clock();
+      return (
+        !control.erasure &&
+        stamp === control.stamp &&
+        (until === null || (expiry(control, at) !== null && Date.parse(until) > at))
+      );
+    },
+    setHold(held: boolean) {
+      transaction(() => {
+        const control = readControl();
+        if (control.held === held || control.erasure) return;
+        control.held = held;
+        control.checked = null;
+        control.attempt = null;
+        renew(control);
+        write("control", control);
+      });
+    },
+    beginMaintenance() {
+      return transaction(() => {
+        const state = load();
+        const { control } = state;
+        const at = clock();
+        if (control.erasure || (control.attempt && control.attempt.at > at - attemptMs)) return;
+        prune(state, at);
+        control.attempt = { id: randomUUID(), at };
+        control.checked = null;
+        renew(control);
+        save(state);
+        return control.attempt.id;
+      });
+    },
+    passMaintenance(id: string) {
+      return transaction(() => {
+        const control = readControl();
+        const at = clock();
+        if (
+          control.erasure ||
+          control.attempt?.id !== id ||
+          control.attempt.at > at ||
+          control.attempt.at <= at - attemptMs
+        )
+          return false;
+        control.attempt = null;
+        control.checked = at;
+        renew(control);
+        write("control", control);
+        return true;
+      });
+    },
+    capture(actor: string, attempt: string) {
+      if (actor !== owner) return;
+      return transaction(() => {
+        const state = load();
+        const at = clock();
+        if (
+          state.control.erasure ||
+          state.control.attempt?.id !== attempt ||
+          state.control.attempt.at > at ||
+          state.control.attempt.at <= at - attemptMs
+        )
+          return;
+        if (prune(state, at)) save(state);
+        return archiveSchema.parse({
+          version: 1,
+          format: "owned-windows-native",
+          installation,
+          owner,
+          capturedAt: new Date(at).toISOString(),
+          state: summary(state, false),
+        });
+      });
+    },
+    restore(actor: string, source: unknown, continuity: "verified-current-control" | "unknown") {
+      if (actor !== owner || continuity !== "verified-current-control") return;
+      const archive = archiveSchema.safeParse(source);
+      if (
+        !archive.success ||
+        archive.data.owner !== owner ||
+        archive.data.installation !== installation
+      )
+        return;
+      return transaction(() => {
+        const state = load(true);
+        const { control, content } = state;
+        const at = clock();
+        const captured = Date.parse(archive.data.capturedAt);
+        if (
+          !control.held ||
+          control.erasure ||
+          control.attempt ||
+          captured > at ||
+          captured <= at - 7 * 24 * hour
+        )
+          return;
+        prune(state, at);
+        const incoming = archive.data.state;
+        let goals = 0;
+        let readings = 0;
+        if (
+          !content.goal &&
+          control.goal.since !== null &&
+          control.goal.since <= captured &&
+          control.goalSaved &&
+          incoming.goalChoice.revision === control.goal.revision &&
+          incoming.goal
+        ) {
+          content.goal = incoming.goal;
+          goals = 1;
+        }
+        if (
+          control.readings.since !== null &&
+          control.readings.since <= captured &&
+          incoming.readingsChoice.revision === control.readings.revision
+        ) {
+          const exists = new Set(content.readings.map(({ id }) => id));
+          const permits = new Map(control.permits.map((p) => [p.id, p]));
+          for (const entry of incoming.readings) {
+            const permit = permits.get(entry.id);
+            const measured = Date.parse(entry.reading.at);
+            if (
+              !exists.has(entry.id) &&
+              permit?.revision === entry.revision &&
+              measured <= captured &&
+              permit.until > at &&
+              permit.until <= measured + retentionMs
+            ) {
+              content.readings.push(entry);
+              exists.add(entry.id);
+              readings++;
+            }
+          }
+        }
+        renew(control);
+        save(state);
+        return { goals, readings };
+      });
+    },
+    holdErasure(actor: string) {
+      if (actor !== owner) return;
+      return transaction(() => {
+        const control = readControl();
+        if (!control.erasure) {
+          control.erasure = { id: randomUUID(), purged: false };
+          control.held = true;
+          control.checked = null;
+          control.attempt = null;
+          renew(control);
+          write("control", control);
+        }
+        return control.erasure.id;
+      });
+    },
+    purgeErasure(actor: string, id: string) {
+      if (actor !== owner) return false;
+      return transaction(() => {
+        const control = readControl();
+        if (control.erasure?.id !== id) return false;
+        if (!control.erasure.purged) {
+          control.erasure.purged = true;
+          control.goal = newChoice();
+          control.readings = newChoice();
+          control.goalSaved = false;
+          control.permits = [];
+          renew(control);
+          save({ control, content: empty() });
+        }
+        return true;
+      });
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      secret.fill(0);
+      db.close();
+    },
+  };
+}
+
+export type WindowsJournalStore = ReturnType<typeof openWindowsJournalStore>;

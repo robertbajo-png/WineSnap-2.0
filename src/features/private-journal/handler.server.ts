@@ -66,7 +66,12 @@ export function createJournalHandler(deps: {
   proof: string;
   ownerForToken: (token: string) => Promise<string | undefined>;
   command: (owner: string, input: Command) => Promise<unknown>;
-  confirm: (owner: string, stamp: string, expiresAt: string | null) => Promise<boolean>;
+  confirm: (
+    owner: string,
+    stamp: string,
+    expiresAt: string | null,
+    token: string,
+  ) => Promise<boolean>;
 }) {
   if (!/^[a-f0-9]{64}$/.test(deps.proof)) throw new Error("Invalid private journal boundary");
   const expectedProof = Buffer.from(deps.proof, "hex");
@@ -114,7 +119,7 @@ export function createJournalHandler(deps: {
             maintenancePaused: output.maintenancePaused,
           });
       request.signal.throwIfAborted();
-      if (!(await deps.confirm(owner.data, output.stamp, output.expiresAt)))
+      if (!(await deps.confirm(owner.data, output.stamp, output.expiresAt, token)))
         return journalUnavailable(409);
       request.signal.throwIfAborted();
       return Response.json(payload, {

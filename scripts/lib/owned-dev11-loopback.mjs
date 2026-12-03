@@ -43,12 +43,21 @@ function isExportReply(response, bytes) {
 
 export async function openDev11Loopback({
   proof,
-  upstream = "http://127.0.0.1:5212",
+  upstream,
+  localHandler,
   pageOrigin = "http://127.0.0.1:5212",
   port = 5218,
   writeExport,
 }) {
-  if (!/^[a-f0-9]{64}$/.test(proof) || ![upstream, pageOrigin].every((s) => loopbackOrigin.test(s)))
+  const destination =
+    upstream ?? (localHandler === undefined ? "http://127.0.0.1:5212" : undefined);
+  if (
+    !/^[a-f0-9]{64}$/.test(proof) ||
+    !loopbackOrigin.test(pageOrigin) ||
+    (localHandler === undefined
+      ? !loopbackOrigin.test(destination)
+      : typeof localHandler !== "function" || upstream !== undefined)
+  )
     throw new Error("Private journal requires a pinned loopback boundary");
   const server = createServer({ requestTimeout: 10000, headersTimeout: 5000 }, (req, res) => {
     res.setHeader("Cache-Control", "private, no-store, max-age=0");
@@ -102,19 +111,24 @@ export async function openDev11Loopback({
           chunks.push(chunk);
         }
         const body = Buffer.concat(chunks);
-        const submit = () =>
-          fetch(upstream + req.url, {
-            method: "POST",
-            headers: {
-              Authorization: auth,
-              "Content-Type": "application/json",
-              "X-WineSnap-Dev11-Proof": proof,
+        const submit = () => {
+          const request = new Request(
+            (destination ?? `http://127.0.0.1:${server.address().port}`) + req.url,
+            {
+              method: "POST",
+              headers: {
+                Authorization: auth,
+                "Content-Type": "application/json",
+                "X-WineSnap-Dev11-Proof": proof,
+              },
+              body,
+              cache: "no-store",
+              signal,
+              redirect: "error",
             },
-            body,
-            cache: "no-store",
-            signal,
-            redirect: "error",
-          });
+          );
+          return localHandler === undefined ? fetch(request) : localHandler(request);
+        };
         const result = await submit();
         if (![200, 400, 401, 403, 404, 409, 429, 503].includes(result.status)) return end(503);
         if (!result.ok) {

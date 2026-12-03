@@ -888,6 +888,22 @@ DEV-11 or real measurements.
   uncertain whole-host recovery. Await explicit approval of the revised
   source/synthetic scope. No production dependency, installed data path,
   account state or activation changed.
+- **December 3 Windows-source scope approved and exercised:** the owner
+  approved the native design in source and synthetic tests only. The new
+  Windows store encrypts before database writes, starts held and requires a
+  current control ledger for selective restore. The disposable backend
+  applied 42 ordinary migrations and the separate erasure guard. Real
+  GoTrue, late protected-export denial, native purge before Auth deletion,
+  restart denial and full cleanup passed. The mobile-width and desktop
+  browser replay passed with two fixture accounts, including separate
+  choices, method display, held rights recovery and withdrawal. An initial
+  browser save did not complete; the instrumented rerun passed, without
+  weakening a control. This is not an installed maintenance or host test.
+  See [native source evidence](owned-private-journal.md#native-windows-source-verification).
+- **Android preview verified separately:** the disposable
+  [WineSnap Test APK](android-emulator-preview.md) ran in the existing
+  Android emulator and displayed the isolated sign-in screen. This did not
+  exercise DEV-11 in Android or place real credentials in the emulator.
 - **Application crash capture remains an activation blocker:** the live web
   and database containers both route system core capture to WSL despite zero
   process soft limits. The documented default Windows destination maps to
@@ -982,10 +998,11 @@ DEV-11 or real measurements.
   Quality and Database Safety passed for the source revision. No live task
   or journal infrastructure was installed.
 - Next: keep both choices off. A dormant refresh requires its own approved
-  backup, isolated restore and update window. Before real activation, resolve
-  the remaining exact backing, application dump and backup/sync evidence.
-  Seek a supported independent binding or review a verifiable storage design;
-  do not mount or reconfigure the owned disks as part of read-only review.
+  backup, isolated restore and update window. Finish the native Windows
+  operator package, normal erasure entry and retention scheduling rehearsal.
+  Before real activation, verify the actual native paths, application dump
+  controls and backup/sync coverage. Do not mount or reconfigure owned disks
+  or put journal contents into WSL for this design.
   Resolve the impact review, prove the installed export destination/rights process,
   approve the actual notice and obtain separate owner approval.
   Only then verify the installed retention controls with synthetic data

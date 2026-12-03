@@ -355,8 +355,8 @@ contact or the process for actual requests.
 
 ## Windows-Only Design Decision
 
-**Recommended for separate approval, not authorized for implementation or
-real use.** The active WSL disks could not be tied to exact protected host
+**Source and synthetic testing approved December 3; no installation,
+activation or real data authorized.** The active WSL disks could not be tied to exact protected host
 volumes. Keep ordinary WineSnap and Auth as they are, but terminate private
 journal requests in the existing Windows loopback boundary. The isolated
 [network and storage evidence](owned-private-journal.md#windows-only-storage-candidate)
@@ -396,7 +396,7 @@ supports further source work; it does not prove a protected installed service.
   backup and sync scope. Prepare and verify a dormant rollback with no
   migration of journal content into Docker.
 
-The requested decision is permission to implement and test this revised
-design in source with synthetic data only. It does not settle controller
+The owner approved implementation and testing of this revised design in
+source with synthetic data only. It does not settle controller
 or contact decisions, approve the final notice, authorize installation,
 allow real data, reopen the tunnel or change the old production app.

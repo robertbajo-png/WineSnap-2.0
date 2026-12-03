@@ -389,12 +389,24 @@ export async function verifyPrivateJournalBrowser({
     stage("browser_enable_readings");
     await journal.getByRole("checkbox").check();
     await enableJournal.click();
-    stage("browser_save_reading");
+    stage("browser_fill_reading_value");
     await journal.getByLabel("Avläst värde (mmol/L)").fill("7,381");
+    stage("browser_fill_reading_time");
     await journal
       .getByLabel("Mättid")
       .fill(new Date(Date.now() - 120000).toISOString().slice(0, 19));
-    await journal.getByRole("button", { name: "Spara mätvärde" }).click();
+    stage("browser_save_reading");
+    const [savedReading] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url() === gate + "/api/dev11/journal" &&
+          response.request().method() === "POST" &&
+          response.request().postDataJSON().action === "addReading",
+      ),
+      journal.getByRole("button", { name: "Spara mätvärde" }).click(),
+    ]);
+    report.browserReadingSaveStatus = savedReading.status();
+    assert.equal(savedReading.status(), 200);
     await journal.getByText("7,381 mmol/L", { exact: true }).waitFor();
     stage("browser_switch_reading_method");
     await journal.getByRole("radio", { name: "Utandning" }).check();

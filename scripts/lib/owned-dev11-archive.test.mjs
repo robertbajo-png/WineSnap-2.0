@@ -25,7 +25,7 @@ it("authenticates a journal-only envelope and checks age even when maintenance d
   expect(() => openJournalArchive(sealed, key, installation, now)).toThrow();
 });
 
-it("fails closed on unknown dumps or either DEV-11 schema in the ordinary backup", () => {
+it("fails closed on unknown dumps or DEV-11 state in the ordinary backup", () => {
   const ordinary =
     ";     Format: CUSTOM\n" +
     "1; 0 1 TABLE DATA auth users supabase_auth_admin\n" +
@@ -39,6 +39,11 @@ it("fails closed on unknown dumps or either DEV-11 schema in the ordinary backup
   expect(() =>
     assertOrdinaryJournalFree(
       ordinary + "3; 0 3 TABLE DATA winesnap_dev11_control account postgres\n",
+    ),
+  ).toThrow();
+  expect(() =>
+    assertOrdinaryJournalFree(
+      ordinary + "3; 0 3 TABLE DATA winesnap_native_erasure pending postgres\n",
     ),
   ).toThrow();
   expect(() => assertOrdinaryJournalFree("verified")).toThrow();

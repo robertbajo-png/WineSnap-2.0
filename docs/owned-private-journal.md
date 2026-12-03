@@ -565,6 +565,46 @@ service or backup/restore test. The [bundled SQLite API](https://github.com/node
 is a release candidate in that runtime, not an approved production
 dependency. See the [revised design for approval](dev-11-safety-and-data-protection.md#windows-only-design-decision).
 
+### Native Windows Source Verification
+
+The December 3 owner approval covers source and synthetic tests only. The
+native store uses authenticated, slot-bound encryption for the control
+ledger and content inside SQLite. Start and restart hold content access;
+independent choices, expiring read permissions, and a fresh maintenance
+result remain separate. Restore requires approved current-control
+continuity and never treats the archive as a new permit. Focused native
+tests lost the content slot, protected the current ledger and recovered
+only permitted data, not amended, withdrawn, deleted or expired readings.
+
+The native adapter has no reviewed real-use notice gate and only accepts
+explicitly marked fixture accounts. The in-process Windows bridge has no
+upstream fallback. It sends only a real local Auth identity lookup and
+self-account active check before release. The fixture used Windows ACLs,
+the DPAPI-backed key, real disposable GoTrue/PostgreSQL and the protected
+Windows export writer; a hold during file confirmation left no second file.
+
+The separate database script guards receipt creation and hard/soft Auth
+deletion for only the pinned journal owner. The Windows erasure coordinator
+holds before queuing, removes content and permits before acknowledging purge,
+and leaves a denied terminal state after restart or retry. A disposable
+test confirmed that a direct request or Auth deletion before purge failed,
+erasure then removed only the owner, and stale tokens were refused. The
+native metadata schema is excluded from ordinary dumps. None of these
+changes are in the ordinary migration ledger or installed.
+
+`scripts/check-isolated-native-journal.ts --browser` ran the compiled test
+frontend at narrow and desktop widths with two real fixture sign-ins.
+The repeat covered independent choices, export, hidden and restored pages,
+the held Profile rights path and cross-tab withdrawal. All fixture services
+and temporary private files were closed or removed. This was not an Android
+journal test, an installed Auth test or actual health-data use.
+
+The pending owned delivery must still wire the regular erasure entry and
+operator retry, seal native scheduled archives and verify rollback through
+the release package. Verify the actual Windows path, dump/backup coverage
+and notice separately before considering real activation. The old SQL
+data path is not a fallback for the native journal.
+
 ### Application Crash Capture
 
 A read-only check of the running owned web and database containers observed

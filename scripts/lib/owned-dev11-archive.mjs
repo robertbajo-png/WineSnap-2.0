@@ -4,7 +4,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 const day = 86400000;
 const limit = 256 * 1024;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const schemas = ["winesnap_dev11_control", "winesnap_dev11_data"];
+const schemas = ["winesnap_dev11_control", "winesnap_dev11_data", "winesnap_native_erasure"];
 export const ordinaryJournalExclusions = Object.freeze(
   schemas.map((name) => "--exclude-schema=" + name),
 );

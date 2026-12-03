@@ -1,0 +1,304 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmdirSync,
+  unlinkSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { journalDays } from "./domain";
+import { createWindowsJournalErasure } from "./windows-erasure.server";
+import { openWindowsJournalStore, type WindowsJournalStore } from "./windows-store.server";
+
+const hour = 3_600_000;
+const base = Date.parse("2026-12-03T11:00:00Z");
+const fixtures: { close(): void }[] = [];
+
+function fixture() {
+  const parent = resolve("dist");
+  mkdirSync(parent, { recursive: true });
+  const root = mkdtempSync(join(realpathSync.native(parent), "dev11-native-store-"));
+  const owner = randomUUID();
+  const peer = randomUUID();
+  const installation = randomUUID();
+  const key = randomBytes(32);
+  let time = base;
+  let store: WindowsJournalStore;
+  const open = (initialize = false) =>
+    openWindowsJournalStore({
+      directory: root,
+      initialize,
+      owner,
+      installation,
+      key,
+      now: () => time,
+      verifyPath(path, directory) {
+        assert.equal(directory ? path : dirname(path), root);
+        assert.equal(lstatSync(path).isDirectory(), directory);
+      },
+    });
+  const instance = {
+    root,
+    owner,
+    peer,
+    installation,
+    get store() {
+      return store;
+    },
+    advance(ms: number) {
+      time += ms;
+    },
+    reopen() {
+      store.close();
+      store = open();
+    },
+    loseContent() {
+      store.close();
+      const db = new DatabaseSync(join(root, "journal-native.sqlite"));
+      try {
+        db.exec("DELETE FROM journal WHERE slot = 'content'");
+      } finally {
+        db.close();
+      }
+      store = open();
+    },
+    close() {
+      store?.close();
+      key.fill(0);
+      assert.equal(dirname(realpathSync.native(root)), realpathSync.native(parent));
+      for (const file of readdirSync(root)) {
+        assert.match(file, /^journal-native\.sqlite(?:-wal|-shm|-journal)?$/);
+        const path = join(root, file);
+        assert.ok(lstatSync(path).isFile());
+        unlinkSync(path);
+      }
+      rmdirSync(root);
+    },
+  };
+  fixtures.push(instance);
+  store = open(true);
+  return instance;
+}
+
+afterEach(() => {
+  for (const item of fixtures.splice(0)) item.close();
+});
+
+function health(store: WindowsJournalStore) {
+  const lease = store.beginMaintenance();
+  assert.ok(lease);
+  assert.equal(store.passMaintenance(lease), true);
+}
+
+function success(store: WindowsJournalStore, owner: string, command: object = { action: "read" }) {
+  const result = store.command(owner, command);
+  if (result.status !== 200) assert.fail("Synthetic journal command did not succeed");
+  return result;
+}
+
+function allow(store: WindowsJournalStore, owner: string, feature: "goal" | "readings") {
+  const current = success(store, owner).state;
+  const revision =
+    feature === "goal" ? current.goalChoice.revision : current.readingsChoice.revision;
+  return success(store, owner, { action: "enable", feature, revision, notice: 1 }).state;
+}
+
+function add(store: WindowsJournalStore, owner: string, reading: { at: string; value: string }) {
+  const revision = success(store, owner).state.readingsChoice.revision;
+  const data = { ...reading, method: "blood", unit: "mmol/L" };
+  const result = success(store, owner, { action: "addReading", revision, reading: data }).state;
+  return result.readings.find((item) => item.reading.value === reading.value)!;
+}
+
+describe.skipIf(process.platform !== "win32")("native Windows journal store", () => {
+  it("starts held, keeps choices separate and reopens without automatic access", () => {
+    const f = fixture();
+    const initial = success(f.store, f.owner);
+    expect(initial.maintenancePaused).toBe(true);
+    expect(initial.state.goalChoice.enabled || initial.state.readingsChoice.enabled).toBe(false);
+    expect(f.store.command(f.peer, { action: "read" }).status).toBe(403);
+    expect(
+      f.store.command(f.owner, {
+        action: "enable",
+        feature: "goal",
+        notice: 1,
+        revision: initial.state.goalChoice.revision,
+      }).status,
+    ).toBe(403);
+    health(f.store);
+    expect(success(f.store, f.owner).maintenancePaused).toBe(true);
+    f.store.setHold(false);
+    expect(success(f.store, f.owner).maintenancePaused).toBe(true);
+    health(f.store);
+    const goal = allow(f.store, f.owner, "goal");
+    expect(goal.readingsChoice.enabled).toBe(false);
+    success(f.store, f.owner, {
+      action: "setGoal",
+      revision: goal.goalChoice.revision,
+      goal: { period: "meal", grams: "4231.987" },
+    });
+    const readings = allow(f.store, f.owner, "readings");
+    expect(
+      f.store.command(f.owner, {
+        action: "addReading",
+        revision: readings.readingsChoice.revision,
+        reading: {
+          method: "blood",
+          unit: "ppm",
+          at: "2026-12-03T11:31:41+01:00",
+          value: "654321.777",
+        },
+      }).status,
+    ).toBe(400);
+    const entry = add(f.store, f.owner, { at: "2026-12-03T11:31:41+01:00", value: "654321.777" });
+    expect(entry.reading.at).toBe("2026-12-03T11:31:41+01:00");
+    for (const file of ["journal-native.sqlite", "journal-native.sqlite-wal"]) {
+      const bytes = readFileSync(join(f.root, file));
+      expect(
+        bytes.includes("654321.777") || bytes.includes("4231.987") || bytes.includes(f.owner),
+      ).toBe(false);
+    }
+    const old = success(f.store, f.owner);
+    f.reopen();
+    const held = success(f.store, f.owner);
+    expect(held.state.goal).toBeNull();
+    expect(held.state.readings).toEqual([]);
+    expect(f.store.confirm(f.owner, old.stamp, old.expiresAt)).toBe(false);
+    success(f.store, f.owner, {
+      action: "disable",
+      feature: "readings",
+      revision: held.state.readingsChoice.revision,
+    });
+    f.store.setHold(false);
+    health(f.store);
+    const current = success(f.store, f.owner).state;
+    expect(current.goal?.grams).toBe("4231.987");
+    expect(current.readings).toEqual([]);
+  });
+
+  it("restores only missing data that has a current permit, not expired, edited or deleted records", () => {
+    const f = fixture();
+    f.store.setHold(false);
+    health(f.store);
+    const goal = allow(f.store, f.owner, "goal");
+    success(f.store, f.owner, {
+      action: "setGoal",
+      revision: goal.goalChoice.revision,
+      goal: { period: "meal", grams: "33.1" },
+    });
+    allow(f.store, f.owner, "readings");
+    const valid = add(f.store, f.owner, { at: "2026-12-03T10:42:00Z", value: "1.001" });
+    const deleted = add(f.store, f.owner, { at: "2026-12-03T10:43:00Z", value: "1.002" });
+    const edited = add(f.store, f.owner, { at: "2026-12-03T10:44:00Z", value: "1.003" });
+    add(f.store, f.owner, {
+      at: new Date(base - journalDays * 24 * hour + hour).toISOString().replace(".000", ""),
+      value: "1.004",
+    });
+    const lease = f.store.beginMaintenance();
+    assert.ok(lease);
+    const archive = f.store.capture(f.owner, lease);
+    assert.ok(archive);
+    assert.equal(f.store.passMaintenance(lease), true);
+    const revision = success(f.store, f.owner).state.readingsChoice.revision;
+    success(f.store, f.owner, {
+      action: "deleteReading",
+      revision,
+      id: deleted.id,
+      entryRevision: deleted.revision,
+    });
+    success(f.store, f.owner, {
+      action: "editReading",
+      revision,
+      id: edited.id,
+      entryRevision: edited.revision,
+      reading: { ...edited.reading, value: "1.005" },
+    });
+    f.advance(2 * hour);
+    f.loseContent();
+    expect(f.store.restore(f.owner, archive, "unknown")).toBeUndefined();
+    expect(f.store.restore(f.peer, archive, "verified-current-control")).toBeUndefined();
+    expect(
+      f.store.restore(
+        f.owner,
+        { ...archive, installation: randomUUID() },
+        "verified-current-control",
+      ),
+    ).toBeUndefined();
+    expect(f.store.restore(f.owner, archive, "verified-current-control")).toEqual({
+      goals: 1,
+      readings: 1,
+    });
+    expect(f.store.restore(f.owner, archive, "verified-current-control")).toEqual({
+      goals: 0,
+      readings: 0,
+    });
+    f.store.setHold(false);
+    health(f.store);
+    expect(success(f.store, f.owner).state.readings).toEqual([valid]);
+    f.store.setHold(true);
+    const paused = success(f.store, f.owner).state;
+    success(f.store, f.owner, {
+      action: "disable",
+      feature: "readings",
+      revision: paused.readingsChoice.revision,
+    });
+    expect(f.store.restore(f.owner, archive, "verified-current-control")).toEqual({
+      goals: 0,
+      readings: 0,
+    });
+    f.advance(7 * 24 * hour);
+    expect(f.store.restore(f.owner, archive, "verified-current-control")).toBeUndefined();
+  });
+
+  it("holds before queuing and requires a durable purge before acknowledging Auth deletion", async () => {
+    const f = fixture();
+    f.store.setHold(false);
+    health(f.store);
+    allow(f.store, f.owner, "readings");
+    add(f.store, f.owner, { at: "2026-12-03T10:42:00Z", value: "1.006" });
+    const before = success(f.store, f.owner);
+    let uid: string | undefined;
+    let queueAvailable = false;
+    let ackAvailable = false;
+    let acknowledgments = 0;
+    const erase = () =>
+      createWindowsJournalErasure({
+        store: f.store,
+        async queue(actor, operation) {
+          uid ??= operation;
+          expect(operation).toEqual(uid);
+          expect(f.store.confirm(actor, before.stamp, before.expiresAt)).toBe(false);
+          expect(f.store.command(actor, { action: "read" }).status).toBe(403);
+          if (!queueAvailable) throw new Error("Synthetic receipt outage");
+          return true;
+        },
+        async acknowledgePurge(actor, operation) {
+          expect(operation).toEqual(uid);
+          expect(f.store.purgeErasure(actor, operation)).toBe(true);
+          acknowledgments++;
+          return ackAvailable;
+        },
+      })(f.owner);
+    expect(await erase()).toEqual({ queued: false, readyForAuthDeletion: false });
+    expect(acknowledgments).toBe(0);
+    f.reopen();
+    queueAvailable = true;
+    expect(await erase()).toEqual({ queued: true, readyForAuthDeletion: false });
+    f.reopen();
+    ackAvailable = true;
+    expect(await erase()).toEqual({ queued: true, readyForAuthDeletion: true });
+    expect(acknowledgments).toBe(2);
+    expect(f.store.purgeErasure(f.owner, randomUUID())).toBe(false);
+    expect(f.store.holdErasure(f.peer)).toBeUndefined();
+    expect(f.store.command(f.owner, { action: "read" }).status).toBe(403);
+    f.store.setHold(false);
+    expect(f.store.beginMaintenance()).toBeUndefined();
+  });
+});

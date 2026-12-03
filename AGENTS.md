@@ -90,16 +90,15 @@ unchanged inputs. Look for a supported read-only mapping or review a
 verifiable storage design before any separately approved change. See the
 December 3 result in `docs/owned-private-journal.md`. No host result alone
 authorizes installation or activation.
-The alternative Hyper-V management provider was unavailable on this host.
-The Windows-only journal candidate is only a review proposal: a synthetic
-native Node fixture kept commands and exports local and used bodyless Auth
-identity requests. Do not change the live data path before reviewing native
-storage, erasure coordination, recovery, dump and exclusion evidence.
-The native SQLite fixture verified a sealed WAL, committed restart and
-uncommitted denial in a temporary private folder; no production driver was
-selected. See the Windows-only decision in the safety review. Revised
-source implementation requires explicit approval; no permission to install
-or collect real data is implied.
+The alternative Hyper-V management provider was unavailable. The December 3
+owner approved the Windows-only journal source and synthetic tests, not
+installation or activation. The native store, bodyless Auth boundary,
+protected export, erasure guard, restart and mobile-width browser tests
+passed in the disposable fixture. Real notice/version, native operational
+archive and erasure wiring, rollback, and installed host protection remain
+open. Do not use any journal fixture as the installed route. The separate
+Android test APK exercises the login preview only; see
+`docs/android-emulator-preview.md`.
 Both running containers route core capture to WSL even with zero soft limits
 on the sampled web and database processes. The documented default directory
 is on the protected Windows volume but absent. That is not proof of a
