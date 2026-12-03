@@ -24,6 +24,7 @@ const history = () => [...(r?.querySelectorAll('.journal-history strong') ?? [])
 '@
 
 function Invoke-JourneyDom([string]$Expression, $Value = $null) {
+  Assert-ViewerAvailable
   $json = ConvertTo-Json -InputObject $Value -Depth 3 -Compress -EscapeHandling EscapeNonAscii
   $script = "(() => { if (location.origin !== '$journeyOrigin') return false; const p = $json;`n$domHelpers`nreturn ($Expression); })()"
   $task = $view.ExecuteScriptAsync($script)
@@ -57,7 +58,7 @@ function Invoke-JournalViewerJourney($Request) {
   $navigation = @{ blocked=$false; networkDenied=0 }
   $view.add_NavigationStarting({ param($sender, $event)
     $target = [uri]$event.Uri
-    if ($target.GetLeftPart([UriPartial]::Authority) -cne $journeyOrigin -or $target.UserInfo -or
+    if ($viewerFailure.observed -or $target.GetLeftPart([UriPartial]::Authority) -cne $journeyOrigin -or $target.UserInfo -or
       $target.AbsolutePath -cnotin @('/','/login','/onboarding','/kitchen','/me')) {
       $event.Cancel = $true
       $navigation.blocked = $true
@@ -66,7 +67,7 @@ function Invoke-JournalViewerJourney($Request) {
   $view.add_FrameNavigationStarting({ param($sender, $event) $event.Cancel = $true })
   $view.add_WebResourceRequested({ param($sender, $event)
     $target = [uri]$event.Request.Uri
-    if ($target.Scheme -ceq 'http' -and -not $target.UserInfo -and
+    if (-not $viewerFailure.observed -and $target.Scheme -ceq 'http' -and -not $target.UserInfo -and
       $target.GetLeftPart([UriPartial]::Authority) -cin $journeyOrigins) {
       $event.Request.Headers.SetHeader('X-Winesnap-Viewer-Proof', $Request.viewerProof)
     } else {

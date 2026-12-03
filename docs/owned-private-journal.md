@@ -1209,6 +1209,47 @@ outside app crash-report controls. Neither an isolated profile nor the
 absence of a registered Cloud Files root excludes independent backups or
 snapshots. No real-data or installation approval follows from this result.
 
+### Viewer Failure Hold And Renderer Evidence
+
+The synthetic WebView2 host subscribes to Microsoft's
+[`ProcessFailed` event](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/process-related-events).
+The callback only sets an in-memory latch. It does not inspect the reason,
+frame details or failure reports. The viewer then refuses new navigation,
+does not pass the viewer proof to new resource requests, and stops its app
+operations rather than reloading the same profile. A verified normal group
+exit is still required for the existing immediate retirement path. This
+does not retract a response already sent, prove capture did not occur,
+or change the native store's operator hold.
+
+```powershell
+pwsh -NoProfile -File scripts/check-owned-native-journal-webview.ps1 -ExerciseViewerFailure
+```
+
+This test invokes the same handler with a blank disposable page already
+loaded. A same-origin resource allowed before the signal and the normal
+document navigation were both refused afterward. The viewer stopped,
+observed normal group exit and removed its private fixture. No process
+was crashed and no vendor failure event or upload was observed. The normal
+and controlled startup-failure cases also passed. The compiled app journey
+still passed three fixture logins, narrow and wide layouts, protected
+export, peer denial, held withdrawal, erasure and cleanup with 42
+disposable migrations.
+
+Before the signal, the read-only probe used the signed runtime's own
+[`GetProcessInfos`](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2environment.getprocessinfos)
+group and read the matched renderers' [WER flags](https://learn.microsoft.com/en-us/windows/win32/api/werapi/nf-werapi-wergetflags).
+In both the blank and simulated-failure runs on `158.0.4370.45`, two
+renderers were identified and neither matched the verified no-heap and
+no-queue restriction of the PowerShell host. No process IDs or raw flags
+were returned. The process-group API excludes Crashpad, and Microsoft's
+[`WerSetFlags`](https://learn.microsoft.com/en-us/windows/win32/api/werapi/nf-werapi-wersetflags)
+sets flags for the calling process, not its children. The requested custom
+reporting option covers documented vendor crash submission behavior,
+not the observed WER flags, every local dump path or other diagnostic data.
+Do not treat this configuration as qualified for real readings. No
+system settings, diagnostic uploads or independent copy policies were
+tested or changed.
+
 ### Native Journal Journey in WebView2
 
 Run the app journey from the local repository:

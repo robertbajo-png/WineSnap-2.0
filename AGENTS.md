@@ -182,8 +182,12 @@ Windows crash behavior was verified. The follow-up `--webview` journey with
 42 disposable migrations verified three fixture logins, separate choices,
 method-specific display, protected export, viewer-proof rotation, peer
 denial, held withdrawal and Profile erasure. The previous browser journey
-still passes. Neither test enrolls a viewer or installs a job. The later
-retirement rehearsal requires a matching WebView2 group-exit event before
+still passes. Neither test enrolls a viewer or installs a job. The
+[viewer fault rehearsal](docs/owned-private-journal.md#viewer-failure-hold-and-renderer-evidence)
+uses a synthetic signal, blocks further navigation and resources, and
+cleans up after verified normal shutdown. The observed renderers did not
+match the host's WER restriction; the test viewer is not qualified for real
+measurements. The retirement rehearsal requires a matching group-exit event before
 sealing a receipt. A new process recovered the closed fixture; missing,
 copied and redirected states did not authorize deletion. A surviving viewer
 now detects the exit of its pinned launcher, closes and seals its own

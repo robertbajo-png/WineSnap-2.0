@@ -1161,6 +1161,15 @@ DEV-11 or real measurements.
   and Profile erasure passed. All fixture resources were removed. The
   previous Playwright journey and standalone viewer controls still passed.
   No installed binding, real measurements, host crash or copy settings changed.
+- **A viewer process failure now stops the isolated private view:** the
+  [viewer fault rehearsal](owned-private-journal.md#viewer-failure-hold-and-renderer-evidence)
+  invoked the event handler on a blank test profile. The same resource and
+  navigation worked before the signal and were refused afterward. Normal
+  group shutdown and removal were verified, as were the ordinary three
+  synthetic sign-ins and journal rights journey. Read-only checks on two
+  renderers in the tested group found neither matched the host's WER flag
+  restriction. This narrows the real-use safeguard still missing; it does
+  not verify actual crash collection, uploads or backup exclusions.
 - **Deferred test-profile retirement passed:** the [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
   recovered the exact protected profile in a new process after a matched
   WebView2 shutdown and a sealed receipt. It held an unverified profile,

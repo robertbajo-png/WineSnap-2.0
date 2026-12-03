@@ -3,6 +3,7 @@ param(
   [int]$LauncherProcessId,
   [long]$LauncherStarted,
   [switch]$ExerciseFailure,
+  [switch]$ExerciseViewerFailure,
   [switch]$ApplicationFixture,
   [switch]$ExerciseLauncherExit
 )
@@ -18,6 +19,8 @@ $report = [ordered]@{
 $form = $null; $controller = $null; $proxy = $null; $browser = $null
 $launcher = $null; $workerGate = $null; $directoryLease = $null
 $browserExit = @{events=0; id=0; kind=$null}
+$viewerFailure = @{observed=$false}
+$onViewerFailure = { $viewerFailure.observed = $true }
 
 function Assert-ViewerLauncher {
   if ($launcher.HasExited) {
@@ -27,11 +30,23 @@ function Assert-ViewerLauncher {
   }
 }
 
-function Wait-ViewerCondition([scriptblock]$Condition, [switch]$AllowLauncherExit) {
+function Assert-ViewerAvailable {
+  Assert-ViewerLauncher
+  if ($viewerFailure.observed) {
+    $report.phase = 'viewer_process_failure'
+    $report.viewerFailureObserved = $true
+    throw 'The journal viewer reported a process failure.'
+  }
+}
+
+function Wait-ViewerCondition([scriptblock]$Condition, [switch]$AllowUnavailable) {
   $clock = [Diagnostics.Stopwatch]::StartNew()
   while ($true) {
-    if (-not $AllowLauncherExit) { Assert-ViewerLauncher }
-    if (& $Condition) { return }
+    if (-not $AllowUnavailable) { Assert-ViewerAvailable }
+    if (& $Condition) {
+      if (-not $AllowUnavailable) { Assert-ViewerAvailable }
+      return
+    }
     if ($clock.Elapsed.TotalSeconds -ge 15) { throw 'Fixture did not reach the expected state.' }
     [Windows.Forms.Application]::DoEvents()
     Start-Sleep -Milliseconds 20
@@ -40,7 +55,7 @@ function Wait-ViewerCondition([scriptblock]$Condition, [switch]$AllowLauncherExi
 
 function Confirm-ViewerShutdown {
   if (-not $browser -or -not $report.runtimeAndProfileVerified) { return }
-  Wait-ViewerCondition { $browserExit.events -gt 0 -and $browser.HasExited } -AllowLauncherExit
+  Wait-ViewerCondition { $browserExit.events -gt 0 -and $browser.HasExited } -AllowUnavailable
   if ($browserExit.events -ne 1 -or $browserExit.id -ne $browser.Id -or $browserExit.kind -cne 'Normal') {
     throw 'The verified browser group did not report normal shutdown.'
   }
@@ -95,6 +110,37 @@ function Get-FixtureReportFolderEvidence([string]$Path, [string]$Profile) {
   } catch { return 'unverified_under_fixture_profile' }
 }
 
+function Get-FixtureRendererWerEvidence($Environment, [Diagnostics.Process]$Browser, [string]$Executable, [DateTime]$OpenedAfter) {
+  $evidence = [ordered]@{listed=0; matchingNoHeap=0; notRestricted=0; notRegistered=0; unknown=0; exactBrowserGroup=$false}
+  try {
+    $snapshot = @($Environment.GetProcessInfos())
+    $browsers = @($snapshot | Where-Object { $_.Kind -eq 'Browser' })
+    $renderers = @($snapshot | Where-Object { $_.Kind -eq 'Renderer' })
+    if ($browsers.Count -ne 1 -or $browsers[0].ProcessId -ne $Browser.Id -or $Browser.HasExited -or
+      $renderers.Count -lt 1 -or $renderers.Count -gt 16) { return $evidence }
+    $evidence.exactBrowserGroup = $true
+    $evidence.listed = $renderers.Count
+    foreach ($renderer in $renderers) {
+      $process = $null; $state = 'unknown'
+      try {
+        $process = [Diagnostics.Process]::GetProcessById([int]$renderer.ProcessId)
+        $null = $process.SafeHandle
+        if ($process.StartTime.ToUniversalTime() -ge $OpenedAfter -and $process.MainModule.FileName -ieq $Executable) {
+          $state = Get-NativeJournalWerState $process
+        }
+      } catch { $state = 'unknown' }
+      finally { if ($process) { $process.Dispose() } }
+      switch ($state) {
+        'no_heap' { $evidence.matchingNoHeap++ }
+        'not_restricted' { $evidence.notRestricted++ }
+        'not_registered' { $evidence.notRegistered++ }
+        default { $evidence.unknown++ }
+      }
+    }
+  } catch { $evidence.exactBrowserGroup = $false }
+  return $evidence
+}
+
 try {
   $project = Assert-OwnedJournalPath (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
   $out = Assert-OwnedJournalPath (Join-Path $project 'dist')
@@ -115,7 +161,8 @@ try {
   }
   $directoryLease = Open-WebViewFixtureDirectory $id
   if ($LauncherProcessId -lt 1 -or $LauncherStarted -lt 1 -or
-    ($ExerciseLauncherExit -and ($ExerciseFailure -or $ApplicationFixture))) { throw 'Fixture launcher identity required.' }
+    ($ExerciseLauncherExit -and ($ExerciseFailure -or $ExerciseViewerFailure -or $ApplicationFixture)) -or
+    ($ExerciseViewerFailure -and ($ExerciseFailure -or $ApplicationFixture))) { throw 'Fixture launcher identity required.' }
   $metadata = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $PID" -Property ParentProcessId -OperationTimeoutSec 5
   if ($metadata.ParentProcessId -ne $LauncherProcessId) { throw 'Fixture launcher is not the verified parent.' }
   $launcher = [Diagnostics.Process]::GetProcessById($LauncherProcessId)
@@ -210,7 +257,7 @@ public static class WineSnapWebViewCommandLine {
   $openedAfter = [DateTime]::UtcNow.AddSeconds(-1)
   $opening = [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync($installed.FullName, $profile, $options)
   # Finish identifying an in-flight startup so it can be closed, without navigating.
-  Wait-ViewerCondition { $opening.IsCompleted } -AllowLauncherExit
+  Wait-ViewerCondition { $opening.IsCompleted } -AllowUnavailable
   $environment = $opening.GetAwaiter().GetResult()
   $environment.add_BrowserProcessExited({ param($sender, $event)
     $browserExit.events += 1
@@ -229,10 +276,11 @@ public static class WineSnapWebViewCommandLine {
   $controllerOptions = $environment.CreateCoreWebView2ControllerOptions()
   $controllerOptions.IsInPrivateModeEnabled = $true
   $controllerTask = $environment.CreateCoreWebView2ControllerAsync($form.Handle, $controllerOptions)
-  Wait-ViewerCondition { $controllerTask.IsCompleted } -AllowLauncherExit
+  Wait-ViewerCondition { $controllerTask.IsCompleted } -AllowUnavailable
   $controller = $controllerTask.GetAwaiter().GetResult()
   $controller.IsVisible = $false
   $view = $controller.CoreWebView2
+  $view.add_ProcessFailed($onViewerFailure)
   if (-not $view.Profile.IsInPrivateModeEnabled) { throw 'InPrivate profile was not confirmed.' }
   $report.inPrivateVerified = $true
 
@@ -261,7 +309,7 @@ public static class WineSnapWebViewCommandLine {
   $null = Assert-OwnedJournalPath $runtimeProfile
   $report.runtimeAndProfileVerified = $true
   $report.browserWerHeapState = Get-NativeJournalWerState $browser
-  Assert-ViewerLauncher
+  Assert-ViewerAvailable
   $report.phase = 'failure_destination'
   $report.failureFolder = Get-FixtureReportFolderEvidence $environment.FailureReportFolderPath $profile
   if ($report.failureFolder -cne 'owner_system_acl_observed') { throw 'Unverified reporting destination.' }
@@ -298,7 +346,7 @@ public static class WineSnapWebViewCommandLine {
   }
 
   $report.phase = 'navigation'
-  Assert-ViewerLauncher
+  Assert-ViewerAvailable
   $view.Settings.AreDevToolsEnabled = $false
   $view.Settings.IsWebMessageEnabled = $false
   $view.Settings.IsReputationCheckingRequired = $false
@@ -314,18 +362,26 @@ public static class WineSnapWebViewCommandLine {
   } else {
     $page = 'https://journal-viewer-fixture.invalid/'
     $blocked = 'https://outside-viewer-fixture.invalid/pixel'
-    $test = @{document=$false; deniedResource=$false; deniedNavigation=$false}
+    $asset = $page + 'viewer-probe.txt'
+    $test = @{document=$false; deniedResource=$false; deniedNavigation=$false; allowedProbe=$false; deniedProbe=$false; faultNavigation=$false}
     $view.add_NavigationStarting({ param($sender, $event)
-      if ($event.Uri -cne $page) {
+      if ($viewerFailure.observed -or $event.Uri -cne $page) {
         $event.Cancel = $true
+        if ($viewerFailure.observed -and $event.Uri -ceq $page) { $test.faultNavigation = $true }
         if ($event.Uri -ceq $blocked) { $test.deniedNavigation = $true }
       }
     })
     $view.add_WebResourceRequested({ param($sender, $event)
-      if ($event.Request.Uri -ceq $page -and $event.Request.Method -ceq 'GET' -and $event.ResourceContext -eq 'Document') {
+      if ($viewerFailure.observed) {
+        $event.Response = $environment.CreateWebResourceResponse($null, 403, 'Forbidden', 'Cache-Control: no-store')
+        if ($event.Request.Uri -ceq $asset) { $test.deniedProbe = $true }
+      } elseif ($ExerciseViewerFailure -and $event.Request.Uri -ceq $asset -and $event.Request.Method -ceq 'GET') {
+        $event.Response = $environment.CreateWebResourceResponse($null, 204, 'No Content', 'Cache-Control: no-store')
+        $test.allowedProbe = $true
+      } elseif ($event.Request.Uri -ceq $page -and $event.Request.Method -ceq 'GET' -and $event.ResourceContext -eq 'Document') {
         $html = '<title>Private journal fixture</title><p>Synthetic viewer check</p><img src="' + $blocked + '">'
         $body = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($html), $false)
-        $headers = "Content-Type: text/html; charset=utf-8`r`nCache-Control: no-store`r`nContent-Security-Policy: default-src 'none'; img-src https://outside-viewer-fixture.invalid"
+        $headers = "Content-Type: text/html; charset=utf-8`r`nCache-Control: no-store`r`nContent-Security-Policy: default-src 'none'; connect-src 'self'; img-src https://outside-viewer-fixture.invalid"
         $event.Response = $environment.CreateWebResourceResponse($body, 200, 'OK', $headers)
         $test.document = $true
       } else {
@@ -339,12 +395,29 @@ public static class WineSnapWebViewCommandLine {
     Wait-ViewerCondition { $test.deniedNavigation }
     $report.syntheticPageAndResourceDenialVerified = $true
     $report.crossOriginNavigationDenied = $true
+    $report.rendererWerEvidence = Get-FixtureRendererWerEvidence $environment $browser $executable $openedAfter
+    if ($ExerciseViewerFailure) {
+      $probeScript = "fetch('/viewer-probe.txt', {cache:'no-store'}).catch(() => {}); true"
+      $probe = $view.ExecuteScriptAsync($probeScript)
+      Wait-ViewerCondition { $probe.IsCompleted -and $test.allowedProbe }
+      # Exercise the event handler without crashing a process or generating a dump.
+      & $onViewerFailure
+      $report.viewerFailureSimulated = $true
+      $probe = $view.ExecuteScriptAsync($probeScript)
+      Wait-ViewerCondition { $probe.IsCompleted -and $test.deniedProbe } -AllowUnavailable
+      $view.Navigate($page)
+      Wait-ViewerCondition { $test.faultNavigation } -AllowUnavailable
+      $report.allowedResourceBeforeFailure = $test.allowedProbe
+      $report.resourceAndNavigationDeniedAfterFailure = $test.deniedProbe -and $test.faultNavigation
+      Assert-ViewerAvailable
+    }
     if ($ExerciseLauncherExit) {
       [Console]::WriteLine('launcher-exit-ready-v1')
       [Console]::Out.Flush()
       Wait-ViewerCondition { $false }
     }
   }
+  Assert-ViewerAvailable
   $report.phase = 'stopping'
   $controller.Close()
   $controller = $null

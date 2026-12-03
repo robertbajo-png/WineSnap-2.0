@@ -500,6 +500,16 @@ and withdrawal during the hold using synthetic accounts. These are
 application controls in a test viewer, not new evidence about Windows
 diagnostic transmission, orphaned profiles, copies or a reviewed legal basis.
 
+The [viewer fault rehearsal](owned-private-journal.md#viewer-failure-hold-and-renderer-evidence)
+verified a simulated signal that stops the test viewer and denies new
+navigation and resource requests. The two observed renderers did not
+match the launcher process's WER restriction. The launcher's result
+therefore cannot qualify a process that renders the data, and WebView2's
+vendor reporting setting does not establish a local dump exclusion.
+Verify a separate protective boundary for the actual viewer and its
+copies before authorizing real use. Do not recover by opening another
+ordinary browser profile or reusing the failed session.
+
 The [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
 adds a verified retry after an observed group exit, including an exit of
 the launcher while the viewer survives. If the viewer or Windows stops

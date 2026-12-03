@@ -1,6 +1,7 @@
 [CmdletBinding(DefaultParameterSetName='Launch')]
 param(
   [Parameter(ParameterSetName='Launch')][switch]$ExerciseFailure,
+  [Parameter(ParameterSetName='Launch')][switch]$ExerciseViewerFailure,
   [Parameter(ParameterSetName='Launch')][switch]$ApplicationFixture,
   [Parameter(ParameterSetName='Launch')][switch]$LeaveAfterVerifiedExit,
   [Parameter(ParameterSetName='Launch')][switch]$ExerciseLauncherExit,
@@ -46,11 +47,14 @@ function Expand-VerifiedWebViewSdk([string]$Destination, [string]$Package) {
 }
 
 function Invoke-WebViewFixture {
-  if ($LeaveAfterVerifiedExit -and ($ExerciseFailure -or $ApplicationFixture)) {
+  if ($LeaveAfterVerifiedExit -and ($ExerciseFailure -or $ExerciseViewerFailure -or $ApplicationFixture)) {
     throw 'Only the blank standalone fixture can defer retirement.'
   }
-  if ($ExerciseLauncherExit -and ($ExerciseFailure -or $ApplicationFixture -or $LeaveAfterVerifiedExit)) {
+  if ($ExerciseLauncherExit -and ($ExerciseFailure -or $ExerciseViewerFailure -or $ApplicationFixture -or $LeaveAfterVerifiedExit)) {
     throw 'Only the blank standalone fixture can exercise launcher loss.'
+  }
+  if ($ExerciseViewerFailure -and ($ExerciseFailure -or $ApplicationFixture)) {
+    throw 'Only the blank standalone fixture can exercise a viewer process failure signal.'
   }
   Enter-NativeJournalWerScope -ChildImages 'msedgewebview2.exe'
   $applicationInput = $null
@@ -113,6 +117,7 @@ function Invoke-WebViewFixture {
       }
     } finally { $current.Dispose() }
     if ($ExerciseFailure) { $start.ArgumentList.Add('-ExerciseFailure') }
+    if ($ExerciseViewerFailure) { $start.ArgumentList.Add('-ExerciseViewerFailure') }
     if ($ApplicationFixture) { $start.ArgumentList.Add('-ApplicationFixture') }
     if ($ExerciseLauncherExit) { $start.ArgumentList.Add('-ExerciseLauncherExit') }
     $launchAttempted = $true
@@ -151,6 +156,10 @@ function Invoke-WebViewFixture {
       $child.ExitCode -eq 1 -and $report.completed -eq $false -and $report.phase -ceq 'synthetic_failure' -and
         $report.failureInjected -eq $true -and $report.privateSyntheticFileCreatedForCleanup -eq $true -and
         -not $report.syntheticPageAndResourceDenialVerified
+    } elseif ($ExerciseViewerFailure) {
+      $child.ExitCode -eq 1 -and $report.completed -eq $false -and $report.phase -ceq 'viewer_process_failure' -and
+        $report.viewerFailureSimulated -eq $true -and $report.viewerFailureObserved -eq $true -and
+        $report.allowedResourceBeforeFailure -eq $true -and $report.resourceAndNavigationDeniedAfterFailure -eq $true
     } else { $child.ExitCode -eq 0 -and $report.completed -eq $true })
   } finally {
     $canRetire = $lease -and (-not $launchAttempted -or $shutdownObserved)
