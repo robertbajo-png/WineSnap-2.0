@@ -444,3 +444,9 @@ normal and controlled-error cleanup. It did not verify system crash
 capture, effective diagnostic uploads, retention after loss of the host
 process or exclusion from independent copies. Review these separately for
 the actual installation and keep real use disabled until the final review.
+
+The later [disposable WebView2 app journey](owned-private-journal.md#native-journal-journey-in-webview2)
+verified the owner and peer boundary, separate choices, protected export
+and withdrawal during the hold using synthetic accounts. These are
+application controls in a test viewer, not new evidence about Windows
+diagnostic transmission, orphaned profiles, copies or a reviewed legal basis.

@@ -1,10 +1,19 @@
-param([switch]$ExerciseFailure)
+param([switch]$ExerciseFailure, [switch]$ApplicationFixture)
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64') {
   throw 'The journal WebView2 fixture requires Windows x64.'
 }
 . (Join-Path $PSScriptRoot 'lib/owned-private-journal-vault.ps1')
+
+$applicationInput = $null
+if ($ApplicationFixture) {
+  if ($ExerciseFailure -or -not [Console]::IsInputRedirected -or -not [Console]::IsOutputRedirected) {
+    throw 'The journal application fixture requires private input and output pipes.'
+  }
+  $applicationInput = [Console]::ReadLine()
+  if (-not $applicationInput -or $applicationInput.Length -gt 4096) { throw 'Fixture input refused.' }
+}
 
 $project = Assert-OwnedJournalPath (Split-Path -Parent $PSScriptRoot)
 $out = Assert-OwnedJournalPath (Join-Path $project 'dist')
@@ -89,11 +98,14 @@ try {
     $start.ArgumentList.Add($arg)
   }
   if ($ExerciseFailure) { $start.ArgumentList.Add('-ExerciseFailure') }
+  if ($ApplicationFixture) { $start.ArgumentList.Add('-ApplicationFixture') }
   $child = [Diagnostics.Process]::Start($start)
+  if ($ApplicationFixture) { $child.StandardInput.WriteLine($applicationInput) }
   $child.StandardInput.Close()
   $stdout = $child.StandardOutput.ReadToEndAsync()
   $stderr = $child.StandardError.ReadToEndAsync()
-  if (-not $child.WaitForExit(90000)) { throw 'The isolated WebView2 process did not finish in time.' }
+  $timeout = if ($ApplicationFixture) { 155000 } else { 90000 }
+  if (-not $child.WaitForExit($timeout)) { throw 'The isolated WebView2 process did not finish in time.' }
   $response = $stdout.GetAwaiter().GetResult()
   $null = $stderr.GetAwaiter().GetResult()
   if ($response.Length -gt 4096) { throw 'Unbounded WebView2 fixture report.' }

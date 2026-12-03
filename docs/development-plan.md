@@ -1076,14 +1076,23 @@ DEV-11 or real measurements.
   removed the profile and synthetic file. No dump, installed app or journal
   values were used. This does not verify diagnostic upload, Windows crash
   handling, independent copies or recovery after a host crash.
+- **Disposable native WineSnap journey passed in WebView2:** three isolated
+  profiles completed real fixture sign-ins. The [journey evidence](owned-private-journal.md#native-journal-journey-in-webview2)
+  covers separate consent, three method-specific readings, invalid input,
+  private file export, compact and wide layout and redaction on simulated
+  page hide. The unmarked viewer and an old proof were denied, a peer could
+  not read the owner's data, and held withdrawal, obsolete-choice removal
+  and Profile erasure passed. All fixture resources were removed. The
+  previous Playwright journey and standalone viewer controls still passed.
+  No installed binding, real measurements, host crash or copy settings changed.
 - Next: keep both choices off. A dormant refresh has an isolated rollback
   proof, but still requires separate approval, a fresh ordinary backup
   and its exact isolated restore. Do not install a synthetic host or
   register a job. Settle the [first-use decision sheet](dev-11-safety-and-data-protection.md#first-use-decision-sheet-native-windows-journal)
   and verify host protection and rights handling separately. The binding
   is tested in source but no reviewed real-use identity is enrolled.
-  Exercise WebView2 with the disposable native app and restrict the real-use
-  path to a reviewed viewer; do not fall back to the tested Chrome mode.
+  Carry forward the tested viewer boundary for a separately reviewed local
+  launch; do not fall back to the tested Chrome mode.
   Before real activation, verify Windows crash handling, abandoned-profile
   retirement and independent backup/sync scope. Recheck the exact
   native directories after separately approved setup; ancestor evidence

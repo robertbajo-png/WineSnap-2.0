@@ -1014,13 +1014,57 @@ outside app crash-report controls. Neither an isolated profile nor the
 absence of a registered Cloud Files root excludes independent backups or
 snapshots. No real-data or installation approval follows from this result.
 
-Carry this candidate into the existing disposable native journal journey
-before considering a separate local viewer launch. It must remain bound to
-the exact fixture, refuse routes and browsers outside the intended surface,
-and preserve withdrawal, export and erasure. Separately verify how a future
-real profile and any abandoned profiles are retired, what Windows capture
-and copy tools cover, and what the reviewed notice discloses. Do not allow
-the app to fall back to ordinary Chrome for real journal values.
+### Native Journal Journey in WebView2
+
+Run the app journey from the local repository:
+
+```powershell
+npm run build -- --mode private-journal-check
+node --import tsx scripts/check-isolated-native-journal.ts --webview
+```
+
+It uses the compiled WineSnap UI, the existing disposable GoTrue and
+PostgreSQL backend with 42 ordinary migrations, and the Windows native
+journal store. No installed backend, tunnel, account or browser profile is
+used. Each launch starts a new InPrivate WebView2 profile as in the
+protected-profile rehearsal. The fixture drives the UI with the supported
+[WebView2 script API](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2.executescriptasync),
+without a remote debugger. The viewer permits only the reserved synthetic
+routes, behind a local deny-by-default proxy. The proxy uses a new private
+proof for each launch and passes a separate proof to the journal bridge.
+Requests with no viewer proof or a previous launch's proof were denied,
+and the direct journal bridge denied a valid fixture login without its
+proof. These are isolated controls, not a binding for the installed app.
+
+**December 3 result:** three real fixture sign-ins in separate profiles
+passed. The owner selected the two purposes independently. An invalid
+reading never reached the store; valid blood, breath and urine records
+stayed separate. The owner saw the file receipt and the protected export
+contained the goal and all three method/unit/time records. At compact and
+wide viewer sizes the page fit its viewport. No tested private values were
+found in local or session storage. A simulated page hide cleared the
+rendered values, and returning fetched them freshly.
+
+The peer was refused while the owner's records were still present. A newly
+opened owner profile could withdraw while held and remove an obsolete
+choice without renewing it. Profile erasure returned the queued receipt;
+the native purge, ordinary worker and restart checks verified that the
+fixture owner was deleted and the peer was retained. The protected archive
+check also passed in the same disposable backend. All three profiles, the export fixture, the
+Windows store fixture and the backend were removed. The existing Playwright
+app journey and both standalone WebView2 profile cases still passed.
+
+The first run's erasure selector expected a native checkbox instead of the
+actual accessible checkbox button; a separate page-hide assertion initially
+read a detached DOM node. The final complete run corrected the fixture,
+not the app. No protection or general timeout was changed.
+
+Before a separate local launch, verify how a future real profile and any
+abandoned profiles are retired, what Windows capture and independent copy
+tools cover, and what the reviewed notice discloses. A synthetic app pass
+does not attest installed binding, physical mobile use, diagnostic uploads
+or backup exclusions. Do not fall back to ordinary Chrome for real journal
+values.
 
 ## Guarded Delivery And Rollback
 

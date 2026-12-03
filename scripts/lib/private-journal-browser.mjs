@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { openDev11Loopback } from "./owned-dev11-loopback.mjs";
+import { openDev11Loopback, privateJournalViewerHeader } from "./owned-dev11-loopback.mjs";
 import { createPlanningDatabaseFixture } from "./planning-database-browser.mjs";
 import { openPrivateJournalExportFixture } from "./private-journal-export-fixture.mjs";
+import { verifyPrivateJournalWebView } from "./private-journal-webview.mjs";
 
 const base = "http://127.0.0.1:5291";
 const gate = "http://127.0.0.1:5292";
@@ -51,18 +53,12 @@ export async function verifyPrivateJournalBrowser({
   report,
   maintenance,
   eraseAccount,
+  webview = false,
 }) {
   const root = new URL("../../", import.meta.url);
   const entry = fileURLToPath(new URL("dist/private-journal-runtime/server/index.mjs", root));
   const directory = fileURLToPath(new URL("dist/private-journal-check/", root));
-  const { chromium } = await import(
-    pathToFileURL(
-      join(
-        process.env.USERPROFILE,
-        ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-      ),
-    ).href
-  );
+  const viewerProof = webview ? randomBytes(32).toString("hex") : undefined;
   let proxy, upstream, bridge, web, browser, exportFixture;
   let cleanup = true;
   const stage = (phase) => {
@@ -137,10 +133,11 @@ export async function verifyPrivateJournalBrowser({
     exportFixture = await openPrivateJournalExportFixture(directory);
     bridge = await openDev11Loopback({
       proof,
+      viewerProof,
       upstream: address(upstream),
       eraseAccount,
       pageOrigin: base,
-      port: 5292,
+      port: webview ? 0 : 5292,
       async writeExport(bytes, { signal, confirm }) {
         const started = performance.now();
         report.browserExportWriterReached = true;
@@ -163,14 +160,95 @@ export async function verifyPrivateJournalBrowser({
     });
     assert.equal(
       (
-        await fetch(gate + "/api/dev11/journal", {
+        await fetch(address(bridge) + "/api/dev11/journal", {
           method: "POST",
-          headers: { Origin: "https://example.invalid", "x-winesnap-dev11-proof": proof },
+          headers: {
+            Origin: "https://example.invalid",
+            ...(viewerProof ? { [privateJournalViewerHeader]: viewerProof } : {}),
+          },
         })
       ).status,
       404,
     );
 
+    const fixture = await createPlanningDatabaseFixture({
+      backend,
+      base,
+      origin: fixtureApi,
+      key,
+      report,
+      preparedAccounts: [owner, peer],
+      pantry: true,
+      relayWeb: async (path, method) =>
+        asRouteResponse(await fetch(base + path, { method, redirect: "manual" })),
+    });
+    await fixture.refreshFixtureLogin(owner);
+    await fixture.recipe(owner, "Syntetiskt provrecept", undefined);
+
+    async function routeFixture(route, account) {
+      const request = route.request();
+      const url = new URL(request.url());
+      try {
+        if (url.origin !== gate) return await fixture.route(route);
+        assert.ok(
+          (["/api/dev11/journal", "/api/dev11/export"].includes(url.pathname) ||
+            (eraseAccount && url.pathname === "/api/dev11/account-erasure")) &&
+            !url.search,
+        );
+        const headers = await request.allHeaders();
+        if (request.method() === "POST")
+          assert.equal(fixture.browserOwner(headers.authorization?.slice(7)), account.id);
+        const reply = await fetch(address(bridge) + url.pathname, {
+          method: request.method(),
+          redirect: "error",
+          headers: {
+            Origin: base,
+            ...(viewerProof ? { [privateJournalViewerHeader]: viewerProof } : {}),
+            ...Object.fromEntries(
+              Object.entries(headers).filter(([name]) =>
+                [
+                  "authorization",
+                  "content-type",
+                  "access-control-request-headers",
+                  "access-control-request-method",
+                ].includes(name),
+              ),
+            ),
+          },
+          body: request.postDataBuffer() ?? undefined,
+        });
+        await route.fulfill(await asRouteResponse(reply));
+      } catch {
+        report.browserFixtureFailures = (report.browserFixtureFailures ?? 0) + 1;
+        await route.abort().catch(() => {});
+      }
+    }
+
+    if (webview) {
+      await verifyPrivateJournalWebView({
+        base,
+        gate,
+        fixtureApi,
+        owner,
+        peer,
+        report,
+        maintenance,
+        exportFixture,
+        viewerProof,
+        bridgeOrigin: address(bridge),
+        routeFixture,
+      });
+      return;
+    }
+
+    const { chromium } = await import(
+      pathToFileURL(
+        join(
+          process.env.USERPROFILE,
+          ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        ),
+      ).href
+    );
     proxy = await listen(
       createServer((_request, response) => {
         response.writeHead(403, { "x-fixture": "network-denied" });
@@ -188,19 +266,6 @@ export async function verifyPrivateJournalBrowser({
       "network-denied",
     );
     await probe.close();
-    const fixture = await createPlanningDatabaseFixture({
-      backend,
-      base,
-      origin: fixtureApi,
-      key,
-      report,
-      preparedAccounts: [owner, peer],
-      pantry: true,
-      relayWeb: async (path, method) =>
-        asRouteResponse(await fetch(base + path, { method, redirect: "manual" })),
-    });
-    await fixture.refreshFixtureLogin(owner);
-    await fixture.recipe(owner, "Syntetiskt provrecept", undefined);
 
     async function login(account, width) {
       const context = await browser.newContext({
@@ -210,43 +275,7 @@ export async function verifyPrivateJournalBrowser({
         acceptDownloads: true,
       });
       await context.addInitScript(() => localStorage.setItem("lang", "sv"));
-      await context.route("**/*", async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        try {
-          if (url.origin !== gate) return await fixture.route(route);
-          assert.ok(
-            (["/api/dev11/journal", "/api/dev11/export"].includes(url.pathname) ||
-              (eraseAccount && url.pathname === "/api/dev11/account-erasure")) &&
-              !url.search,
-          );
-          const headers = await request.allHeaders();
-          if (request.method() === "POST")
-            assert.equal(fixture.browserOwner(headers.authorization?.slice(7)), account.id);
-          const reply = await fetch(url, {
-            method: request.method(),
-            redirect: "error",
-            headers: {
-              Origin: base,
-              ...Object.fromEntries(
-                Object.entries(headers).filter(([name]) =>
-                  [
-                    "authorization",
-                    "content-type",
-                    "access-control-request-headers",
-                    "access-control-request-method",
-                  ].includes(name),
-                ),
-              ),
-            },
-            body: request.postDataBuffer() ?? undefined,
-          });
-          await route.fulfill(await asRouteResponse(reply));
-        } catch {
-          report.browserFixtureFailures = (report.browserFixtureFailures ?? 0) + 1;
-          await route.abort().catch(() => {});
-        }
-      });
+      await context.route("**/*", (route) => routeFixture(route, account));
       const page = await context.newPage();
       page.setDefaultTimeout(45000);
       page.on("pageerror", () => {

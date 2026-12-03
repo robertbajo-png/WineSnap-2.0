@@ -6,6 +6,7 @@ import {
 } from "./owned-private-journal-export.mjs";
 
 export const privateJournalOrigin = "http://127.0.0.1:5218";
+export const privateJournalViewerHeader = "x-winesnap-viewer-proof";
 const paths = new Set(["/api/dev11/journal", "/api/dev11/export"]);
 const erasurePath = "/api/dev11/account-erasure";
 const allowedHeaders = new Set(["authorization", "content-type"]);
@@ -50,11 +51,16 @@ export async function openDev11Loopback({
   port = 5218,
   writeExport,
   eraseAccount,
+  viewerProof,
 }) {
   const destination =
     upstream ?? (localHandler === undefined ? "http://127.0.0.1:5212" : undefined);
   if (
     !/^[a-f0-9]{64}$/.test(proof) ||
+    (viewerProof !== undefined &&
+      (typeof viewerProof !== "string" ||
+        !/^[a-f0-9]{64}$/.test(viewerProof) ||
+        viewerProof === proof)) ||
     !loopbackOrigin.test(pageOrigin) ||
     (eraseAccount !== undefined && typeof eraseAccount !== "function") ||
     (localHandler === undefined
@@ -75,6 +81,7 @@ export async function openDev11Loopback({
       req.socket.remoteAddress !== "127.0.0.1" ||
       req.headers.host !== "127.0.0.1:" + server.address()?.port ||
       req.headers.origin !== pageOrigin ||
+      (viewerProof !== undefined && req.headers[privateJournalViewerHeader] !== viewerProof) ||
       (!paths.has(req.url) && !erasureRequest)
     )
       return end(404);

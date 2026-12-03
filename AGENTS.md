@@ -142,9 +142,13 @@ The WebView2 fixture verified a signed existing runtime, InPrivate profile,
 local deny proxy and private failure directory outside registered Cloud
 Files sync. It cleaned its profile after normal close and a deliberately
 raised pre-navigation error, not a process crash. No vendor upload or
-Windows crash behavior was verified. Continue with the disposable native
-app in this viewer and keep independent copy scope, abandoned profiles and
-approved real use separate. See the WebView2 rehearsal in the same runbook.
+Windows crash behavior was verified. The follow-up `--webview` journey with
+42 disposable migrations verified three fixture logins, separate choices,
+method-specific display, protected export, viewer-proof rotation, peer
+denial, held withdrawal and Profile erasure. The previous browser journey
+still passes. Neither test enrolls a viewer or installs a job. Resolve
+abandoned profiles and independent copy scope before real-use review; see
+`docs/owned-private-journal.md#native-journal-journey-in-webview2`.
 The source operations SQL starts with a persistent operator hold. An isolated
 compiled runtime and native unscheduled job proved that the hold survives
 maintenance, invalidates prepared replies across release, and keeps

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Fixture, [switch]$ExerciseFailure)
+param([Parameter(Mandatory)][string]$Fixture, [switch]$ExerciseFailure, [switch]$ApplicationFixture)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'owned-private-journal-vault.ps1')
@@ -71,6 +71,22 @@ try {
   if ([IO.Path]::GetDirectoryName($root) -ine $out -or [IO.Path]::GetFileName($root) -cnotmatch '^dev11-webview-[a-f0-9]{12}$' -or
     -not [Console]::IsOutputRedirected -or $env:DOTNET_EnableDiagnostics -cne '0' -or
     [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { throw 'Unapproved fixture scope.' }
+  if ($ApplicationFixture) {
+    if ($ExerciseFailure -or -not [Console]::IsInputRedirected) { throw 'Application fixture only accepts private input.' }
+    $line = [Console]::ReadLine()
+    if (-not $line -or $line.Length -gt 4096) { throw 'Application fixture input refused.' }
+    $applicationRequest = ConvertFrom-Json -AsHashtable -Depth 2 -InputObject $line
+    if ($applicationRequest.Count -ne 6 -or $applicationRequest.protocol -cne 'winesnap-webview-journal-fixture-v1' -or
+      $applicationRequest.step -cnotin @('record','peer','withdraw') -or
+      ($applicationRequest.proxyPort -isnot [int] -and $applicationRequest.proxyPort -isnot [long]) -or
+      $applicationRequest.proxyPort -lt 20000 -or $applicationRequest.proxyPort -gt 65535 -or
+      $applicationRequest.viewerProof -isnot [string] -or $applicationRequest.password -isnot [string] -or
+      $applicationRequest.email -isnot [string] -or
+      $applicationRequest.viewerProof -cnotmatch '^[a-f0-9]{64}$' -or
+      $applicationRequest.password -cnotmatch '^[a-f0-9]{48}$') { throw 'Application fixture input refused.' }
+    $kind = if ($applicationRequest.step -ceq 'peer') { 'peer' } else { 'owner' }
+    if ($applicationRequest.email -cnotmatch ('^planning-' + $kind + '-[a-f0-9]{16}@example\.test$')) { throw 'Disposable account required.' }
+  }
   $profile = Assert-OwnedJournalPrivate (Join-Path $root 'profile') $true
   $sdk = Assert-OwnedJournalPrivate (Join-Path $root 'sdk') $true
   $core = Assert-OwnedJournalPrivate (Join-Path $sdk 'Microsoft.Web.WebView2.Core.dll') $false
@@ -102,6 +118,12 @@ public static class WineSnapWebViewCommandLine {
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern IntPtr LocalFree(IntPtr address);
 
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern bool ShowWindow(IntPtr window, int command);
+
+    public static void ShowWithoutActivation(IntPtr window) { ShowWindow(window, 4); }
+
     public static string[] Parse(string commandLine) {
         var argv = CommandLineToArgvW(commandLine, out var count);
         if (argv == IntPtr.Zero) throw new InvalidOperationException("Command line unavailable");
@@ -115,16 +137,19 @@ public static class WineSnapWebViewCommandLine {
 }
 '@
   [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::SetLoaderDllFolderPath($sdk)
-  $proxy = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-  $proxy.Start(8)
-  $proxyArgument = '--proxy-server=http://127.0.0.1:' + $proxy.LocalEndpoint.Port
+  $proxyPort = if ($ApplicationFixture) { [int]$applicationRequest.proxyPort } else {
+    $proxy = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $proxy.Start(8)
+    $proxy.LocalEndpoint.Port
+  }
+  $proxyArgument = '--proxy-server=http://127.0.0.1:' + $proxyPort
 
   $report.phase = 'environment'
   $options = [Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions]::new()
   $options.IsCustomCrashReportingEnabled = $true
   $options.ExclusiveUserDataFolderAccess = $true
   $options.AllowSingleSignOnUsingOSPrimaryAccount = $false
-  $options.AdditionalBrowserArguments = "$proxyArgument --proxy-bypass-list=<-loopback> --disable-quic --disable-background-networking --disable-component-update --disable-sync"
+  $options.AdditionalBrowserArguments = "$proxyArgument --proxy-bypass-list=<-loopback> --disable-quic --disable-background-networking --disable-component-update --disable-sync --disable-backgrounding-occluded-windows"
   $openedAfter = [DateTime]::UtcNow.AddSeconds(-1)
   $opening = [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync($installed.FullName, $profile, $options)
   Wait-ViewerCondition { $opening.IsCompleted }
@@ -213,37 +238,42 @@ public static class WineSnapWebViewCommandLine {
   $view.Settings.IsReputationCheckingRequired = $false
   $view.Profile.IsPasswordAutosaveEnabled = $false
   $view.Profile.IsGeneralAutofillEnabled = $false
-  $page = 'https://journal-viewer-fixture.invalid/'
-  $blocked = 'https://outside-viewer-fixture.invalid/pixel'
-  $test = @{document=$false; deniedResource=$false; deniedNavigation=$false}
-  $view.add_NavigationStarting({ param($sender, $event)
-    if ($event.Uri -cne $page) {
-      $event.Cancel = $true
-      if ($event.Uri -ceq $blocked) { $test.deniedNavigation = $true }
-    }
-  })
   $view.add_NewWindowRequested({ param($sender, $event) $event.Handled = $true })
   $view.add_PermissionRequested({ param($sender, $event) $event.State = 'Deny' })
   $view.add_DownloadStarting({ param($sender, $event) $event.Cancel = $true })
   $view.AddWebResourceRequestedFilter('*', 'All', 'All')
-  $view.add_WebResourceRequested({ param($sender, $event)
-    if ($event.Request.Uri -ceq $page -and $event.Request.Method -ceq 'GET' -and $event.ResourceContext -eq 'Document') {
-      $html = '<title>Private journal fixture</title><p>Synthetic viewer check</p><img src="' + $blocked + '">'
-      $body = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($html), $false)
-      $headers = "Content-Type: text/html; charset=utf-8`r`nCache-Control: no-store`r`nContent-Security-Policy: default-src 'none'; img-src https://outside-viewer-fixture.invalid"
-      $event.Response = $environment.CreateWebResourceResponse($body, 200, 'OK', $headers)
-      $test.document = $true
-    } else {
-      $event.Response = $environment.CreateWebResourceResponse($null, 403, 'Forbidden', 'Cache-Control: no-store')
-      if ($event.Request.Uri -ceq $blocked) { $test.deniedResource = $true }
-    }
-  })
-  $view.Navigate($page)
-  Wait-ViewerCondition { $test.document -and $test.deniedResource -and $view.DocumentTitle -ceq 'Private journal fixture' }
-  $view.Navigate($blocked)
-  Wait-ViewerCondition { $test.deniedNavigation }
-  $report.syntheticPageAndResourceDenialVerified = $true
-  $report.crossOriginNavigationDenied = $true
+  if ($ApplicationFixture) {
+    . (Join-Path $PSScriptRoot 'owned-native-journal-webview-journey.ps1')
+    Invoke-JournalViewerJourney $applicationRequest
+  } else {
+    $page = 'https://journal-viewer-fixture.invalid/'
+    $blocked = 'https://outside-viewer-fixture.invalid/pixel'
+    $test = @{document=$false; deniedResource=$false; deniedNavigation=$false}
+    $view.add_NavigationStarting({ param($sender, $event)
+      if ($event.Uri -cne $page) {
+        $event.Cancel = $true
+        if ($event.Uri -ceq $blocked) { $test.deniedNavigation = $true }
+      }
+    })
+    $view.add_WebResourceRequested({ param($sender, $event)
+      if ($event.Request.Uri -ceq $page -and $event.Request.Method -ceq 'GET' -and $event.ResourceContext -eq 'Document') {
+        $html = '<title>Private journal fixture</title><p>Synthetic viewer check</p><img src="' + $blocked + '">'
+        $body = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($html), $false)
+        $headers = "Content-Type: text/html; charset=utf-8`r`nCache-Control: no-store`r`nContent-Security-Policy: default-src 'none'; img-src https://outside-viewer-fixture.invalid"
+        $event.Response = $environment.CreateWebResourceResponse($body, 200, 'OK', $headers)
+        $test.document = $true
+      } else {
+        $event.Response = $environment.CreateWebResourceResponse($null, 403, 'Forbidden', 'Cache-Control: no-store')
+        if ($event.Request.Uri -ceq $blocked) { $test.deniedResource = $true }
+      }
+    })
+    $view.Navigate($page)
+    Wait-ViewerCondition { $test.document -and $test.deniedResource -and $view.DocumentTitle -ceq 'Private journal fixture' }
+    $view.Navigate($blocked)
+    Wait-ViewerCondition { $test.deniedNavigation }
+    $report.syntheticPageAndResourceDenialVerified = $true
+    $report.crossOriginNavigationDenied = $true
+  }
   $report.phase = 'stopping'
   $controller.Close()
   $controller = $null

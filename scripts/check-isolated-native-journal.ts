@@ -27,7 +27,8 @@ import { verifyPrivateJournalBrowser } from "./lib/private-journal-browser.mjs";
 import { openPrivateJournalExportFixture } from "./lib/private-journal-export-fixture.mjs";
 
 assert.equal(process.platform, "win32");
-const browser = process.argv[2] === "--browser";
+const webview = process.argv[2] === "--webview";
+const browser = webview || process.argv[2] === "--browser";
 assert.equal(process.argv.length, browser ? 3 : 2);
 const report: Record<string, unknown> = {
   synthetic: true,
@@ -510,6 +511,7 @@ try {
       proof,
       report,
       eraseAccount,
+      webview,
       maintenance: {
         hold: async () => store!.setHold(true),
         release: async () => store!.setHold(false),
