@@ -256,6 +256,40 @@ function cleanupHostGuardControl(control, files) {
   );
 }
 
+function assertGuardLaunchRejected(control, manifest, extraEnv = {}) {
+  assert.throws(
+    () =>
+      execFileSync(
+        ps,
+        [
+          ...argumentsFor(clone, sha(manifest)),
+          "-FixtureRoot",
+          control,
+          "-NodePath",
+          node,
+          "-NodeSha256",
+          nodeDigest,
+          "-PowerShellSha256",
+          powershellDigest,
+        ],
+        {
+          cwd: root,
+          timeout: 25_000,
+          windowsHide: true,
+          env: {
+            ...psEnv,
+            DOTNET_EnableDiagnostics: "0",
+            POWERSHELL_TELEMETRY_OPTOUT: "1",
+            ...extraEnv,
+          },
+          input: "synthetic input that must not be forwarded\n",
+          stdio: ["pipe", "ignore", "ignore"],
+        },
+      ),
+    { status: 1 },
+  );
+}
+
 async function assertWerReadbackBeforePrivateInput() {
   const control = join(out, "dev11-native-host-fixture-" + randomUUID().replaceAll("-", ""));
   const manifest = JSON.parse(await readFile(join(bundle, "manifest.json"), "utf8"));
@@ -275,32 +309,7 @@ async function assertWerReadbackBeforePrivateInput() {
     prepareHostGuardControl(control);
     await writeFile(join(clone, "host.mjs"), script);
     await writeFile(join(clone, "manifest.json"), serialized);
-    assert.throws(
-      () =>
-        execFileSync(
-          ps,
-          [
-            ...argumentsFor(clone, sha(serialized)),
-            "-FixtureRoot",
-            control,
-            "-NodePath",
-            node,
-            "-NodeSha256",
-            nodeDigest,
-            "-PowerShellSha256",
-            powershellDigest,
-          ],
-          {
-            cwd: root,
-            timeout: 25_000,
-            windowsHide: true,
-            env: { ...psEnv, DOTNET_EnableDiagnostics: "0", POWERSHELL_TELEMETRY_OPTOUT: "1" },
-            input: "synthetic input that must not be forwarded\n",
-            stdio: ["pipe", "ignore", "ignore"],
-          },
-        ),
-      { status: 1 },
-    );
+    assertGuardLaunchRejected(control, serialized);
     assert.equal(await readFile(join(control, "wer-ready-seen"), "utf8"), "synthetic");
     await assert.rejects(() => lstat(join(control, "wer-input-seen")), { code: "ENOENT" });
   } finally {
@@ -337,37 +346,7 @@ function Get-NativeCloudFilesEvidence([string]$Path) {
     await writeFile(join(clone, file), script);
     await writeFile(join(clone, "manifest.json"), serialized);
     for (const scope of ["inside_registered_root", "unknown"]) {
-      assert.throws(
-        () =>
-          execFileSync(
-            ps,
-            [
-              ...argumentsFor(clone, sha(serialized)),
-              "-FixtureRoot",
-              control,
-              "-NodePath",
-              node,
-              "-NodeSha256",
-              nodeDigest,
-              "-PowerShellSha256",
-              powershellDigest,
-            ],
-            {
-              cwd: root,
-              timeout: 25_000,
-              windowsHide: true,
-              env: {
-                ...psEnv,
-                DOTNET_EnableDiagnostics: "0",
-                POWERSHELL_TELEMETRY_OPTOUT: "1",
-                WINESNAP_FIXTURE_SYNC_CLASS: scope,
-              },
-              input: "synthetic input withheld when copy scope is not verified\n",
-              stdio: ["pipe", "ignore", "ignore"],
-            },
-          ),
-        { status: 1 },
-      );
+      assertGuardLaunchRejected(control, serialized, { WINESNAP_FIXTURE_SYNC_CLASS: scope });
       assert.equal(await readFile(join(control, "copy-check-reached"), "utf8"), scope);
       await assert.rejects(() => lstat(join(control, "session.lock")), { code: "ENOENT" });
       assert.deepEqual(await readdir(join(control, "store")), []);
@@ -376,6 +355,56 @@ function Get-NativeCloudFilesEvidence([string]$Path) {
     await writeFile(join(clone, file), original);
     await writeFile(join(clone, "manifest.json"), await readFile(join(bundle, "manifest.json")));
     await cleanupHostGuardControl(control, ["copy-check-reached"]);
+  }
+}
+
+async function assertLocalDumpScopeBeforeSession() {
+  const control = join(out, "dev11-native-host-fixture-" + randomUUID().replaceAll("-", ""));
+  const file = "lib/owned-native-journal-wer.ps1";
+  const original = await readFile(join(bundle, file), "utf8");
+  const script =
+    original +
+    `
+function Get-NativeJournalLocalDumpView([bool]$Use64BitView, [string[]]$Images) {
+  if ($Images.Count -ne 2 -or $Images -cnotcontains 'pwsh.exe' -or $Images -cnotcontains 'node.exe') {
+    throw 'Expected both process images in the synthetic LocalDumps fixture.'
+  }
+  $evidence = @{machine='readable_empty'; perImage=@{'pwsh.exe'='absent';'node.exe'='absent'}}
+  $mode = $env:WINESNAP_FIXTURE_DUMP_CLASS
+  if (($mode -ceq 'image32' -and -not $Use64BitView) -or ($mode -cne 'image32' -and $Use64BitView)) {
+    [IO.File]::WriteAllText((Join-Path $env:WINESNAP_FIXTURE_DUMP_ROOT 'dump-check-reached'), $mode)
+    switch -CaseSensitive ($mode) {
+      'image32' { $evidence.perImage['node.exe'] = 'readable_empty' }
+      'configured64' { $evidence.machine = 'values_present' }
+      'unknown64' { $evidence.machine = 'unknown' }
+      default { throw 'Unexpected synthetic LocalDumps case.' }
+    }
+  }
+  return $evidence
+}
+`;
+  const manifest = JSON.parse(await readFile(join(bundle, "manifest.json"), "utf8"));
+  const item = manifest.files.find(({ path }) => path === file);
+  assert.ok(item);
+  item.sha256 = sha(script);
+  const serialized = JSON.stringify(manifest);
+  try {
+    prepareHostGuardControl(control);
+    await writeFile(join(clone, file), script);
+    await writeFile(join(clone, "manifest.json"), serialized);
+    for (const mode of ["image32", "configured64", "unknown64"]) {
+      assertGuardLaunchRejected(control, serialized, {
+        WINESNAP_FIXTURE_DUMP_CLASS: mode,
+        WINESNAP_FIXTURE_DUMP_ROOT: control,
+      });
+      assert.equal(await readFile(join(control, "dump-check-reached"), "utf8"), mode);
+      await assert.rejects(() => lstat(join(control, "session.lock")), { code: "ENOENT" });
+      assert.deepEqual(await readdir(join(control, "store")), []);
+    }
+  } finally {
+    await writeFile(join(clone, file), original);
+    await writeFile(join(clone, "manifest.json"), await readFile(join(bundle, "manifest.json")));
+    await cleanupHostGuardControl(control, ["dump-check-reached"]);
   }
 }
 
@@ -415,6 +444,8 @@ try {
   report.unrestrictedNativeHostRefusedBeforeFrame = true;
   await assertCopyScopeBeforeSession();
   report.unverifiedCloudCopyScopeRefusedBeforeSession = true;
+  await assertLocalDumpScopeBeforeSession();
+  report.configuredOrUnknownLocalDumpsRefusedBeforeSession = true;
   await writeFile(join(clone, "extra.txt"), "fixture", { flag: "wx" });
   assert.throws(() => verify(clone), { status: 1 });
   await unlink(join(clone, "extra.txt"));

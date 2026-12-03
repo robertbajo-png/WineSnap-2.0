@@ -13,6 +13,7 @@ if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArc
 }
 . (Join-Path $PSScriptRoot 'lib/owned-private-journal-vault.ps1')
 . (Join-Path $PSScriptRoot 'lib/owned-native-journal-webview-retirement.ps1')
+. (Join-Path $PSScriptRoot 'lib/owned-native-journal-wer.ps1')
 
 function Expand-VerifiedWebViewSdk([string]$Destination, [string]$Package) {
   $digestExpected = 'ee9de67e5bb9ef3a96c5689b2efc8188e2df160a0e79234c0404243782fde5fb'
@@ -51,6 +52,7 @@ function Invoke-WebViewFixture {
   if ($ExerciseLauncherExit -and ($ExerciseFailure -or $ApplicationFixture -or $LeaveAfterVerifiedExit)) {
     throw 'Only the blank standalone fixture can exercise launcher loss.'
   }
+  Enter-NativeJournalWerScope -ChildImages 'msedgewebview2.exe'
   $applicationInput = $null
   if ($ApplicationFixture) {
     if ($ExerciseFailure -or -not [Console]::IsInputRedirected -or -not [Console]::IsOutputRedirected) {

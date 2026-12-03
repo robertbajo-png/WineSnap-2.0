@@ -1,9 +1,10 @@
-param([switch]$EvidenceFunctionsOnly)
+param([switch]$EvidenceFunctionsOnly, [switch]$LocalDumpScopeOnly)
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'The journal host check requires Windows.' }
 . (Join-Path $PSScriptRoot 'check-owned-private-journal-host.ps1') -MetadataFunctionsOnly
 . (Join-Path $PSScriptRoot 'lib/owned-native-journal-copy-scope.ps1')
+. (Join-Path $PSScriptRoot 'lib/owned-native-journal-wer.ps1')
 
 function Initialize-NativeJournalMetadataApi {
   if ('WineSnap.NativeJournalMetadata' -as [type]) { return }
@@ -87,40 +88,17 @@ function Get-NativeJournalDirectoryEvidence([string]$Path, [switch]$ExpectPrivat
   return $result
 }
 
-function Get-NativeWerDumpKeyEvidence($Key) {
-  if (-not $Key) { return @{configuration='key_absent'; folderOverride=$false} }
-  $names = $Key.GetValueNames()
-  $configured = @('DumpFolder', 'DumpCount', 'DumpType', 'CustomDumpFlags') | Where-Object { $_ -in $names }
-  return @{
-    configuration = if ($configured) { 'settings_present' } else { 'key_present_no_recognized_values' }
-    folderOverride = ('DumpFolder' -in $names)
-  }
-}
-
-function Get-NativeWerLocalDumps([Microsoft.Win32.RegistryView]$View) {
-  $base = $null; $root = $null
-  try {
-    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', $View)
-    $root = $base.OpenSubKey('SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps', $false)
-    $global = Get-NativeWerDumpKeyEvidence $root
-    $perImage = [ordered]@{}
-    if ($root) {
-      $images = [ordered]@{node='node.exe'; powershell='pwsh.exe'; edge='msedge.exe'; chrome='chrome.exe'; webView2='msedgewebview2.exe'}
-      foreach ($name in $images.Keys) {
-        $entry = $root.OpenSubKey($images[$name], $false)
-        try { $perImage[$name] = Get-NativeWerDumpKeyEvidence $entry }
-        finally { if ($entry) { $entry.Dispose() } }
-      }
-    }
-    return @{inventory='observed'; machine=$global; perImage=$perImage}
-  } catch { return @{inventory=(Get-MetadataFailure $_)} }
-  finally {
-    if ($root) { $root.Dispose() }
-    if ($base) { $base.Dispose() }
-  }
-}
-
 if ($EvidenceFunctionsOnly) { return }
+
+if ($LocalDumpScopeOnly) {
+  [ordered]@{
+    protocol='winesnap-native-journal-local-dump-scope-v1'
+    readOnly=$true
+    windowsLocalDumps=Get-NativeJournalLocalDumpScope
+    effectiveCrashCapture='not_verified'
+  } | ConvertTo-Json -Depth 6 -Compress
+  return
+}
 
 $snapshotInventory = Get-WindowsSnapshotEvidence
 $ownedRoot = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'WineSnapOwned'
@@ -135,17 +113,14 @@ $destinations = [ordered]@{
 }
 
 [ordered]@{
-  protocol = 'winesnap-native-journal-host-preflight-v1'
+  protocol = 'winesnap-native-journal-host-preflight-v2'
   readOnly = $true
   tokenScope = Get-MetadataTokenScope
   candidateDirectories = $destinations
   windowsPaging = Get-WindowsPagingEvidence
   windowsSystemDumps = Get-WindowsSystemDumpEvidence
   windowsVolumeSnapshots = $snapshotInventory
-  windowsLocalDumps = [ordered]@{
-    registry64 = if ([Environment]::Is64BitOperatingSystem) { Get-NativeWerLocalDumps 'Registry64' } else { @{inventory='not_applicable'} }
-    registry32 = Get-NativeWerLocalDumps 'Registry32'
-  }
+  windowsLocalDumps = Get-NativeJournalLocalDumpScope
   currentUserFileHistory = Get-NativeFileHistoryEvidence
   effectiveCrashCapture = 'not_verified'
   independentBackupAndSyncCoverage = 'not_verified'

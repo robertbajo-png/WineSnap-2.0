@@ -195,7 +195,7 @@ try {
     await writeFile(join(scratch, path), bytes, { flag: "wx" });
     records.push({ path, sha256: hash(bytes) });
   }
-  const manifest = JSON.stringify({ version: 3, revision, files: records });
+  const manifest = JSON.stringify({ version: 4, revision, files: records });
   const manifestSha256 = hash(manifest);
   await writeFile(join(scratch, "manifest.json"), manifest, { flag: "wx" });
   const verified = JSON.parse(

@@ -2,7 +2,8 @@ $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'These fixtures require Windows filesystem and ACLs.' }
 
 $loadResult = . (Join-Path $PSScriptRoot 'check-owned-native-journal-host.ps1') -EvidenceFunctionsOnly
-if ($null -ne $loadResult -or ('WineSnap.NativeJournalMetadata' -as [type]) -or ('WineSnapNativeJournalCloudFiles' -as [type])) {
+if ($null -ne $loadResult -or ('WineSnap.NativeJournalMetadata' -as [type]) -or
+  ('WineSnapNativeJournalCloudFiles' -as [type]) -or ('WineSnapNativeJournalWer' -as [type])) {
   throw 'Loading the probe functions must not run the host inspection.'
 }
 
@@ -21,16 +22,29 @@ foreach ($code in @(1, 0x80070002, 0x80070005, 0x80040300)) {
   Assert-ProbeState (ConvertFrom-NativeFileHistoryResult $code) 'unknown' 'inconclusive file history result'
 }
 
-$fakeKey = [pscustomobject]@{ testNames=@('fixture_other_value') }
-$fakeKey | Add-Member -MemberType ScriptMethod -Name GetValueNames -Value { $this.testNames }
-Assert-ProbeState (Get-NativeWerDumpKeyEvidence $null).configuration 'key_absent' 'absent WER key'
-Assert-ProbeState (Get-NativeWerDumpKeyEvidence $fakeKey).configuration 'key_present_no_recognized_values' 'present WER key without settings'
-$fakeKey.testNames = @('DumpCount')
-$keyState = Get-NativeWerDumpKeyEvidence $fakeKey
-Assert-ProbeState $keyState.configuration 'settings_present' 'recognized WER settings'
-Assert-ProbeState $keyState.folderOverride $false 'no folder override'
-$fakeKey.testNames = @('DumpFolder')
-Assert-ProbeState (Get-NativeWerDumpKeyEvidence $fakeKey).folderOverride $true 'presence of folder override'
+Initialize-NativeJournalWer
+Assert-ProbeState ([WineSnapNativeJournalWer]::ClassifyLocalDumpKey(2, 0, 0)) 'absent' 'explicit registry key absence'
+Assert-ProbeState ([WineSnapNativeJournalWer]::ClassifyLocalDumpKey(0, 0, 0)) 'readable_empty' 'readable empty machine key'
+Assert-ProbeState ([WineSnapNativeJournalWer]::ClassifyLocalDumpKey(0, 0, 1)) 'values_present' 'configured or unknown value'
+foreach ($code in @(3, 5, 6, 234, 1018)) {
+  Assert-ProbeState ([WineSnapNativeJournalWer]::ClassifyLocalDumpKey($code, 0, 0)) 'unknown' 'inconclusive registry open'
+  Assert-ProbeState ([WineSnapNativeJournalWer]::ClassifyLocalDumpKey(0, $code, 0)) 'unknown' 'inconclusive registry query'
+}
+
+$images = @('pwsh.exe','node.exe')
+$evidence = @{machine='readable_empty'; perImage=@{'pwsh.exe'='absent';'node.exe'='absent'}}
+Assert-ProbeState (Test-NativeJournalLocalDumpView $evidence $images) $true 'no observed supported overrides'
+foreach ($machine in @('unknown','values_present')) {
+  $evidence.machine = $machine
+  Assert-ProbeState (Test-NativeJournalLocalDumpView $evidence $images) $false 'unreviewed or configured machine scope'
+}
+$evidence.machine = 'absent'
+foreach ($node in @('unknown','readable_empty','values_present')) {
+  $evidence.perImage['node.exe'] = $node
+  Assert-ProbeState (Test-NativeJournalLocalDumpView $evidence $images) $false 'unreviewed or present image scope'
+}
+$evidence.perImage.Remove('node.exe')
+Assert-ProbeState (Test-NativeJournalLocalDumpView $evidence $images) $false 'missing image evidence'
 
 $project = Assert-OwnedJournalPath (Split-Path -Parent $PSScriptRoot)
 $out = Assert-OwnedJournalPath (Join-Path $project 'dist')

@@ -123,7 +123,7 @@ try {
   if ($launcher.HasExited -or $launcher.StartTime.ToUniversalTime().Ticks -ne $LauncherStarted) {
     throw 'Fixture launcher identity changed.'
   }
-  Enter-NativeJournalWerScope
+  Enter-NativeJournalWerScope -ChildImages 'msedgewebview2.exe'
   $report.viewerHostWerHeapRestricted = $true
   if ($ApplicationFixture) {
     if ($ExerciseFailure -or -not [Console]::IsInputRedirected) { throw 'Application fixture only accepts private input.' }
