@@ -153,12 +153,19 @@ empty, the 32-bit one absent, and no exact image keys for this candidate.
 The isolated staged refusal and normal archive/export/rollback passed;
 this is not proof of suppressed effective collection or authorization to
 change Windows. See `docs/owned-private-journal.md#localdumps-start-check`.
-The current dormant pairing is now web source `a24738e` with staged
-package `83344dc`. Its isolated delivery, exact rollback, ordinary
-write preservation and 79-relation ordinary restore passed. Older paired
-metadata still verifies by its own identifier. The installed app
+The current dormant web image and staged version-5 package use the same
+source `2793a3d`. The updated guard requires the exact web source beside
+the package digest before and after the switch. Simulated source drift
+was refused before replacement and triggered exact isolated rollback
+after it. Ordinary write preservation and the 79-relation restore passed. Older
+version-1 and version-4 markers remain metadata-only. The installed app
 remains on `e08facb38737`; no actual backup, installation or activation
 is authorized. See `docs/owned-private-journal.md#guarded-dormant-delivery-and-startup`.
+The native worker now defers fresh archive copies while the store is held,
+without preventing expiry. A synthetic older SQLite checkpoint remained
+held and could not be exported, captured or trusted as current permits.
+See `docs/owned-private-journal.md#recovery-hold-and-copy-suppression`.
+Never count this as whole-host rollback detection or approval to release.
 The seven-file `e96f1eb` staged package now checks private inheritance and
 registered Cloud Files status on exact destinations. Its synthetic startup
 test refused inside/unknown results before opening the store, and the

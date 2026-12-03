@@ -9,7 +9,7 @@ import {
   journalExportPriorWebImage,
   journalPriorWebImage,
 } from "./lib/owned-private-journal-delivery.mjs";
-import { nativeDormantLabel, nativeDormantManifest } from "./lib/owned-native-journal-dormant.mjs";
+import { nativeDormantBuildLabels } from "./lib/owned-native-journal-dormant.mjs";
 import { ownedWebBuildFlags } from "./lib/owned-web-build.mjs";
 
 assert.equal(process.platform, "win32");
@@ -86,7 +86,10 @@ await command(
     "winesnap.rehearsal=dev11",
     "--label",
     "winesnap.rehearsal-source=" + webRevision,
-    ...(nativeDormant ? ["--label", `${nativeDormantLabel}=${nativeDormantManifest}`] : []),
+    ...Object.entries(nativeDormant ? nativeDormantBuildLabels : {}).flatMap(([key, value]) => [
+      "--label",
+      `${key}=${value}`,
+    ]),
     ...Object.entries(flags).flatMap(([key, value]) => ["--build-arg", `${key}=${value}`]),
     "--file",
     "Dockerfile",

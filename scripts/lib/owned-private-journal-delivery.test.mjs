@@ -15,11 +15,14 @@ import {
   requireJournalRecovery,
 } from "./owned-private-journal-delivery.mjs";
 import {
+  nativeDormantBuildLabels,
   nativeDormantLabel,
   nativeDormantManifest,
+  nativeDormantSourceLabel,
   nativeDormantStartup,
   nativeDormantWebMarker,
   nativeDormantWebRevision,
+  requireNativeDormantBuildLabels,
 } from "./owned-native-journal-dormant.mjs";
 import { ownedWebBuildFlags } from "./owned-web-build.mjs";
 
@@ -246,11 +249,12 @@ describe("dormant journal delivery safety", () => {
       Config: {
         Labels: {
           [journalLabelKey]: journalDeliveryLabel,
-          [nativeDormantLabel]: nativeDormantManifest,
+          ...nativeDormantBuildLabels,
         },
         Env: ["SUPABASE_URL=http://fixture.invalid", "VITE_OWNED_NATIVE_ERASURE_ENABLED=false"],
       },
     };
+    expect(() => requireNativeDormantBuildLabels(web.Config.Labels)).not.toThrow();
     expect(nativeDormantWebMarker(web)).toBe(nativeDormantManifest);
     const verify = vi
       .fn()
@@ -269,22 +273,53 @@ describe("dormant journal delivery safety", () => {
     expect(verify).toHaveBeenCalledTimes(2);
   });
 
-  it("verifies the historical dormant pair by its own marker without selecting it for refresh", async () => {
-    const historical = "de217f00033d168c61ec89c0db4491a989620e44c72bc293f80e30e46b8b4e72";
-    const web = {
-      Config: {
-        Labels: { [journalLabelKey]: journalDeliveryLabel, [nativeDormantLabel]: historical },
-        Env: ["VITE_PRIVATE_JOURNAL_ENABLED=false"],
-      },
-    };
-    const verify = vi.fn().mockResolvedValue(undefined);
-    expect(historical).not.toBe(nativeDormantManifest);
-    expect(await nativeDormantStartup(web, verify)).toBe("bundle_verified_dormant");
-    expect(verify).toHaveBeenCalledExactlyOnceWith(historical);
-    web.Config.Env.push("WINESNAP_NATIVE_HOST_FIXTURE_ROOT=example");
-    await expect(nativeDormantStartup(web, verify)).rejects.toThrow("activation settings");
-    expect(verify).toHaveBeenCalledTimes(1);
-  });
+  it.each([undefined, "a".repeat(40)])(
+    "refuses a current package paired with an absent or different web source (%s)",
+    async (source) => {
+      const web = {
+        Config: {
+          Labels: {
+            [journalLabelKey]: journalDeliveryLabel,
+            ...nativeDormantBuildLabels,
+            [nativeDormantSourceLabel]: source,
+          },
+          Env: [],
+        },
+      };
+      const verify = vi.fn();
+      expect(() => requireNativeDormantBuildLabels(web.Config.Labels)).toThrow("reviewed pair");
+      await expect(nativeDormantStartup(web, verify)).rejects.toThrow(
+        "does not match the reviewed pair",
+      );
+      delete web.Config.Labels[nativeDormantLabel];
+      web.Config.Labels[nativeDormantSourceLabel] = nativeDormantWebRevision;
+      await expect(nativeDormantStartup(web, verify)).rejects.toThrow("has no package marker");
+      expect(verify).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["v1", "de217f00033d168c61ec89c0db4491a989620e44c72bc293f80e30e46b8b4e72"],
+    ["v4", "e8c71af61cecdcf2a193f6cc9d0785a5c29e20c5f6b7c96ba2a525e0810d5ad2"],
+  ])(
+    "verifies the historical dormant pair (%s) without selecting it for refresh",
+    async (_, historical) => {
+      const web = {
+        Config: {
+          Labels: { [journalLabelKey]: journalDeliveryLabel, [nativeDormantLabel]: historical },
+          Env: ["VITE_PRIVATE_JOURNAL_ENABLED=false"],
+        },
+      };
+      const verify = vi.fn().mockResolvedValue(undefined);
+      expect(historical).not.toBe(nativeDormantManifest);
+      expect(() => requireNativeDormantBuildLabels(web.Config.Labels)).toThrow("reviewed pair");
+      expect(await nativeDormantStartup(web, verify)).toBe("bundle_verified_dormant");
+      expect(verify).toHaveBeenCalledExactlyOnceWith(historical);
+      web.Config.Env.push("WINESNAP_NATIVE_HOST_FIXTURE_ROOT=example");
+      await expect(nativeDormantStartup(web, verify)).rejects.toThrow("activation settings");
+      expect(verify).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("reboots the precise dormant baseline with its label on refresh failure without running DDL", async () => {
     const previous = {

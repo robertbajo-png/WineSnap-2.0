@@ -1245,6 +1245,12 @@ export function isolatedPlanningBackend(
           assert.equal(await output(["image", "inspect", prior, "--format", "{{.Id}}"]), prior);
           return { prior, candidate: await rehearsalJournalImage(webRevision) };
         },
+        async readCandidateLabels(id) {
+          assert.equal(id, await rehearsalJournalImage(webRevision));
+          return JSON.parse(
+            await output(["image", "inspect", id, "--format", "{{json .Config.Labels}}"]),
+          );
+        },
         async verifyGuardedRuntime(image) {
           const web = await readRehearsalWeb();
           assert.equal(web.Image, image);

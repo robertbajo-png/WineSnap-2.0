@@ -77,8 +77,7 @@ import {
   requireJournalRecovery,
 } from "./lib/owned-private-journal-delivery.mjs";
 import {
-  nativeDormantLabel,
-  nativeDormantManifest,
+  nativeDormantBuildLabels,
   nativeDormantStartup,
   nativeDormantWebMarker,
   nativeJournalUnboundQuery,
@@ -621,7 +620,9 @@ async function buildOwnedWeb({
       ...(webOnly ? ["--pull=false", "--target", "runtime"] : []),
       "--tag",
       tag,
-      ...(nativeJournalStage ? ["--label", `${nativeDormantLabel}=${nativeDormantManifest}`] : []),
+      ...Object.entries(nativeJournalStage ? nativeDormantBuildLabels : {}).flatMap(
+        ([key, value]) => ["--label", `${key}=${value}`],
+      ),
       ...Object.entries(flags).flatMap(([key, value]) => ["--build-arg", `${key}=${value}`]),
       "--file",
       "Dockerfile",
@@ -955,6 +956,8 @@ async function updateDormantPrivateJournal(previous, { originSettings, pilotUi, 
       });
       return inspectWebImage(candidateTag);
     },
+    readCandidateLabels: (id) =>
+      json(["image", "inspect", id, "--format", "{{json .Config.Labels}}"]),
     retain: (id) => command(["image", "tag", id, rollback]),
     apply: sql,
     assess,

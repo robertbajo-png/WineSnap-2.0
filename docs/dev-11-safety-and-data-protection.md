@@ -409,8 +409,13 @@ supports further source work; it does not prove a protected installed service.
   withdrawn or deleted entry cannot be restored by an archive. Require a
   trustworthy current permit ledger outside the content archive. After a
   whole-host rollback or uncertain ledger, hold recovery; do not treat a
-  restored local copy of the ledger as fresh. Keep protected export separate
-  and disclose that the app cannot erase an independent exported file.
+  restored local copy of the ledger as fresh. The
+  [held-store rehearsal](owned-private-journal.md#recovery-hold-and-copy-suppression)
+  ran pruning without creating a new archive. The archive adapter refused
+  to open the archive for restore when current continuity was unverified.
+  A valid older copy or a healthy maintenance tick does not authorize
+  release. Keep protected export separate and disclose that the app cannot
+  erase an independent exported file.
 - **Before any installation:** Prove owner/peer and stale-token denial,
   concurrent erasure and export, interrupted erasure retry, control-ledger
   loss and replay, retention, recovery and responsive browser behavior with
@@ -440,8 +445,9 @@ ordinary WineSnap into this purpose without review.
 | Withdrawal and rights while held | The owner can turn a superseded choice off and erase it without renewing consent. The dedicated journal export includes only choices still valid and the app labels omitted held data. The ordinary account export never includes journal records. Confirm a reachable, private rights route for information withheld from the journal export, and exercise the full recovery and withdrawal process. Do not require renewed consent as the price of processing a rights request. See Article 7 in [IMY's full text](https://www.imy.se/verksamhet/dataskydd/det-har-galler-enligt-gdpr/introduktion-till-gdpr/dataskyddsforordningen-i-fulltext/) and [IMY's consent guidance](https://www.imy.se/verksamhet/dataskydd/det-har-galler-enligt-gdpr/rattslig-grund/samtycke/). |
 | Actual host and residual risks | Verify the intended Windows data, archive, export, paging and application dump paths, their volume protection and their exclusion from unapproved sync, VSS and backup copies. Then rehearse with synthetic data on the eventual installed scope. The one-account scope lowers exposure but does not settle the impact assessment. Record the outcome under Article 35 where applicable, including the sensitive-data criterion, and keep activation blocked if a material safeguard is unverified. See [IMY's impact-assessment criteria](https://www.imy.se/verksamhet/dataskydd/det-har-galler-enligt-gdpr/konsekvensbedomning/nar-ska-en-konsekvensbedomning-genomforas/). |
 
-The paired dormant release has a separate backup, restore and owner
-approval requirement. Real-use release additionally needs exact reviewed
+The paired dormant release verifies the web source and the staged package
+as a pair. It still has a separate backup, restore and owner approval
+requirement. Real-use release additionally needs exact reviewed
 notice bytes and version, local host binding and a separately approved
 rights and residual-risk result. Do not reuse the synthetic runtime token,
 override the notice version with an environment variable or enable either

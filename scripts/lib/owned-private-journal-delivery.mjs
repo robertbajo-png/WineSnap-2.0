@@ -8,7 +8,10 @@ import {
 import {
   nativeDormantLabel,
   nativeDormantManifest,
+  nativeDormantSourceLabel,
+  nativeDormantWebMarker,
   nativeDormantWebRevision,
+  requireNativeDormantBuildLabels,
 } from "./owned-native-journal-dormant.mjs";
 
 export const journalWebRevision = "e24c42d3d3b7d3606c20e4d1aeeb7b11818b512e";
@@ -197,6 +200,7 @@ export async function deliverDormantJournal({
   nativeDormant = false,
   guard,
   build,
+  readCandidateLabels,
   retain,
   apply,
   assess,
@@ -213,17 +217,14 @@ export async function deliverDormantJournal({
   assert.match(previous.Image, imageId);
   const { priorLabel, mayCreateSchema } = journalDeliveryTransition(previous.Image, nativeDormant);
   assert.equal(previous.Config.Labels[journalLabelKey], priorLabel);
-  assert.equal(
-    previous.Config.Labels[nativeDormantLabel],
-    undefined,
-    "Native package already paired",
-  );
+  assert.equal(nativeDormantWebMarker(previous), undefined, "Native package already paired");
   const candidateMarker = nativeDormant ? nativeDormantManifest : undefined;
   const unchanged = (web) =>
     web?.Id === previous.Id &&
     web.Image === previous.Image &&
     web.Config.Labels[journalLabelKey] === priorLabel &&
     web.Config.Labels[nativeDormantLabel] === undefined &&
+    web.Config.Labels[nativeDormantSourceLabel] === undefined &&
     web.State.Running === true;
   const exactPrevious = async () =>
     assert.ok(unchanged(await readWeb()), "Previous web container changed");
@@ -250,6 +251,7 @@ export async function deliverDormantJournal({
   const candidate = await build();
   assert.match(candidate, imageId);
   assert.notEqual(candidate, previous.Image);
+  if (nativeDormant) requireNativeDormantBuildLabels(await readCandidateLabels(candidate));
   assert.equal((await requireGuard(false)).schema, initial.schema, "Journal changed during build");
   await retain(previous.Image);
   const plan = await requireGuard(true);
@@ -265,7 +267,9 @@ export async function deliverDormantJournal({
     stage("private_journal_replace_web");
     await removeWeb(previous.Id);
     await startWeb(candidate, journalDeliveryLabel);
-    assert.equal((await readWeb())?.Config.Labels[nativeDormantLabel], candidateMarker);
+    const installed = await readWeb();
+    assert.equal(installed?.Image, candidate, "Candidate web image changed");
+    assert.equal(nativeDormantWebMarker(installed), candidateMarker);
     await verifyWeb(candidate, journalDeliveryLabel);
     await dormant();
     await tagWeb(candidate);
@@ -287,6 +291,7 @@ export async function deliverDormantJournal({
       await removeWeb(current.Id);
     }
     await startWeb(previous.Image, priorLabel);
+    assert.equal(nativeDormantWebMarker(await readWeb()), undefined);
     await verifyWeb(previous.Image, priorLabel);
     await dormant();
     await tagWeb(previous.Image);

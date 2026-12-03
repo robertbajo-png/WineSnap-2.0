@@ -4,14 +4,23 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-export const nativeDormantWebRevision = "a24738ec49b9453ceb4cda49a2288572a2a7a326";
-export const nativeDormantPackageRevision = "83344dcf3d47b092323f8a946e16d22d1b88eb69";
+export const nativeDormantWebRevision = "2793a3db8c0909e02e8c72aceb97c466fbf2ae11";
+export const nativeDormantPackageRevision = nativeDormantWebRevision;
 export const nativeDormantManifest =
-  "e8c71af61cecdcf2a193f6cc9d0785a5c29e20c5f6b7c96ba2a525e0810d5ad2";
+  "e5f551e7ed255987f5505d8d8e02c7ec0b1956bb40a31290b80f276c2a2ca2eb";
 export const nativeDormantLabel = "winesnap.native-journal-stage";
+export const nativeDormantSourceLabel = "winesnap.native-journal-web-source";
+export const nativeDormantBuildLabels = Object.freeze({
+  [nativeDormantLabel]: nativeDormantManifest,
+  [nativeDormantSourceLabel]: nativeDormantWebRevision,
+});
 const dormantPins = new Map([
   [nativeDormantManifest, { revision: nativeDormantPackageRevision, files: 7 }],
-  // The earlier reviewed pairing remains verifiable, but no new refresh selects it.
+  // The earlier reviewed pairings remain verifiable, but no new refresh selects them.
+  [
+    "e8c71af61cecdcf2a193f6cc9d0785a5c29e20c5f6b7c96ba2a525e0810d5ad2",
+    { revision: "83344dcf3d47b092323f8a946e16d22d1b88eb69", files: 7 },
+  ],
   [
     "de217f00033d168c61ec89c0db4491a989620e44c72bc293f80e30e46b8b4e72",
     { revision: "8f7cc8e0770274d1ce8ca7920d207daca1b58a8f", files: 4 },
@@ -31,11 +40,28 @@ SELECT to_regnamespace('winesnap_native_erasure') IS NULL
     AND tgname IN ('native_journal_hold_before_request','native_journal_purge_before_auth_erasure'));
 ROLLBACK;`;
 
+export function requireNativeDormantBuildLabels(labels) {
+  assert.ok(
+    Object.entries(nativeDormantBuildLabels).every(([key, value]) => labels?.[key] === value),
+    "Native dormant build labels do not match the reviewed pair",
+  );
+}
+
 export function nativeDormantWebMarker(web) {
-  const marker = web?.Config?.Labels?.[nativeDormantLabel];
-  if (marker === undefined) return;
+  const labels = web?.Config?.Labels;
+  const marker = labels?.[nativeDormantLabel];
+  const source = labels?.[nativeDormantSourceLabel];
+  if (marker === undefined) {
+    assert.equal(source, undefined, "Native dormant web source has no package marker");
+    return;
+  }
   assert.ok(dormantPins.has(marker), "Unreviewed native journal package marker");
-  assert.equal(web.Config.Labels["winesnap.private-journal"], "dev11-dormant");
+  assert.equal(
+    source,
+    marker === nativeDormantManifest ? nativeDormantWebRevision : undefined,
+    "Native dormant web source does not match the reviewed pair",
+  );
+  assert.equal(labels["winesnap.private-journal"], "dev11-dormant");
   assert.ok(Array.isArray(web.Config.Env));
   assert.ok(
     web.Config.Env.every((setting) => {

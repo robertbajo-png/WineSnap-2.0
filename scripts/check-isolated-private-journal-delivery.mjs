@@ -15,6 +15,7 @@ import {
 import {
   nativeDormantLabel,
   nativeDormantManifest,
+  nativeDormantSourceLabel,
   nativeDormantStartup,
   nativeJournalUnboundQuery,
   verifyStagedNativeJournal,
@@ -159,6 +160,10 @@ async function rehearse() {
       web.Config.Labels[nativeDormantLabel],
       nativeDormant && id === candidate ? nativeDormantManifest : undefined,
     );
+    assert.equal(
+      web.Config.Labels[nativeDormantSourceLabel],
+      nativeDormant && id === candidate ? webRevision : undefined,
+    );
     assert.equal(web.Config.Labels["winesnap.meal-photo"], mealPhotoWebLabel);
     assert.equal(web.HostConfig.NetworkMode, "none");
     assert.ok(!web.Config.Env.some((entry) => entry.startsWith("WINESNAP_OWNED_DEV11_")));
@@ -204,6 +209,12 @@ async function rehearse() {
         };
       },
       build: async () => candidate,
+      async readCandidateLabels(id) {
+        const labels = await fixture.readCandidateLabels(id);
+        return mode === "source_mismatch_before_switch"
+          ? { ...labels, [nativeDormantSourceLabel]: "a".repeat(40) }
+          : labels;
+      },
       async retain(id) {
         retained = id;
       },
@@ -215,7 +226,17 @@ async function rehearse() {
       },
       assess,
       verifyBackend,
-      readWeb: fixture.readWeb,
+      async readWeb() {
+        const web = await fixture.readWeb();
+        if (mode !== "source_mismatch" || web?.Image !== candidate) return web;
+        return {
+          ...web,
+          Config: {
+            ...web.Config,
+            Labels: { ...web.Config.Labels, [nativeDormantSourceLabel]: "a".repeat(40) },
+          },
+        };
+      },
       removeWeb: fixture.removeWeb,
       startWeb: fixture.startWeb,
       async verifyWeb(id, label) {
@@ -273,6 +294,26 @@ async function rehearse() {
     report.interruptedDdlRolledBack = true;
   }
 
+  if (nativeDormant) {
+    stage("refuse_mismatched_candidate_before_web_switch");
+    await assert.rejects(runner("source_mismatch_before_switch"), /build labels do not match/);
+    assert.equal((await fixture.readWeb()).Id, originalId);
+    assert.equal(retained, undefined);
+    assert.equal(tagged, prior);
+    assert.equal(applied, 0);
+    report.sourceMismatchRefusedBeforeSwitch = true;
+
+    stage("simulate_candidate_source_mismatch");
+    await assert.rejects(runner("source_mismatch"), /web source does not match the reviewed pair/);
+    assert.equal(recovery, "exact_web_fallback_verified");
+    assert.equal((await fixture.readWeb()).Image, prior);
+    assert.equal(tagged, prior);
+    assert.equal(applied, 0);
+    await checkData(["A synthetic before update"]);
+    await verifyBackend();
+    report.sourceMismatchRestoredPreviousImage = true;
+  }
+
   stage("simulate_failure_after_candidate_started");
   await assert.rejects(runner("web_failure"), /injected_candidate_failure/);
   assert.equal(recovery, "exact_web_fallback_verified");
@@ -312,6 +353,7 @@ async function rehearse() {
     assert.equal((await backend.requestWeb("/api/health")).status, 200);
     assert.equal((await assess()).nativeUnbound, true);
     report.nativeStartupVerifiedWithoutLaunchingPackage = true;
+    report.candidateWebSourceAndPackageMatched = true;
     report.nativeFenceNotInstalled = true;
   }
   await checkData(["A synthetic before update", "B synthetic during update"]);

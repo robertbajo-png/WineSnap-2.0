@@ -633,6 +633,41 @@ desktop layouts, protected export, cross-tab withdrawal, purge before
 Auth removal and denial after restart. Both fixtures cleaned up. This
 did not simulate an OS reboot, attest a restored host, or install a job.
 
+### Recovery Hold And Copy Suppression
+
+Opening a native store always invalidates its prior access window and
+starts held. A held store permits expiry and withdrawal, but neither a
+private export nor a new journal archive. The native archive worker uses
+a distinct version-2 deferred-capture reply for a valid held maintenance
+attempt. It sweeps expired files and prunes the live store without
+receiving a snapshot. A healthy maintenance result is not proof of a new
+backup and does not release the hold. After an explicit release, another
+successful tick is still required for access.
+
+The Windows unit fixture copied its own closed, encrypted SQLite database
+after verifying that there was no outstanding
+[SQLite WAL sidecar](https://sqlite.org/wal.html#the_wal_file).
+It withdrew a synthetic choice, then reopened the older test copy.
+The old choice was present in redacted control state, but no reading,
+export or new capture was allowed. The old response stamp was refused.
+Selective restore without current control evidence was refused.
+
+The separate 42-migration browser rehearsal verified the PowerShell
+worker with real disposable Windows files: held pruning completed with
+no archive, the released store later wrote one, and that authentic
+archive still could not be restored without current continuity evidence.
+Package version 5 (`2793a3d`) retained protected export, exact dormant
+rollback and erasure retry in the staged rehearsal. Fixtures cleaned up.
+Versions 1 through 4 are only accepted for package metadata checks by the
+current launcher.
+
+This is not automatic detection of a rollback of the whole computer.
+An older authenticated file cannot show that later withdrawals were
+preserved. Never release merely because a restored store opens or its
+maintenance succeeds. Independent evidence of current permits and the
+operator's reviewed recovery decision are required. No real backup,
+Windows restart, installed service or account was changed.
+
 ### Native Account Erasure Entry and Retry
 
 In the isolated Windows browser build, the ordinary Profile deletion
@@ -708,7 +743,7 @@ installed launcher or a restore of the whole computer.
 ### Guarded Dormant Delivery and Startup
 
 The dedicated `PrivateJournalUpdate` native-dormant option pairs the
-exact staged manifest with a web refresh from source `a24738e`. It only
+exact staged manifest with a web refresh from the same source `2793a3d`. It only
 accepts the known prior image `e08facb38737`, a clean reviewed checkout
 and a freshly restored encrypted ordinary backup tied to the same image
 and installation. The public tunnel must be paused. The legacy journal
@@ -717,24 +752,30 @@ exist. This refresh performs no DDL, starts no native host or task, and
 leaves both private features off. It cannot replace an active native
 journal or remove an existing fence.
 
-The candidate web image carries the manifest digest, not credentials
-or an activation flag. Normal Resume and Verify validate that dormant
-pairing and report whether the package is verifiable. The verifier mode
+The candidate web image carries the manifest digest and reviewed web
+revision, not credentials or an activation flag. The guard checks both
+labels on the exact built image before switching the web container. It
+checks the started container again before accepting the change. Normal
+Resume and Verify reject the latest package marker without its exact web
+revision and a source label without its package marker. Verifier mode
 does not launch the package; a missing or unverified bundle does not make
 the ordinary app unavailable. Unknown markers and activation environment
 variables on a paired image are refused. Without a paired image the
-existing startup path is unchanged. The earlier `7ec3476` pairing remains
-verifiable by its own historical manifest; it is not selected for a new
-refresh. A recognized image checks its own digest, not a fallback package.
+existing startup path is unchanged. The earlier `7ec3476` web pairing and
+the version-4 native pairing remain verifiable by their own historical
+manifests; neither is selected for a new refresh. A recognized image
+checks its own digest, not a fallback package.
 
-The updated synthetic web image `018fcaf14cbd` was built from exact source
-`a24738e` with the journal off and paired with the seven-payload Windows
-package `83344dc` (manifest SHA-256
-`e8c71af61cecdcf2a193f6cc9d0785a5c29e20c5f6b7c96ba2a525e0810d5ad2`).
+The updated synthetic web image `0407b3ae6164` was built from exact source
+`2793a3d` with the journal off and paired with the seven-payload Windows
+package `2793a3d` (version-5 manifest SHA-256
+`e5f551e7ed255987f5505d8d8e02c7ec0b1956bb40a31290b80f276c2a2ca2eb`).
 The 42-migration delivery rehearsal refused missing and nonempty journal
-schemas, an existing native fence and a drifted role. A failed replacement
-brought back the exact prior image and preserved an ordinary write made
-during the attempt. A retry booted the candidate with neither DDL nor a
+schemas, an existing native fence and a drifted role. A simulated preflight
+label mismatch left the original container running. A separate mismatch
+after starting the candidate triggered rollback to the exact prior image.
+A third failure preserved an ordinary write made during the attempt. A
+retry booted with neither DDL nor a
 change to non-web services. Both ingress configurations denied journal,
 export and account-erasure endpoints. Startup verified the staged
 package without launching it and stayed dormant when package verification
@@ -743,10 +784,10 @@ was unavailable.
 The same rehearsal then restored 79 matching ordinary relations in a
 separate networkless PostgreSQL fixture, excluded the private schemas
 from the dump and verified ordinary account erasure after restoration.
-All disposable resources were removed. The prior candidate
-`d0384447a269` remains historical evidence. The latest run did not open
-or create an installed backup, install an image or task, or change any
-credentials or user data. The real launcher still requires the separate
+All disposable resources were removed. Prior candidates `d0384447a269`,
+`018fcaf14cbd` and `3695fe5b8167` remain historical evidence only. The latest
+run did not open or create an installed backup, install an image or task,
+or change credentials or user data. The real launcher still requires the separate
 approval arguments before reading owned state. Passing rehearsal does
 not supply an approval.
 
