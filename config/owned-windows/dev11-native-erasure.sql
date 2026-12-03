@@ -7,10 +7,11 @@ REVOKE ALL ON SCHEMA winesnap_native_erasure FROM PUBLIC, anon, authenticated, a
 -- Identity only. This immutable slot is not an opt-in or a record of use.
 CREATE TABLE winesnap_native_erasure.binding (
   singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-  owner uuid UNIQUE NOT NULL
+  owner uuid UNIQUE NOT NULL,
+  installation uuid UNIQUE NOT NULL
 );
 CREATE TABLE winesnap_native_erasure.pending (
-  owner uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  owner uuid PRIMARY KEY REFERENCES winesnap_native_erasure.binding(owner) ON DELETE CASCADE,
   operation uuid NOT NULL UNIQUE,
   purged boolean NOT NULL DEFAULT false
 );
@@ -47,23 +48,40 @@ BEGIN
   RETURN NEW;
 END $$;
 
+CREATE FUNCTION winesnap_local.native_journal_erasure_ready(_owner uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE ready boolean;
+BEGIN
+  IF NOT winesnap_local.native_journal_binding(_owner) THEN RETURN true; END IF;
+  EXECUTE 'SELECT EXISTS (SELECT 1 FROM winesnap_native_erasure.pending p
+    JOIN public.privacy_erasure_receipts r ON r.user_id = p.owner WHERE p.owner = $1 AND p.purged)'
+    INTO ready USING _owner;
+  RETURN ready;
+END $$;
+
 CREATE FUNCTION winesnap_local.native_journal_require_purge()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE complete boolean;
 BEGIN
   IF TG_OP = 'UPDATE' THEN
     IF NEW.deleted_at IS NULL OR NEW.deleted_at IS NOT DISTINCT FROM OLD.deleted_at THEN
       RETURN NEW;
     END IF;
   END IF;
-  IF winesnap_local.native_journal_binding(OLD.id) THEN
-    EXECUTE 'SELECT EXISTS (SELECT 1 FROM winesnap_native_erasure.pending p
-      JOIN public.privacy_erasure_receipts r ON r.user_id = p.owner WHERE p.owner = $1 AND p.purged)'
-      INTO complete USING OLD.id;
-    IF NOT complete THEN RAISE EXCEPTION 'Native erasure has not been completed'; END IF;
+  IF NOT winesnap_local.native_journal_erasure_ready(OLD.id) THEN
+    RAISE EXCEPTION 'Native erasure has not been completed';
   END IF;
   IF TG_OP = 'UPDATE' THEN RETURN NEW; END IF;
   RETURN OLD;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.claim_account_erasure(_user_id uuid)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  UPDATE public.account_erasure_jobs SET attempts = attempts + 1,
+    last_attempt_at = now(), last_error_code = NULL
+  WHERE user_id = _user_id AND (last_attempt_at IS NULL OR last_attempt_at < now() - interval '5 minutes')
+    AND winesnap_local.native_journal_erasure_ready(_user_id);
+  RETURN FOUND;
 END $$;
 
 CREATE TRIGGER native_journal_hold_before_request
@@ -73,10 +91,16 @@ CREATE TRIGGER native_journal_purge_before_auth_erasure
 BEFORE DELETE OR UPDATE OF deleted_at ON auth.users
 FOR EACH ROW EXECUTE FUNCTION winesnap_local.native_journal_require_purge();
 
-CREATE FUNCTION winesnap_native_erasure.queue(_owner uuid, _operation uuid)
+CREATE FUNCTION winesnap_native_erasure.queue(_installation uuid, _owner uuid, _operation uuid)
 RETURNS boolean LANGUAGE plpgsql SET search_path = '' AS $$
 BEGIN
-  IF NOT winesnap_local.native_journal_binding(_owner) OR _operation IS NULL THEN RETURN false; END IF;
+  IF _operation IS NULL OR NOT EXISTS (SELECT 1 FROM winesnap_native_erasure.binding
+    WHERE owner = _owner AND installation = _installation) THEN RETURN false; END IF;
+  -- The identity-only operation survives Auth deletion so a lost acknowledgement can be retried.
+  IF NOT EXISTS (SELECT 1 FROM auth.users WHERE id = _owner) THEN
+    RETURN EXISTS (SELECT 1 FROM winesnap_native_erasure.pending
+      WHERE owner = _owner AND operation = _operation AND purged);
+  END IF;
   INSERT INTO winesnap_native_erasure.pending(owner,operation) VALUES (_owner,_operation)
     ON CONFLICT (owner) DO NOTHING;
   IF NOT EXISTS (SELECT 1 FROM winesnap_native_erasure.pending WHERE owner = _owner AND operation = _operation) THEN
@@ -86,17 +110,19 @@ BEGIN
   RETURN true;
 END $$;
 
-CREATE FUNCTION winesnap_native_erasure.purge_confirmed(_owner uuid, _operation uuid)
+CREATE FUNCTION winesnap_native_erasure.purge_confirmed(_installation uuid, _owner uuid, _operation uuid)
 RETURNS boolean LANGUAGE sql SET search_path = '' AS $$
   WITH updated AS (
     UPDATE winesnap_native_erasure.pending p SET purged = true
     WHERE p.owner = _owner AND p.operation = _operation
-      AND EXISTS (SELECT 1 FROM public.privacy_erasure_receipts r WHERE r.user_id = p.owner)
+      AND EXISTS (SELECT 1 FROM winesnap_native_erasure.binding b WHERE b.owner = p.owner AND b.installation = _installation)
+      AND (p.purged OR EXISTS (SELECT 1 FROM public.privacy_erasure_receipts r WHERE r.user_id = p.owner))
     RETURNING 1
   ) SELECT EXISTS (SELECT 1 FROM updated);
 $$;
 
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA winesnap_native_erasure FROM PUBLIC, anon, authenticated, authenticator, service_role;
 REVOKE ALL ON FUNCTION winesnap_local.native_journal_binding(uuid), winesnap_local.native_journal_require_hold(),
-  winesnap_local.native_journal_require_purge() FROM PUBLIC, anon, authenticated, authenticator, service_role;
+  winesnap_local.native_journal_require_purge(), winesnap_local.native_journal_erasure_ready(uuid)
+  FROM PUBLIC, anon, authenticated, authenticator, service_role;
 COMMIT;

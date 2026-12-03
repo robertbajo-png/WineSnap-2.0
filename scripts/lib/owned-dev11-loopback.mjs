@@ -7,6 +7,7 @@ import {
 
 export const privateJournalOrigin = "http://127.0.0.1:5218";
 const paths = new Set(["/api/dev11/journal", "/api/dev11/export"]);
+const erasurePath = "/api/dev11/account-erasure";
 const allowedHeaders = new Set(["authorization", "content-type"]);
 const loopbackOrigin = /^http:\/\/127\.0\.0\.1:\d{1,5}$/;
 
@@ -48,18 +49,21 @@ export async function openDev11Loopback({
   pageOrigin = "http://127.0.0.1:5212",
   port = 5218,
   writeExport,
+  eraseAccount,
 }) {
   const destination =
     upstream ?? (localHandler === undefined ? "http://127.0.0.1:5212" : undefined);
   if (
     !/^[a-f0-9]{64}$/.test(proof) ||
     !loopbackOrigin.test(pageOrigin) ||
+    (eraseAccount !== undefined && typeof eraseAccount !== "function") ||
     (localHandler === undefined
       ? !loopbackOrigin.test(destination)
       : typeof localHandler !== "function" || upstream !== undefined)
   )
     throw new Error("Private journal requires a pinned loopback boundary");
   const server = createServer({ requestTimeout: 10000, headersTimeout: 5000 }, (req, res) => {
+    const erasureRequest = req.url === erasurePath && typeof eraseAccount === "function";
     res.setHeader("Cache-Control", "private, no-store, max-age=0");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Vary", "Origin");
@@ -71,7 +75,7 @@ export async function openDev11Loopback({
       req.socket.remoteAddress !== "127.0.0.1" ||
       req.headers.host !== "127.0.0.1:" + server.address()?.port ||
       req.headers.origin !== pageOrigin ||
-      !paths.has(req.url)
+      (!paths.has(req.url) && !erasureRequest)
     )
       return end(404);
 
@@ -127,9 +131,22 @@ export async function openDev11Loopback({
               redirect: "error",
             },
           );
+          if (erasureRequest) return eraseAccount(request);
           return localHandler === undefined ? fetch(request) : localHandler(request);
         };
         const result = await submit();
+        if (erasureRequest) {
+          if (![202, 204, 400, 401, 403, 404, 503].includes(result.status)) return end(503);
+          if (![202, 403].includes(result.status)) {
+            await result.body?.cancel();
+            return end(result.status);
+          }
+          const payload = await readReply(result);
+          signal.throwIfAborted();
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.writeHead(result.status);
+          return res.end(payload);
+        }
         if (![200, 400, 401, 403, 404, 409, 429, 503].includes(result.status)) return end(503);
         if (!result.ok) {
           await result.body?.cancel();

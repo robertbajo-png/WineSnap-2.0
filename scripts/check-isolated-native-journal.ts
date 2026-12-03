@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createClient } from "@supabase/supabase-js";
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -9,13 +10,19 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createWindowsJournalArchive } from "../src/features/private-journal/windows-archive.server";
 import { createWindowsJournalErasure } from "../src/features/private-journal/windows-erasure.server";
-import { createWindowsJournalRuntime } from "../src/features/private-journal/windows-runtime.server";
+import {
+  createWindowsAccountErasureHandler,
+  createWindowsJournalRuntime,
+} from "../src/features/private-journal/windows-runtime.server";
 import {
   openWindowsJournalStore,
   type WindowsJournalStore,
 } from "../src/features/private-journal/windows-store.server";
+import { runAccountErasure } from "../supabase/functions/_shared/privacyErasure";
+import { createHandler as createPrivacyMaintenance } from "../supabase/functions/privacy-maintenance/handler";
 import { isolatedPlanningBackend } from "./lib/isolated-planning-backend.mjs";
 import { openDev11Loopback } from "./lib/owned-dev11-loopback.mjs";
+import { createNativeErasureCommands } from "./lib/owned-native-journal-erasure.mjs";
 import { verifyPrivateJournalBrowser } from "./lib/private-journal-browser.mjs";
 import { openPrivateJournalExportFixture } from "./lib/private-journal-export-fixture.mjs";
 
@@ -186,14 +193,16 @@ try {
   assert.equal(report.isolatedMigrationsApplied, 42);
   const owner = await backend.createAccount("owner");
   const peer = await backend.createAccount("peer");
+  const ordinary = await backend.createAccount("unmarked");
   const fixtureRun = /^planning-owner-([a-f0-9]{16})@example\.test$/.exec(owner.email)?.[1];
   assert.ok(fixtureRun);
   const token = await login(owner);
   const peerToken = await login(peer);
+  const ordinaryToken = await login(ordinary);
   report.phase = "erasure_guards";
   await sql(await readFile(archiveFree, "utf8"));
   await sql(
-    `INSERT INTO winesnap_native_erasure.binding (owner) VALUES ('${owner.id}'); NOTIFY pgrst, 'reload schema';`,
+    `INSERT INTO winesnap_native_erasure.binding (owner, installation) VALUES ('${owner.id}', '${installation}'); NOTIFY pgrst, 'reload schema';`,
   );
   await assert.rejects(sql(`SELECT public.request_account_erasure('${owner.id}');`));
   await assert.rejects(sql(`DELETE FROM auth.users WHERE id='${owner.id}';`));
@@ -202,6 +211,15 @@ try {
     await sql(`SELECT count(*) FROM public.privacy_erasure_receipts WHERE user_id='${owner.id}';`),
     "0",
   );
+  assert.equal(
+    await sql(`BEGIN;
+    DROP SCHEMA winesnap_native_erasure CASCADE;
+    DO $$ BEGIN PERFORM public.request_account_erasure('${owner.id}'); END $$;
+    SELECT public.claim_account_erasure('${owner.id}');
+    ROLLBACK;`),
+    "t",
+  );
+  report.ordinaryWorkerSafeWithoutNativeSchema = true;
 
   relay = createServer((req, res) => {
     void (async () => {
@@ -234,6 +252,40 @@ try {
   const address = relay.address();
   assert.ok(address && typeof address !== "string");
   const authOrigin = `http://127.0.0.1:${address.port}`;
+  const admin = createClient(authOrigin, backend.serviceRole, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      async fetch(input, init) {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        assert.equal(url.origin, authOrigin);
+        const path = url.pathname.match(/^\/(auth|rest)\/v1(\/[a-zA-Z0-9_./-]+)$/);
+        assert.ok(path);
+        return backend.request(path[1], path[2] + url.search, {
+          method: request.method,
+          headers: Object.fromEntries(request.headers),
+          body: request.body ? await request.text() : undefined,
+        });
+      },
+    },
+  });
+  const cron = randomBytes(32).toString("hex");
+  const maintenance = createPrivacyMaintenance({
+    admin: () => admin,
+    erase: runAccountErasure,
+    env: (key) => (key === "PRIVACY_CRON_SECRET" ? cron : "true"),
+  });
+  async function ordinaryMaintenance() {
+    const response = await maintenance(
+      new Request(authOrigin + "/api/privacy/privacy-maintenance", {
+        method: "POST",
+        headers: { authorization: `Bearer ${cron}`, "content-type": "application/json" },
+        body: '{"execute":true}',
+      }),
+    );
+    assert.equal(response.status, 200);
+    return (await response.json()).completed;
+  }
 
   report.phase = "private_native_storage";
   native("$null=New-OwnedJournalDirectory $env:FIXTURE_DIR", directory);
@@ -268,11 +320,42 @@ try {
   const dormant = createWindowsJournalRuntime({ ...isolated, enabled: false });
   assert.equal((await dormant()).status, 404);
   const runtime = createWindowsJournalRuntime(isolated);
+  const commands = createNativeErasureCommands({
+    pin: backend.journalJobPin(installation),
+    installation,
+    owner: owner.id,
+    isolated: true,
+  });
+  let queueAvailable = true;
+  let acknowledgement: "unavailable" | "response_lost" | "normal" = "unavailable";
+  const erasure = createWindowsJournalErasure({
+    owner: owner.id,
+    currentStore: () => store,
+    async queue(actor, operation) {
+      assert.equal(store!.command(actor, { action: "read" }).status, 403);
+      if (!queueAvailable) throw new Error("Synthetic receipt outage");
+      return commands.queue(actor, operation);
+    },
+    async acknowledgePurge(actor, operation) {
+      assert.equal(store!.erasureState(actor)?.purged, true);
+      if (acknowledgement === "unavailable") return false;
+      const confirmed = await commands.acknowledgePurge(actor, operation);
+      if (confirmed && acknowledgement === "response_lost")
+        throw new Error("Synthetic lost acknowledgement");
+      return confirmed;
+    },
+  });
+  const eraseAccount = createWindowsAccountErasureHandler({
+    ...isolated,
+    owner: owner.id,
+    erasure,
+  });
   exports = await openPrivateJournalExportFixture(out);
   let revokeOnWrite = false;
   bridge = await openDev11Loopback({
     proof,
     localHandler: runtime,
+    eraseAccount,
     pageOrigin,
     port: 0,
     writeExport: (bytes, options) =>
@@ -286,11 +369,16 @@ try {
   });
   const bridgeAddress = bridge.address();
   assert.ok(bridgeAddress && typeof bridgeAddress !== "string");
-  const call = (path: "journal" | "export", account: string, body: object) =>
+  const call = (
+    path: "journal" | "export" | "account-erasure",
+    account: string,
+    body: object,
+    origin = pageOrigin,
+  ) =>
     fetch(`http://127.0.0.1:${bridgeAddress.port}/api/dev11/${path}`, {
       method: "POST",
       headers: {
-        Origin: pageOrigin,
+        Origin: origin,
         Authorization: `Bearer ${account}`,
         "Content-Type": "application/json",
       },
@@ -353,6 +441,26 @@ try {
   await exports.read(receipt.file);
   report.localAuthAndProtectedExportPassed = true;
 
+  report.phase = "erasure_authorization";
+  const deletion = { action: "delete_account", confirm: "delete_account" };
+  assert.equal(
+    (await call("account-erasure", token, deletion, "https://example.invalid")).status,
+    404,
+  );
+  assert.equal((await call("account-erasure", token, { ...deletion, owner: peer.id })).status, 400);
+  assert.equal((await call("account-erasure", ordinaryToken, deletion)).status, 401);
+  assert.equal((await call("account-erasure", peerToken, deletion)).status, 204);
+  await sql(
+    `UPDATE auth.users SET last_sign_in_at=now() - interval '20 minutes' WHERE id='${owner.id}';`,
+  );
+  const stale = await call("account-erasure", token, deletion);
+  assert.equal(stale.status, 403);
+  assert.deepEqual(await stale.json(), { error: "reauthentication_required" });
+  await sql(`UPDATE auth.users SET last_sign_in_at=now() WHERE id='${owner.id}';`);
+  assert.equal((await erasure.retry()).queued, false);
+  assert.equal(store.erasureState(owner.id), undefined);
+  report.boundErasureAuthorizationPassed = true;
+
   if (browser) {
     report.phase = "native_browser";
     const before = store.command(owner.id, { action: "read" });
@@ -374,6 +482,7 @@ try {
       handler: runtime,
       proof,
       report,
+      eraseAccount,
       maintenance: {
         hold: async () => store!.setHold(true),
         release: async () => store!.setHold(false),
@@ -381,37 +490,59 @@ try {
       },
     });
     assert.equal(report.isolatedBrowserPassed, true);
+    assert.equal(report.profileRequestedNativeErasure, true);
+  } else {
+    queueAvailable = false;
+    assert.equal((await call("account-erasure", token, deletion)).status, 503);
+    assert.equal(store.command(owner.id, { action: "read" }).status, 403);
+    assert.equal(await ordinaryMaintenance(), 0);
+    store.close();
+    store = open(owner.id, false);
+    queueAvailable = true;
+    assert.deepEqual(await erasure.retry(), { queued: true, readyForAuthDeletion: false });
+    report.unqueuedHoldRetriedAfterRestart = true;
   }
 
   report.phase = "durable_erasure_retry";
-  const erase = createWindowsJournalErasure({
-    store,
-    async queue(actor, operation) {
-      assert.equal(actor, owner.id);
-      assert.match(operation, /^[a-f0-9-]{36}$/);
-      return (
-        (await sql(`SELECT winesnap_native_erasure.queue('${owner.id}', '${operation}');`)) === "t"
-      );
-    },
-    async acknowledgePurge(actor, operation) {
-      assert.equal(actor, owner.id);
-      assert.match(operation, /^[a-f0-9-]{36}$/);
-      await assert.rejects(sql(`DELETE FROM auth.users WHERE id='${owner.id}';`));
-      return (
-        (await sql(
-          `SELECT winesnap_native_erasure.purge_confirmed('${owner.id}', '${operation}');`,
-        )) === "t"
-      );
-    },
+  const operation = store.erasureState(owner.id);
+  assert.ok(operation?.purged && !operation.acknowledged);
+  const wrongInstallation = randomUUID();
+  const wrongCommands = createNativeErasureCommands({
+    pin: backend.journalJobPin(wrongInstallation),
+    installation: wrongInstallation,
+    owner: owner.id,
+    isolated: true,
   });
-  assert.deepEqual(await erase(owner.id), { queued: true, readyForAuthDeletion: true });
+  assert.equal(await wrongCommands.queue(owner.id, operation.id), false);
+  assert.equal(await wrongCommands.acknowledgePurge(owner.id, operation.id), false);
+  assert.equal(await commands.queue(owner.id, randomUUID()), false);
+  assert.equal(await commands.acknowledgePurge(peer.id, operation.id), false);
   assert.equal((await call("journal", token, { action: "read" })).status, 401);
-  await sql(`DELETE FROM auth.users WHERE id='${owner.id}';`);
+  assert.equal(await sql(`SELECT public.privacy_account_active('${owner.id}');`), "f");
+  await assert.rejects(sql(`DELETE FROM auth.users WHERE id='${owner.id}';`));
+  await assert.rejects(sql(`UPDATE auth.users SET deleted_at=now() WHERE id='${owner.id}';`));
+  await sql(`SELECT public.request_account_erasure('${ordinary.id}');`);
+  assert.equal(await ordinaryMaintenance(), 1);
+  assert.equal(
+    await sql(`SELECT attempts FROM public.account_erasure_jobs WHERE user_id='${owner.id}';`),
+    "0",
+  );
+  assert.equal(await sql(`SELECT count(*) FROM auth.users WHERE id='${ordinary.id}';`), "0");
+  assert.equal(await sql(`SELECT count(*) FROM auth.users WHERE id='${owner.id}';`), "1");
+  report.ordinaryWorkerWaitedForPurge = true;
+  acknowledgement = "response_lost";
+  assert.deepEqual(await erasure.retry(), { queued: true, readyForAuthDeletion: false });
+  assert.equal(await ordinaryMaintenance(), 1);
   assert.equal(await sql(`SELECT count(*) FROM auth.users WHERE id='${owner.id}';`), "0");
   assert.equal(await sql(`SELECT count(*) FROM auth.users WHERE id='${peer.id}';`), "1");
   store.close();
   store = open(owner.id, false);
+  acknowledgement = "normal";
+  assert.deepEqual(await erasure.retry(), { queued: true, readyForAuthDeletion: true });
+  assert.equal(store.erasureState(owner.id)?.acknowledged, true);
+  assert.equal(await ordinaryMaintenance(), 0);
   assert.equal(store.command(owner.id, { action: "read" }).status, 403);
+  assert.equal((await call("journal", token, { action: "read" })).status, 401);
   report.erasureAndRestartPassed = true;
   report.phase = "complete";
   report.completed = true;

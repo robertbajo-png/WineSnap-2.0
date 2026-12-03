@@ -21,6 +21,7 @@ export const publicEnvironmentKeys = [
   "VITE_PANTRY_ENABLED",
   "VITE_RECIPE_NUTRITION_ENABLED",
   "VITE_PRIVATE_JOURNAL_ENABLED",
+  "VITE_OWNED_NATIVE_ERASURE_ENABLED",
   "VITE_PILOT_UI_ENABLED",
   "VITE_PRIVACY_LEGAL_BASIS",
   "VITE_PRIVACY_RETENTION",
@@ -47,6 +48,7 @@ export function independentEnvironment(mode: string, input: Record<string, strin
       VITE_PANTRY_ENABLED: "false",
       VITE_RECIPE_NUTRITION_ENABLED: String(journalCheck),
       VITE_PRIVATE_JOURNAL_ENABLED: String(journalCheck),
+      VITE_OWNED_NATIVE_ERASURE_ENABLED: String(journalCheck),
       VITE_PILOT_UI_ENABLED: String(journalCheck),
     };
   }
@@ -66,6 +68,14 @@ export function independentEnvironment(mode: string, input: Record<string, strin
       values.VITE_RECIPE_NUTRITION_ENABLED !== "true")
   )
     throw new Error("Private journal requires the owned Windows nutrition build");
+  if (
+    values.VITE_OWNED_NATIVE_ERASURE_ENABLED === "true" &&
+    (values.VITE_OWNED_BACKEND_ENABLED !== "true" ||
+      values.VITE_LOCAL_AI_ENABLED !== "true" ||
+      values.VITE_OWNED_PUBLIC_ORIGIN ||
+      values.VITE_PRIVACY_CONTROLS_ENABLED !== "true")
+  )
+    throw new Error("Native account erasure requires the private Windows operations build");
   if (
     values.VITE_PILOT_UI_ENABLED === "true" &&
     (values.VITE_OWNED_BACKEND_ENABLED !== "true" || values.VITE_COOKING_CORE_ENABLED !== "true")

@@ -96,9 +96,10 @@ installation or activation. The native store, bodyless Auth boundary,
 protected export, erasure guard, restart and mobile-width browser tests
 passed in the disposable fixture. The separate encrypted native archive
 also passed with selective recovery and no installed job. Normal erasure
-entry and retry wiring, scheduled delivery and rollback, real notice/version
-and installed host protection remain open. Do not use a fixture as the installed route. The separate
-Android test APK exercises the login preview only; see
+entry and interrupted retry passed with fixture Profile, GoTrue and the
+ordinary worker. Scheduled delivery and rollback, real notice/version and
+installed host protection remain open. Do not use a fixture as the
+installed route. The separate Android test APK exercises the login preview only; see
 `docs/android-emulator-preview.md`.
 Both running containers route core capture to WSL even with zero soft limits
 on the sampled web and database processes. The documented default directory

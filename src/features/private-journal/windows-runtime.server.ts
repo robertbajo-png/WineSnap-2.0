@@ -1,15 +1,29 @@
 import { z } from "zod";
+import { recentSignIn } from "../../../supabase/functions/_shared/privacy";
 import { uuid } from "./domain";
-import { createJournalHandler, journalUnavailable } from "./handler.server";
+import {
+  createJournalHandler,
+  journalBearer,
+  journalProofCheck,
+  journalResponseHeaders,
+  journalUnavailable,
+  readJournalJson,
+} from "./handler.server";
 import { isJournalFixtureAccount, journalNoticeScope } from "./notice";
+import type { createWindowsJournalErasure } from "./windows-erasure.server";
 import type { WindowsJournalStore } from "./windows-store.server";
 
 const identitySchema = z.object({
   id: uuid,
   email: z.string().optional(),
+  last_sign_in_at: z.string().nullish(),
   app_metadata: z.record(z.string(), z.unknown()).optional(),
 });
 const loopback = /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/;
+const deletion = z.strictObject({
+  action: z.literal("delete_account"),
+  confirm: z.literal("delete_account"),
+});
 
 async function boundedIdentityReply(response: Response) {
   if (
@@ -40,27 +54,24 @@ async function boundedIdentityReply(response: Response) {
   }
 }
 
-export function createWindowsJournalRuntime({
-  enabled = false,
-  fixtureBuildKey,
-  fixtureRun,
-  authOrigin,
-  anonKey,
-  proof,
-  store,
-}: {
+type IdentityConfig = {
   enabled?: boolean;
   fixtureBuildKey?: string;
   fixtureRun?: string;
   authOrigin: string;
   anonKey: string;
-  proof: string;
-  store: Pick<WindowsJournalStore, "command" | "confirm">;
-}) {
+};
+
+function fixtureIdentity({
+  enabled = false,
+  fixtureBuildKey,
+  fixtureRun,
+  authOrigin,
+  anonKey,
+}: IdentityConfig) {
   const scope = journalNoticeScope(fixtureBuildKey, fixtureRun);
   // The actual notice and delivery path are not approved. Ordinary builds cannot use this adapter.
-  if (process.platform !== "win32" || !enabled || scope?.kind !== "fixture")
-    return async () => journalUnavailable();
+  if (process.platform !== "win32" || !enabled || scope?.kind !== "fixture") return;
   if (
     !loopback.test(authOrigin) ||
     !new URL(authOrigin).port ||
@@ -79,12 +90,32 @@ export function createWindowsJournalRuntime({
     });
     return boundedIdentityReply(response);
   }
-  async function verify(token: string) {
+  async function user(token: string) {
     const parsed = identitySchema.safeParse(await get("/auth/v1/user", token));
-    if (!parsed.success || !isJournalFixtureAccount(parsed.data, run)) return;
-    if ((await get("/rest/v1/rpc/windows_journal_account_active", token)) === true)
-      return parsed.data.id;
+    if (parsed.success && isJournalFixtureAccount(parsed.data, run)) return parsed.data;
   }
+  return {
+    user,
+    active: async (token: string) =>
+      (await get("/rest/v1/rpc/windows_journal_account_active", token)) === true,
+  };
+}
+
+export function createWindowsJournalRuntime({
+  proof,
+  store,
+  ...options
+}: IdentityConfig & {
+  proof: string;
+  store: Pick<WindowsJournalStore, "command" | "confirm">;
+}) {
+  const identity = fixtureIdentity(options);
+  if (!identity) return async () => journalUnavailable();
+
+  const verify = async (token: string) => {
+    const user = await identity.user(token);
+    if (user && (await identity.active(token))) return user.id;
+  };
 
   return createJournalHandler({
     proof,
@@ -93,4 +124,54 @@ export function createWindowsJournalRuntime({
     confirm: async (owner, stamp, until, token) =>
       (await verify(token)) === owner && store.confirm(owner, stamp, until),
   });
+}
+
+export function createWindowsAccountErasureHandler({
+  proof,
+  owner,
+  erasure,
+  ...options
+}: IdentityConfig & {
+  proof: string;
+  owner: string;
+  erasure: Pick<ReturnType<typeof createWindowsJournalErasure>, "request">;
+}) {
+  const identity = fixtureIdentity(options);
+  if (!identity) return async () => journalUnavailable();
+  uuid.parse(owner);
+  const checkProof = journalProofCheck(proof);
+  return async (request: Request) => {
+    const url = new URL(request.url);
+    if (!checkProof(request) || url.pathname !== "/api/dev11/account-erasure" || url.search)
+      return journalUnavailable();
+    if (request.method !== "POST") return journalUnavailable(405);
+    const token = journalBearer(request);
+    if (!token) return journalUnavailable(401);
+    if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
+      return journalUnavailable(415);
+    try {
+      if (!deletion.safeParse(await readJournalJson(request)).success)
+        return journalUnavailable(400);
+      const user = await identity.user(token);
+      if (!user) return journalUnavailable(401);
+      if (!recentSignIn(user.last_sign_in_at ?? undefined))
+        return Response.json(
+          { error: "reauthentication_required" },
+          { status: 403, headers: journalResponseHeaders },
+        );
+      request.signal.throwIfAborted();
+      if (user.id !== owner)
+        return new Response(null, { status: 204, headers: journalResponseHeaders });
+      const result = await erasure.request(user.id);
+      // Only a durable ordinary receipt can be acknowledged as queued to the caller.
+      return result.queued
+        ? Response.json(
+            { complete: false, queued: true },
+            { status: 202, headers: journalResponseHeaders },
+          )
+        : journalUnavailable(503);
+    } catch {
+      return journalUnavailable(503);
+    }
+  };
 }

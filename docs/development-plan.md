@@ -910,6 +910,16 @@ DEV-11 or real measurements.
   cross-tab withdrawal and purge before Auth deletion. No job was installed
   and neither host-wide recovery nor the live paths were verified. See
   [archive evidence](owned-private-journal.md#native-windows-archive-verification).
+- **Native account erasure through the normal Profile flow verified:**
+  a recent synthetic sign-in could request erasure through the separate
+  Windows boundary; a stale session, unmarked account and wrong installation
+  were refused. The existing maintenance worker finished an unrelated
+  erasure but could not claim the bound owner's job until native purge.
+  Lost queue and lost acknowledgement retries recovered after reopening;
+  purge remained in force after Auth deletion. The ordinary claim also
+  worked with the excluded native schema absent in a rolled-back probe.
+  No live routing, worker or SQL changed. See
+  [erasure evidence](owned-private-journal.md#native-account-erasure-entry-and-retry).
 - **Android preview verified separately:** the disposable
   [WineSnap Test APK](android-emulator-preview.md) ran in the existing
   Android emulator and displayed the isolated sign-in screen. This did not
@@ -1008,9 +1018,8 @@ DEV-11 or real measurements.
   Quality and Database Safety passed for the source revision. No live task
   or journal infrastructure was installed.
 - Next: keep both choices off. A dormant refresh requires its own approved
-  backup, isolated restore and update window. Wire the normal erasure entry
-  and operator retry, then verify the pinned Windows package, retention
-  scheduling and rollback in isolation.
+  backup, isolated restore and update window. Verify the pinned Windows
+  package, scheduled erasure retry and retention, and rollback in isolation.
   Before real activation, verify the actual native paths, application dump
   controls and backup/sync coverage. Do not mount or reconfigure owned disks
   or put journal contents into WSL for this design.

@@ -30,7 +30,9 @@ const controlSchema = z.strictObject({
   held: z.boolean(),
   checked: expires.nullable(),
   attempt: z.strictObject({ id: uuid, at: expires, pruned: z.boolean() }).nullable(),
-  erasure: z.strictObject({ id: uuid, purged: z.boolean() }).nullable(),
+  erasure: z
+    .strictObject({ id: uuid, purged: z.boolean(), acknowledged: z.boolean().default(false) })
+    .nullable(),
 });
 const contentSchema = z.strictObject({
   goal: mealGoal.nullable(),
@@ -522,7 +524,7 @@ export function openWindowsJournalStore({
       return transaction(() => {
         const control = readControl();
         if (!control.erasure) {
-          control.erasure = { id: randomUUID(), purged: false };
+          control.erasure = { id: randomUUID(), purged: false, acknowledged: false };
           control.held = true;
           control.checked = null;
           control.attempt = null;
@@ -531,6 +533,10 @@ export function openWindowsJournalStore({
         }
         return control.erasure.id;
       });
+    },
+    erasureState(actor: string) {
+      if (actor !== owner) return;
+      return readControl().erasure ?? undefined;
     },
     purgeErasure(actor: string, id: string) {
       if (actor !== owner) return false;
@@ -545,6 +551,19 @@ export function openWindowsJournalStore({
           control.permits = [];
           renew(control);
           save({ control, content: empty() });
+        }
+        return true;
+      });
+    },
+    acknowledgeErasure(actor: string, id: string) {
+      if (actor !== owner) return false;
+      return transaction(() => {
+        const control = readControl();
+        const operation = control.erasure;
+        if (operation?.id !== id || !operation.purged) return false;
+        if (!operation.acknowledged) {
+          operation.acknowledged = true;
+          write("control", control);
         }
         return true;
       });

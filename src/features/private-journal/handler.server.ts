@@ -29,16 +29,35 @@ const returned = z.union([
 
 export const journalPaths = ["/api/dev11/journal", "/api/dev11/export"] as const;
 export const journalProofHeader = "x-winesnap-dev11-proof";
-const headers = {
+export const journalResponseHeaders = {
   "Cache-Control": "private, no-store, max-age=0",
   "CDN-Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
 };
 export function journalUnavailable(status = 404) {
-  return Response.json({ error: "private_journal_unavailable" }, { status, headers });
+  return Response.json(
+    { error: "private_journal_unavailable" },
+    { status, headers: journalResponseHeaders },
+  );
 }
 
-async function body(request: Request): Promise<unknown> {
+export function journalProofCheck(proof: string) {
+  if (!/^[a-f0-9]{64}$/.test(proof)) throw new Error("Invalid private journal boundary");
+  const expected = Buffer.from(proof, "hex");
+  return (request: Request) => {
+    const received = request.headers.get(journalProofHeader);
+    return (
+      !!received &&
+      /^[a-f0-9]{64}$/.test(received) &&
+      timingSafeEqual(Buffer.from(received, "hex"), expected)
+    );
+  };
+}
+
+export const journalBearer = (request: Request) =>
+  request.headers.get("authorization")?.match(/^Bearer ([a-zA-Z0-9._-]{20,4096})$/)?.[1];
+
+export async function readJournalJson(request: Request): Promise<unknown> {
   const reader = request.body?.getReader();
   if (!reader) return undefined;
   const chunks: Uint8Array[] = [];
@@ -73,23 +92,17 @@ export function createJournalHandler(deps: {
     token: string,
   ) => Promise<boolean>;
 }) {
-  if (!/^[a-f0-9]{64}$/.test(deps.proof)) throw new Error("Invalid private journal boundary");
-  const expectedProof = Buffer.from(deps.proof, "hex");
+  const checkProof = journalProofCheck(deps.proof);
   return async function handlePrivateJournal(request: Request) {
-    const proof = request.headers.get(journalProofHeader);
     const url = new URL(request.url);
     if (
-      !proof ||
-      !/^[a-f0-9]{64}$/.test(proof) ||
-      !timingSafeEqual(Buffer.from(proof, "hex"), expectedProof) ||
+      !checkProof(request) ||
       url.search ||
       (url.pathname !== journalPaths[0] && url.pathname !== journalPaths[1])
     )
       return journalUnavailable();
     if (request.method !== "POST") return journalUnavailable(405);
-    const token = request.headers
-      .get("authorization")
-      ?.match(/^Bearer ([a-zA-Z0-9._-]{20,4096})$/)?.[1];
+    const token = journalBearer(request);
     if (!token) return journalUnavailable(401);
     if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
       return journalUnavailable(415);
@@ -97,7 +110,9 @@ export function createJournalHandler(deps: {
     try {
       request.signal.throwIfAborted();
       const isExport = url.pathname === journalPaths[1];
-      const input = (isExport ? exportCommand : journalCommand).safeParse(await body(request));
+      const input = (isExport ? exportCommand : journalCommand).safeParse(
+        await readJournalJson(request),
+      );
       if (!input.success) return journalUnavailable(400);
       if ("reading" in input.data && !readingInWindow(input.data.reading))
         return journalUnavailable(400);
@@ -125,10 +140,10 @@ export function createJournalHandler(deps: {
       return Response.json(payload, {
         headers: isExport
           ? {
-              ...headers,
+              ...journalResponseHeaders,
               "Content-Disposition": 'attachment; filename="winesnap-privat-journal.json"',
             }
-          : headers,
+          : journalResponseHeaders,
       });
     } catch {
       return journalUnavailable(503);

@@ -50,6 +50,7 @@ export async function verifyPrivateJournalBrowser({
   proof,
   report,
   maintenance,
+  eraseAccount,
 }) {
   const root = new URL("../../", import.meta.url);
   const entry = fileURLToPath(new URL("dist/private-journal-runtime/server/index.mjs", root));
@@ -137,6 +138,7 @@ export async function verifyPrivateJournalBrowser({
     bridge = await openDev11Loopback({
       proof,
       upstream: address(upstream),
+      eraseAccount,
       pageOrigin: base,
       port: 5292,
       async writeExport(bytes, { signal, confirm }) {
@@ -214,7 +216,9 @@ export async function verifyPrivateJournalBrowser({
         try {
           if (url.origin !== gate) return await fixture.route(route);
           assert.ok(
-            ["/api/dev11/journal", "/api/dev11/export"].includes(url.pathname) && !url.search,
+            (["/api/dev11/journal", "/api/dev11/export"].includes(url.pathname) ||
+              (eraseAccount && url.pathname === "/api/dev11/account-erasure")) &&
+              !url.search,
           );
           const headers = await request.allHeaders();
           if (request.method() === "POST")
@@ -660,6 +664,27 @@ export async function verifyPrivateJournalBrowser({
       report.maintenancePausedMobileWithdrawalPassed = true;
     } else await enableJournal.waitFor();
     assert.equal(await journal.getByText("7,381 mmol/L").count(), 0);
+    if (eraseAccount) {
+      stage("browser_normal_account_erasure");
+      await other.goto(base + "/me", { waitUntil: "domcontentloaded" });
+      await other.getByRole("button", { name: "Radera mitt konto", exact: true }).click();
+      const dialog = other.getByRole("alertdialog");
+      await dialog.getByRole("checkbox", { name: "Jag vill genomföra åtgärden" }).check();
+      const [receipt] = await Promise.all([
+        other.waitForResponse(
+          (response) =>
+            response.url() === gate + "/api/dev11/account-erasure" &&
+            response.request().method() === "POST",
+        ),
+        dialog.getByRole("button", { name: "Radera kontot", exact: true }).click(),
+      ]);
+      assert.equal(receipt.status(), 202);
+      assert.deepEqual(await receipt.json(), { complete: false, queued: true });
+      await other
+        .getByText("Raderingen är begärd och fortsätter i bakgrunden.", { exact: true })
+        .waitFor();
+      report.profileRequestedNativeErasure = true;
+    }
     await context.close();
     const noAccess = await login(peer, 390);
     await noAccess.panel

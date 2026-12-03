@@ -632,11 +632,47 @@ desktop layouts, protected export, cross-tab withdrawal, purge before
 Auth removal and denial after restart. Both fixtures cleaned up. This
 did not simulate an OS reboot, attest a restored host, or install a job.
 
-The pending owned delivery must still wire the regular erasure entry and
-operator retry, pin the Windows package, rehearse scheduled invocation
-and verify rollback. Review the actual Windows path, dump/backup coverage
-and notice separately before considering real activation. Do not recover
-the journal from a whole-host backup or fall back to the old SQL path.
+### Native Account Erasure Entry and Retry
+
+In the isolated Windows browser build, the ordinary Profile deletion
+dialog sends the confirmed request to the exact Windows loopback bridge.
+The bridge checks the existing recent-login requirement against local
+GoTrue; it never accepts an owner ID from the browser. The browser may
+continue on the ordinary path only after the bridge verifies the session
+and explicitly identifies an unbound account. Outage, refusal and an
+unknown session do not cause fallback for the bound owner. Reset and
+standard export do not use this route. The installed build is unchanged.
+
+The coordinator writes an irreversible local erasure hold before queuing
+an ordinary receipt. It reports queued only after the ordinary receipt
+exists. The privileged Windows adapter sends only the pinned installation,
+owner and operation IDs, not journal contents. The same receipt gates
+the existing worker's claim and the Auth hard/soft deletion triggers
+until Windows has purged journal content and permits. A retry can only
+continue a recorded hold. Pending or acknowledged erasure never reopens
+journal access. An operation marker in the excluded native schema is
+bound to the installation, survives Auth deletion and makes a lost
+acknowledgement retryable. It holds no measurements or goal values.
+
+The isolated 42-migration browser run exercised the real Profile
+confirmation and queued receipt, recent sign-in, peer and installation
+isolation, protected export and cross-tab withdrawal. The ordinary
+maintenance handler could erase an unrelated synthetic account while
+the owner was still blocked, then erased the owner through GoTrue only
+after the verified purge. Replaying a lost acknowledgement after reopening
+the journal did not recreate the account or reopen access. A separate
+run covered losing the queue before any ordinary receipt and retrying
+after restart. Both runs cleaned up. Within a rolled-back disposable
+transaction the ordinary claim still worked without the excluded native
+schema; this is not a host rollback or a deployed worker test.
+
+Next: pin the Windows package, rehearse scheduled retry and archive
+invocation and verify rollback. Do not enable the browser route in an
+installed build without its verified coordinator and database fence.
+An eventual rollback must preserve any accepted erasure and must not drop
+the fence around an uncleared journal. Review the actual Windows path,
+dump/backup coverage and notice before considering real activation. Do
+not recover the journal from a whole-host backup or use the old SQL path.
 
 ### Application Crash Capture
 

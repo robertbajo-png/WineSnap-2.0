@@ -274,7 +274,8 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
     let acknowledgments = 0;
     const erase = () =>
       createWindowsJournalErasure({
-        store: f.store,
+        owner: f.owner,
+        currentStore: () => f.store,
         async queue(actor, operation) {
           uid ??= operation;
           expect(operation).toEqual(uid);
@@ -289,15 +290,19 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
           acknowledgments++;
           return ackAvailable;
         },
-      })(f.owner);
-    expect(await erase()).toEqual({ queued: false, readyForAuthDeletion: false });
+      });
+    expect(await erase().retry()).toEqual({ queued: false, readyForAuthDeletion: false });
+    expect(f.store.erasureState(f.owner)).toBeUndefined();
+    expect(await erase().request(f.peer)).toEqual({ queued: false, readyForAuthDeletion: false });
+    expect(await erase().request(f.owner)).toEqual({ queued: false, readyForAuthDeletion: false });
     expect(acknowledgments).toBe(0);
     f.reopen();
     queueAvailable = true;
-    expect(await erase()).toEqual({ queued: true, readyForAuthDeletion: false });
+    expect(await erase().retry()).toEqual({ queued: true, readyForAuthDeletion: false });
     f.reopen();
     ackAvailable = true;
-    expect(await erase()).toEqual({ queued: true, readyForAuthDeletion: true });
+    expect(await erase().retry()).toEqual({ queued: true, readyForAuthDeletion: true });
+    expect(await erase().retry()).toEqual({ queued: true, readyForAuthDeletion: true });
     expect(acknowledgments).toBe(2);
     expect(f.store.purgeErasure(f.owner, randomUUID())).toBe(false);
     expect(f.store.holdErasure(f.peer)).toBeUndefined();
