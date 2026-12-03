@@ -450,3 +450,9 @@ verified the owner and peer boundary, separate choices, protected export
 and withdrawal during the hold using synthetic accounts. These are
 application controls in a test viewer, not new evidence about Windows
 diagnostic transmission, orphaned profiles, copies or a reviewed legal basis.
+
+The [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
+adds a verified retry after an observed group exit. It leaves an unknown
+profile held and is not evidence that a profile can be retired safely after
+the host disappears before recording the event. The applicable decisions on
+crash handling, independent copies, rights and consent remain open.

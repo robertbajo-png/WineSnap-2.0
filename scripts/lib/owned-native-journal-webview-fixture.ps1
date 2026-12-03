@@ -7,6 +7,7 @@ $report = [ordered]@{
   vendorUploadEvaluated=$false; systemCrashCaptureEvaluated=$false; backupCoverageEvaluated=$false
 }
 $form = $null; $controller = $null; $proxy = $null; $browser = $null
+$browserExit = @{events=0; id=0; kind=$null}
 
 function Wait-ViewerCondition([scriptblock]$Condition) {
   $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -15,6 +16,16 @@ function Wait-ViewerCondition([scriptblock]$Condition) {
     [Windows.Forms.Application]::DoEvents()
     Start-Sleep -Milliseconds 20
   }
+}
+
+function Confirm-ViewerShutdown {
+  if (-not $browser -or -not $report.runtimeAndProfileVerified) { return }
+  Wait-ViewerCondition { $browserExit.events -gt 0 -and $browser.HasExited }
+  if ($browserExit.events -ne 1 -or $browserExit.id -ne $browser.Id -or $browserExit.kind -cne 'Normal') {
+    throw 'The verified browser group did not report normal shutdown.'
+  }
+  $report.browserExitVerified = $true
+  $report.browserGroupExitKind = 'Normal'
 }
 
 function Assert-NoWebViewOverrides {
@@ -71,6 +82,10 @@ try {
   if ([IO.Path]::GetDirectoryName($root) -ine $out -or [IO.Path]::GetFileName($root) -cnotmatch '^dev11-webview-[a-f0-9]{12}$' -or
     -not [Console]::IsOutputRedirected -or $env:DOTNET_EnableDiagnostics -cne '0' -or
     [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { throw 'Unapproved fixture scope.' }
+  if (Test-Path -LiteralPath (Join-Path $root 'retired.dpapi')) {
+    $report.phase = 'retired_fixture'
+    throw 'A retired test profile cannot be opened again.'
+  }
   if ($ApplicationFixture) {
     if ($ExerciseFailure -or -not [Console]::IsInputRedirected) { throw 'Application fixture only accepts private input.' }
     $line = [Console]::ReadLine()
@@ -154,6 +169,11 @@ public static class WineSnapWebViewCommandLine {
   $opening = [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync($installed.FullName, $profile, $options)
   Wait-ViewerCondition { $opening.IsCompleted }
   $environment = $opening.GetAwaiter().GetResult()
+  $environment.add_BrowserProcessExited({ param($sender, $event)
+    $browserExit.events += 1
+    $browserExit.id = $event.BrowserProcessId
+    $browserExit.kind = $event.BrowserProcessExitKind.ToString()
+  })
   if ($environment.BrowserVersionString -cne $installed.Name -or
     [IO.Path]::TrimEndingDirectorySeparator($environment.UserDataFolder) -ine $profile) { throw 'Unexpected runtime destination.' }
   $report.runtimeVersion = $environment.BrowserVersionString
@@ -277,8 +297,7 @@ public static class WineSnapWebViewCommandLine {
   $report.phase = 'stopping'
   $controller.Close()
   $controller = $null
-  Wait-ViewerCondition { $browser.HasExited }
-  $report.browserExitVerified = $true
+  Confirm-ViewerShutdown
   $report.phase = 'complete'
   $report.completed = $true
 } catch {
@@ -288,10 +307,7 @@ public static class WineSnapWebViewCommandLine {
 } finally {
   try {
     if ($controller) { $controller.Close() }
-    if ($browser) {
-      Wait-ViewerCondition { $browser.HasExited }
-      $report.browserExitVerified = $true
-    }
+    if (-not $report.browserExitVerified) { Confirm-ViewerShutdown }
   } catch { $report.browserExitVerified = $false }
   finally {
     if ($form) { $form.Dispose() }

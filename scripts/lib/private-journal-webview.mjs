@@ -61,6 +61,7 @@ async function runViewer({ proxyPort, viewerProof, account, step, report }) {
   report.webviewStep = step;
   report.webviewPhase = /^[a-z_]{1,60}$/.test(result.phase ?? "") ? result.phase : "unknown";
   report.webviewFixtureCleaned = result.fixtureCleaned === true;
+  report.webviewNormalGroupExit = result.browserGroupExitKind === "Normal";
   if (code !== 0 && /^0x[0-9a-f]{8}$/i.test(result.failureCode ?? ""))
     report.webviewFailureCode = result.failureCode;
   assert.equal(code, 0);
@@ -71,6 +72,8 @@ async function runViewer({ proxyPort, viewerProof, account, step, report }) {
   assert.equal(result.runtimeAndProfileVerified, true);
   assert.equal(result.externalDebuggerRequested, false);
   assert.equal(result.browserExitVerified, true);
+  assert.equal(result.browserGroupExitKind, "Normal");
+  assert.equal(result.retirement, "removed");
   assert.equal(result.fixtureCleaned, true);
   assert.equal(result.failureFolder, "owner_system_acl_observed");
   return result;

@@ -1059,12 +1059,52 @@ actual accessible checkbox button; a separate page-hide assertion initially
 read a detached DOM node. The final complete run corrected the fixture,
 not the app. No protection or general timeout was changed.
 
-Before a separate local launch, verify how a future real profile and any
-abandoned profiles are retired, what Windows capture and independent copy
-tools cover, and what the reviewed notice discloses. A synthetic app pass
-does not attest installed binding, physical mobile use, diagnostic uploads
-or backup exclusions. Do not fall back to ordinary Chrome for real journal
-values.
+Before a separate local launch, verify the retirement of an actual profile
+after an unobserved shutdown, what Windows capture and independent copy tools
+cover, and what the reviewed notice discloses. A synthetic app pass does not
+attest installed binding, physical mobile use, diagnostic uploads or backup
+exclusions. Do not fall back to ordinary Chrome for real journal values.
+
+### Deferred WebView2 Profile Retirement
+
+```powershell
+pwsh -NoProfile -File scripts/check-owned-native-journal-webview-retirement.ps1
+```
+
+The fixture now uses Microsoft's [WebView2 group-exit event](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2environment.browserprocessexited?view=webview2-dotnet-1.0.4022.49)
+for the verified browser ID, together with the browser process handle and
+the terminated worker. Closing the controller or losing a PID alone does
+not qualify. Only a verified normal exit, or a setup failure before any
+worker dispatch, can create a retirement receipt. It is DPAPI-sealed for
+the Windows owner, the exact generated path and the [Windows volume and file ID](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_info)
+of the same directory opened before launch. The worker refuses to open a
+retired directory.
+
+The normal runner removes its own fixture. A later process can retry an
+exact generated ID with `check-owned-native-journal-webview.ps1 -RecoverFixture <id>`.
+It uses the same operation lock as the launcher and does not search for
+profiles. It holds a profile without a valid receipt and checks the tree for
+redirected paths before removing anything. The receipt is kept through
+failed descendant deletions. If interrupted after the receipt is removed
+but before the final empty directory is removed, an unmarked empty shell
+may remain and is not treated as verified.
+
+**December 3 synthetic result:** a standalone viewer exited normally and
+left its protected fixture on purpose. Reopening it was refused. A new
+PowerShell process kept the unknown fixture and a copied receipt in a
+different directory untouched, returned `busy` with the operation lock
+held and refused a junction before deleting any item. A locked file
+preserved retryable cleanup; after release a new process removed the
+verified directory and an absent retry was harmless. Replaying the original
+receipt at the same path with a new directory ID failed. All rehearsal
+fixtures were removed. Normal close, the controlled pre-navigation error
+and all three authenticated synthetic viewer profiles still passed.
+
+This rehearses recovery after a confirmed group exit, not a crash, reboot,
+process kill or loss of the host before it writes a receipt. It does not
+attest OS dump behavior, diagnostic upload or independent copies. An
+unverified profile remains protected and ineligible for automatic removal;
+never apply this test helper to a real browser profile or installed path.
 
 ## Guarded Delivery And Rollback
 

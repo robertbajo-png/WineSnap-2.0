@@ -1085,6 +1085,12 @@ DEV-11 or real measurements.
   and Profile erasure passed. All fixture resources were removed. The
   previous Playwright journey and standalone viewer controls still passed.
   No installed binding, real measurements, host crash or copy settings changed.
+- **Deferred test-profile retirement passed:** the [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
+  recovered the exact protected profile in a new process after a matched
+  WebView2 shutdown and a sealed receipt. It held an unverified profile,
+  kept a locked removal retryable and refused redirected or substituted
+  directories. This is post-shutdown recovery, not proof after loss of
+  the host before the receipt.
 - Next: keep both choices off. A dormant refresh has an isolated rollback
   proof, but still requires separate approval, a fresh ordinary backup
   and its exact isolated restore. Do not install a synthetic host or
@@ -1093,8 +1099,8 @@ DEV-11 or real measurements.
   is tested in source but no reviewed real-use identity is enrolled.
   Carry forward the tested viewer boundary for a separately reviewed local
   launch; do not fall back to the tested Chrome mode.
-  Before real activation, verify Windows crash handling, abandoned-profile
-  retirement and independent backup/sync scope. Recheck the exact
+  Before real activation, verify Windows crash handling, review retirement
+  after an unobserved interruption and verify independent backup/sync scope. Recheck the exact
   native directories after separately approved setup; ancestor evidence
   cannot verify their permissions. Do not mount or reconfigure owned disks
   or put journal contents into WSL for this design.
