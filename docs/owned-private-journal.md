@@ -855,15 +855,69 @@ roots and this user's File History, not proof of snapshot, disk-image,
 third-party, portable-copy or future sync exclusions. Confirm the actual
 paths again at activation review and identify any independent backup scope.
 
-Combine the next approved read-only Windows checks in one session: collect
-the volume-scoped VSS result and try to match the active guest data and swap
-devices to exact Windows files. Check protection for any newly resolved
-backing or differential-storage volume. An unavailable or indirect result
-stays unknown. This scope authorizes no configuration changes, test crash,
-disconnection, copy, archive, installation or activation. It requires its
-own owner approval before an elevated prompt is opened.
+The subsequent [December 3 elevated review](#december-3-elevated-combined-result)
+covered VSS placement and could not match the live guest disks to Windows
+files. Do not retry those unchanged queries to advance the native design.
+Neither evidence set authorizes configuration changes, a test crash, copying,
+installation or activation.
 
 The installed journal stayed dormant and the connector stayed paused.
+
+### Native Windows Candidate Host Preflight
+
+Run [the read-only Windows probe](../scripts/check-owned-native-journal-host.ps1)
+from the local repository:
+
+```powershell
+pwsh -NoProfile -File scripts/check-owned-native-journal-host.ps1
+```
+
+It does not open the normal backend, installed journal data, keys, dumps,
+backup files or browser data. It emits only a redacted snapshot of directory,
+ACL, volume, Windows Error Reporting (WER) and File History metadata. It grants
+no approval and does not create the candidate paths or require another
+elevation prompt.
+
+The proposed store, store key and archive vault directories are `store`,
+`key` and `vault` under `%USERPROFILE%\WineSnapOwned\private-journal-native`.
+The export destination remains `%USERPROFILE%\WineSnapOwned\private-journal-exports`.
+The probe also checks the current user's temporary directory and default
+WER local dump location. It rejects links and redirected paths and uses
+the nearest existing ancestor if a destination is missing. In that case
+volume and [Cloud Files](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfgetsyncrootinfobypath)
+evidence describe the ancestor only, never the missing directory or its ACL.
+
+**December 3, standard Windows token:** none of the four candidate data or
+export directories exists. Their observed ancestor is on the Windows volume
+and outside a registered Cloud Files root. The current temporary directory
+and default local dump directory exist and report the same volume and sync
+result. Windows reports paging and a configured small system dump on that
+volume. BitLocker metadata was denied to this token and VSS metadata was
+unavailable; the separate elevated result above remains historical evidence
+about that volume, not evidence about the exact future directories.
+[File History](https://learn.microsoft.com/en-us/windows/win32/api/fhcfg/nf-fhcfg-ifhconfigmgr-loadconfiguration)
+returned configuration-file-not-found for the current user. This does not
+rule out other backup, synchronization or snapshot tools.
+
+The 64-bit WER `LocalDumps` key is present without recognized global values
+or entries for the candidate Node, PowerShell, Edge, Chrome or WebView2
+images. The 32-bit key is absent. This is not a disabled setting or a test of
+effective collection. [Local dumps are independent of ordinary WER](https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps),
+and the probe does not cover custom reporters or administrative capture.
+No crash was induced. The separate Windows fixture confirms missing leaves,
+private inheritable ACLs, inherited unverified ACLs, rejection of links and
+files, explicit Cloud Files and File History states, and a present but
+unconfigured WER key. It uses no installed paths or journal values.
+
+**Next real-use evidence:** choose and pin the exact local viewer and host
+executables and their effective dump/reporting settings. Confirm which
+independent Windows backup and sync tools cover the native directories,
+paging and diagnostic destinations, including image and snapshot behavior.
+Review the copy scope with the owner, not by inspecting existing copies.
+Recheck the exact directories and ACLs after separate, approved setup and
+before use. Keep the consent gates off while any of this is unknown. A dry
+run, a missing config or a root outside Cloud Files does not substitute for
+this review or the separate backup and restore required for dormant delivery.
 
 ## Guarded Delivery And Rollback
 

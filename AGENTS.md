@@ -122,6 +122,14 @@ No configuration change or restart is approved by the read-only scope.
 The read-only Cloud Files probe found the checked local paths outside registered
 sync roots; File History had no configuration file for this owner. Those checks
 do not cover VSS, external backup/sync or the future journal vault and export.
+The separate December 3 native Windows preflight found only the existing
+ancestor for the four candidate directories. The ancestor is outside a
+registered sync root on the Windows volume. Exact directory ACLs, effective
+app crash capture and independent copy coverage remain open. See
+`docs/owned-private-journal.md#native-windows-candidate-host-preflight`. Pin
+the viewer and host process scope and review backup coverage before asking
+for any separate path setup or activation. Do not repeat WSL backing probes
+for the native design or use this report as approval.
 The source operations SQL starts with a persistent operator hold. An isolated
 compiled runtime and native unscheduled job proved that the hold survives
 maintenance, invalidates prepared replies across release, and keeps

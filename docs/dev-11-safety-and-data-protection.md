@@ -424,3 +424,9 @@ notice bytes and version, local host binding and a separately approved
 rights and residual-risk result. Do not reuse the synthetic runtime token,
 override the notice version with an environment variable or enable either
 purpose by default.
+
+The [native Windows preflight](owned-private-journal.md#native-windows-candidate-host-preflight)
+checks the candidate paths without creating them. Its ancestor, Cloud Files,
+WER and File History observations do not verify the actual destinations,
+effective reporting or independent backup scope. Record those safeguards for
+the exact setup before approving real use.

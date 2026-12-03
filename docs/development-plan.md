@@ -1047,14 +1047,26 @@ DEV-11 or real measurements.
   All 42 migrations ran in the disposable backend and fixtures were removed.
   Quality and Database Safety passed for the source revision. No live task
   or journal infrastructure was installed.
+- **Native Windows host preflight verified read-only:** the repeatable
+  [probe](owned-private-journal.md#native-windows-candidate-host-preflight)
+  found only the existing ancestor for the proposed store, key, archive and
+  export destinations. That ancestor is outside a registered sync root on
+  the Windows volume. File History reported no configuration for this user.
+  The existing 64-bit local dump key had no recognized global values or
+  scoped image entries; this is not proof of disabled collection. Current
+  directory fixtures and negative result checks passed. Exact destination
+  ACLs, effective capture and independent copy scope remain unverified.
+  No directory was provisioned and no installed setting or data changed.
 - Next: keep both choices off. A dormant refresh has an isolated rollback
   proof, but still requires separate approval, a fresh ordinary backup
   and its exact isolated restore. Do not install a synthetic host or
   register a job. Settle the [first-use decision sheet](dev-11-safety-and-data-protection.md#first-use-decision-sheet-native-windows-journal)
   and verify host protection and rights handling separately. The binding
   is tested in source but no reviewed real-use identity is enrolled.
-  Before real activation, verify the actual native paths, application dump
-  controls and backup/sync coverage. Do not mount or reconfigure owned disks
+  Before real activation, pin the exact host and viewer and verify their
+  crash reporting and independent backup/sync scope. Recheck the exact
+  native directories after separately approved setup; ancestor evidence
+  cannot verify their permissions. Do not mount or reconfigure owned disks
   or put journal contents into WSL for this design.
   Resolve the impact review, prove the installed export destination/rights process,
   approve the actual notice and obtain separate owner approval.
