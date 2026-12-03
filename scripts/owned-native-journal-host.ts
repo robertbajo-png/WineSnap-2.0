@@ -1,0 +1,240 @@
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import type { Server } from "node:http";
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import { uuid } from "../src/features/private-journal/domain";
+import { createWindowsJournalArchive } from "../src/features/private-journal/windows-archive.server";
+import { createWindowsJournalErasure } from "../src/features/private-journal/windows-erasure.server";
+import {
+  createWindowsAccountErasureHandler,
+  createWindowsJournalRuntime,
+} from "../src/features/private-journal/windows-runtime.server";
+import { startWindowsJournalMaintenance } from "../src/features/private-journal/windows-scheduler.server";
+import {
+  openWindowsJournalStore,
+  type WindowsJournalStore,
+} from "../src/features/private-journal/windows-store.server";
+import { openDev11Loopback } from "./lib/owned-dev11-loopback.mjs";
+import { createNativeErasureCommands } from "./lib/owned-native-journal-erasure.mjs";
+import { preparePrivateJournalExportWriter } from "./lib/owned-private-journal-export.mjs";
+
+const binding = z.strictObject({
+  protocol: z.literal("winesnap-native-host-fixture-v1"),
+  installation: uuid,
+  owner: uuid,
+  authOrigin: z.string().regex(/^http:\/\/127\.0\.0\.1:[1-9]\d{4}$/),
+  anonKey: z.string().regex(/^[a-zA-Z0-9._-]{20,4096}$/),
+  fixtureRun: z.string().regex(/^[a-f0-9]{16}$/),
+  pin: z.strictObject({
+    mode: z.literal("fixture"),
+    backendId: z.string().regex(/^[a-f0-9]{32}$/),
+    journalId: uuid,
+    container: z.string().regex(/^[a-f0-9]{64}$/),
+    image: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    network: z.string().regex(/^[a-f0-9]{64}$/),
+  }),
+  initialize: z.boolean(),
+  intervalMs: z.number().int().min(2500).max(15_000),
+});
+
+const refuse = () => new Error("Native host fixture refused");
+const fromLauncher = (key: string) => {
+  const path = process.env[key] ?? "";
+  if (
+    !/^[a-z]:\\/i.test(path) ||
+    path !== resolve(path) ||
+    realpathSync.native(path).toLowerCase() !== path.toLowerCase()
+  )
+    throw refuse();
+  return path;
+};
+const reply = (data: object) => process.stdout.write(JSON.stringify(data) + "\n");
+let server: Server | undefined;
+let store: WindowsJournalStore | undefined;
+let stopMaintenance: (() => Promise<void>) | undefined;
+
+try {
+  if (
+    process.platform !== "win32" ||
+    process.argv.length !== 2 ||
+    process.stdin.isTTY ||
+    process.stdout.isTTY
+  )
+    throw refuse();
+  const root = fromLauncher("WINESNAP_NATIVE_HOST_FIXTURE_ROOT");
+  const ps = fromLauncher("WINESNAP_NATIVE_HOST_POWERSHELL");
+  const packageRoot = dirname(fileURLToPath(import.meta.url));
+  if (
+    !/^dev11-native-host-fixture-[a-f0-9]{32}$/.test(basename(root)) ||
+    dirname(root).toLowerCase() !== dirname(packageRoot).toLowerCase()
+  )
+    throw refuse();
+  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  try {
+    const input = lines[Symbol.asyncIterator]();
+    const first = await input.next();
+    if (first.done || first.value.length > 8192) throw refuse();
+    const options = binding.parse(JSON.parse(first.value));
+    const { owner, installation, pin, intervalMs } = options;
+    const port = new URL(options.authOrigin).port;
+    if (
+      pin.journalId !== installation ||
+      pin.backendId !== options.fixtureRun.repeat(2) ||
+      Number(port) < 20_000
+    )
+      throw refuse();
+    const directory = join(root, "store");
+    const vaultRoot = join(root, "vault");
+    const keyRoot = join(root, "key");
+    const exportRoot = join(root, "exports");
+    const library = join(packageRoot, "lib", "owned-private-journal-vault.ps1");
+    const archiveWorker = join(packageRoot, "run-owned-native-journal-archive.ps1");
+    const environment = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) =>
+        /^(appdata|localappdata|onedrive|onedriveconsumer|onedrivecommercial|systemroot|temp|tmp|userprofile|windir)$/i.test(
+          name,
+        ),
+      ),
+    );
+    const native = (command: string, path: string, folder: boolean) =>
+      execFileSync(
+        ps,
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          `$ErrorActionPreference='Stop'; . $env:WSJ_LIB; ${command}`,
+        ],
+        {
+          env: {
+            ...environment,
+            WSJ_LIB: library,
+            WSJ_PATH: path,
+            WSJ_FOLDER: folder ? "yes" : "no",
+            WSJ_INSTALLATION: installation,
+          },
+          windowsHide: true,
+          stdio: ["ignore", "pipe", "ignore"],
+          maxBuffer: 4096,
+          timeout: 15_000,
+        },
+      );
+    const verifyPath = (path: string, folder: boolean) => {
+      if (path !== directory && path !== exportRoot && (folder || dirname(path) !== directory))
+        throw refuse();
+      native(
+        "$null=Assert-OwnedJournalPrivate $env:WSJ_PATH ($env:WSJ_FOLDER -eq 'yes')",
+        path,
+        folder,
+      );
+    };
+    const sealed = native(
+      `
+      if (-not [Console]::IsOutputRedirected) { exit 1 }
+      $key=Open-OwnedJournalVault $env:WSJ_PATH $env:WSJ_INSTALLATION
+      try { [Console]::OpenStandardOutput().Write($key.Key,0,$key.Key.Length) }
+      finally { Close-OwnedJournalVault $key }
+    `,
+      keyRoot,
+      true,
+    );
+    try {
+      if (options.initialize === existsSync(join(directory, "journal-native.sqlite")))
+        throw refuse();
+      store = openWindowsJournalStore({
+        directory,
+        owner,
+        installation,
+        key: sealed,
+        verifyPath,
+        initialize: options.initialize,
+      });
+    } finally {
+      sealed.fill(0);
+    }
+    const archive = createWindowsJournalArchive({
+      powershell: ps,
+      worker: archiveWorker,
+      vaultRoot,
+      installation,
+      owner,
+      currentStore: () => store,
+      verifyCurrentControl: () => false,
+    });
+    const erasure = createWindowsJournalErasure({
+      ...createNativeErasureCommands({ pin, installation, owner, isolated: true, run: undefined }),
+      owner,
+      currentStore: () => store,
+    });
+    const identity = {
+      fixtureBuildKey: "sb_publishable_runtime_check_not_a_real_key",
+      fixtureRun: options.fixtureRun,
+      authOrigin: options.authOrigin,
+      anonKey: options.anonKey,
+      proof: randomBytes(32).toString("hex"),
+      enabled: true,
+    };
+    const writeExport = await preparePrivateJournalExportWriter(
+      exportRoot,
+      async (path, signal) => {
+        signal.throwIfAborted();
+        verifyPath(path, true);
+      },
+    );
+    server = await openDev11Loopback({
+      proof: identity.proof,
+      port: 0,
+      pageOrigin: "http://127.0.0.1:5291",
+      writeExport,
+      localHandler: createWindowsJournalRuntime({ ...identity, store }),
+      eraseAccount: createWindowsAccountErasureHandler({ ...identity, owner, erasure }),
+      upstream: undefined,
+    });
+    const address = server.address();
+    if (!address || typeof address === "string") throw refuse();
+    reply({ event: "ready", port: address.port });
+    stopMaintenance = startWindowsJournalMaintenance({
+      retryErasure: erasure.retry,
+      tickArchive: archive.tick,
+      intervalMs,
+      retryMs: intervalMs,
+      report: (result) => reply({ event: "maintenance", ...result }),
+    });
+    for (;;) {
+      const message = await input.next();
+      if (message.done) break;
+      const line = message.value;
+      if (line === '{"action":"stop"}') break;
+      if (line === '{"action":"fixture-release"}') {
+        // Never enabled by the installed app or exposed over HTTP.
+        store.setHold(false);
+        reply({ event: "fixture-release" });
+      } else throw refuse();
+    }
+  } finally {
+    lines.close();
+    process.stdin.destroy();
+  }
+} catch {
+  process.exitCode = 1;
+} finally {
+  try {
+    store?.setHold(true);
+  } catch {
+    process.exitCode = 1;
+  }
+  if (server?.listening) {
+    const closed = once(server, "close");
+    server.close();
+    server.closeAllConnections();
+    await closed;
+  }
+  await stopMaintenance?.();
+  store?.close();
+  if (!process.exitCode) reply({ event: "stopped" });
+}

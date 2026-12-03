@@ -1,0 +1,473 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { lstat, readFile, readdir, realpath, rmdir, unlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { homedir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { isolatedPlanningBackend } from "./lib/isolated-planning-backend.mjs";
+import {
+  journalDeliveryLabel,
+  journalExportPriorWebImage,
+} from "./lib/owned-private-journal-delivery.mjs";
+
+assert.equal(process.platform, "win32");
+const [revision, digest] = process.argv.slice(2);
+assert.ok(
+  process.argv.length === 4 && /^[a-f0-9]{40}$/.test(revision) && /^[a-f0-9]{64}$/.test(digest),
+);
+const root = await realpath(fileURLToPath(new URL("../", import.meta.url)));
+const out = await realpath(join(root, "dist"));
+assert.equal(out.toLowerCase(), join(root, "dist").toLowerCase());
+assert.ok(!/(?:^|[\\/])OneDrive[^\\/]*(?:[\\/]|$)/i.test(out));
+const bundle = join(out, "dev11-native-host-package-" + revision);
+const id = randomUUID().replaceAll("-", "");
+const fixture = join(out, "dev11-native-host-fixture-" + id);
+const clone = join(out, "dev11-native-host-probe-" + id);
+const ps = join(
+  homedir(),
+  ".cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe",
+);
+const launcher = join(root, "scripts", "run-owned-native-journal-host.ps1");
+const lib = join(root, "scripts", "lib", "owned-private-journal-vault.ps1");
+const node = await realpath(process.execPath);
+const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const nodeDigest = sha(await readFile(node));
+const installation = randomUUID();
+const origin = "http://127.0.0.1:5291";
+const report = {
+  synthetic: true,
+  phase: "verify_package",
+  installed: false,
+  productionTouched: false,
+  hostedTestTouched: false,
+};
+const backend = isolatedPlanningBackend(report, {
+  meals: true,
+  mealPhotos: true,
+  privateJournal: true,
+  journalRuntime: true,
+});
+const sql = backend.journalFixtureSql;
+let relay, host;
+
+const psEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) =>
+    /^(appdata|localappdata|onedrive|onedriveconsumer|onedrivecommercial|systemroot|temp|tmp|userprofile|windir)$/i.test(
+      key,
+    ),
+  ),
+);
+function native(code, path) {
+  execFileSync(
+    ps,
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "$ErrorActionPreference='Stop'; . $env:WSJ_LIB; " + code,
+    ],
+    {
+      env: { ...psEnv, WSJ_LIB: lib, WSJ_PATH: path, WSJ_INSTALLATION: installation },
+      cwd: root,
+      windowsHide: true,
+      timeout: 15_000,
+      stdio: "ignore",
+    },
+  );
+}
+const argumentsFor = (path) => [
+  "-NoProfile",
+  "-NonInteractive",
+  "-File",
+  launcher,
+  "-Bundle",
+  path,
+  "-Revision",
+  revision,
+  "-ManifestSha256",
+  digest,
+];
+const verify = (path) =>
+  JSON.parse(
+    execFileSync(ps, argumentsFor(path), {
+      cwd: root,
+      timeout: 30_000,
+      windowsHide: true,
+      env: psEnv,
+      stdio: ["ignore", "pipe", "ignore"],
+    }),
+  );
+
+function launch(options) {
+  const child = spawn(
+    ps,
+    [
+      ...argumentsFor(bundle),
+      "-FixtureRoot",
+      fixture,
+      "-NodePath",
+      node,
+      "-NodeSha256",
+      nodeDigest,
+    ],
+    {
+      cwd: root,
+      windowsHide: true,
+      env: psEnv,
+      stdio: ["pipe", "pipe", "ignore"],
+    },
+  );
+  let terminal;
+  const exited = new Promise((resolve) =>
+    child.once("close", (code) => {
+      terminal = { code };
+      resolve(code);
+    }),
+  );
+  child.on("error", () => {});
+  child.stdin.on("error", () => {});
+  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+  const frames = [];
+  let invalid = false;
+  lines.on("line", (line) => {
+    try {
+      if (line.length > 4096 || frames.length >= 100) throw new Error("Unbounded fixture report");
+      frames.push(JSON.parse(line));
+    } catch {
+      invalid = true;
+      child.stdin.end();
+    }
+  });
+  child.stdin.write(JSON.stringify(options) + "\n");
+  const next = async (test) => {
+    for (let count = 0; count < 400; count++) {
+      const index = frames.findIndex(test);
+      if (index >= 0) return frames.splice(0, index + 1).at(-1);
+      assert.ok(!invalid && !terminal, "Native fixture stopped unexpectedly");
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    throw new Error("Expected scheduled fixture report timed out");
+  };
+  const send = (action) => child.stdin.write(JSON.stringify({ action }) + "\n");
+  const close = async () => {
+    if (!terminal) child.stdin.end('{"action":"stop"}\n');
+    const timer = setTimeout(() => child.kill(), 40_000);
+    try {
+      return await exited;
+    } finally {
+      clearTimeout(timer);
+      lines.close();
+    }
+  };
+  return { next, send, close };
+}
+
+async function signIn(account) {
+  const response = await backend.request("auth", "/token?grant_type=password", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: account.email, password: account.password }),
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.user.id, account.id);
+  return result.access_token;
+}
+function call(port, endpoint, token, body) {
+  return fetch(`http://127.0.0.1:${port}/api/dev11/${endpoint}`, {
+    method: "POST",
+    headers: {
+      Origin: origin,
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(35_000),
+  });
+}
+async function cleanup(path, allowed, base = path) {
+  const info = await lstat(path).catch((error) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (!info) return;
+  assert.ok(info.isDirectory());
+  assert.equal((await realpath(path)).toLowerCase(), path.toLowerCase());
+  for (const name of await readdir(path)) {
+    const item = join(path, name);
+    const relativePath = relative(base, item).replaceAll("\\", "/");
+    const itemInfo = await lstat(item);
+    assert.ok(allowed(relativePath, itemInfo.isDirectory()));
+    if (itemInfo.isDirectory()) await cleanup(item, allowed, base);
+    else {
+      assert.ok(itemInfo.isFile());
+      await unlink(item);
+    }
+  }
+  await rmdir(path);
+}
+
+const packageFiles = [
+  "manifest.json",
+  "host.mjs",
+  "dev11-native-erasure.sql",
+  "run-owned-native-journal-archive.ps1",
+  "lib/owned-private-journal-vault.ps1",
+];
+try {
+  assert.equal(verify(bundle).verified, true);
+  const source = new Map([
+    ["dev11-native-erasure.sql", "config/owned-windows/dev11-native-erasure.sql"],
+    ["lib/owned-private-journal-vault.ps1", "scripts/lib/owned-private-journal-vault.ps1"],
+    ["run-owned-native-journal-archive.ps1", "scripts/run-owned-native-journal-archive.ps1"],
+  ]);
+  for (const [file, path] of source) {
+    const bytes = execFileSync("git.exe", ["cat-file", "blob", `${revision}:${path}`], {
+      cwd: root,
+      timeout: 12_000,
+      windowsHide: true,
+    });
+    assert.equal(sha(await readFile(join(bundle, file))), sha(bytes));
+  }
+  native("$null=New-OwnedJournalDirectory $env:WSJ_PATH", clone);
+  native("$null=New-OwnedJournalDirectory $env:WSJ_PATH", join(clone, "lib"));
+  for (const name of packageFiles)
+    await writeFile(join(clone, name), await readFile(join(bundle, name)), { flag: "wx" });
+  assert.equal(verify(clone).verified, true);
+  await writeFile(join(clone, "host.mjs"), "// synthetic tampering\n");
+  assert.throws(() => verify(clone), { status: 1 });
+  await writeFile(join(clone, "host.mjs"), await readFile(join(bundle, "host.mjs")));
+  await writeFile(join(clone, "extra.txt"), "fixture", { flag: "wx" });
+  assert.throws(() => verify(clone), { status: 1 });
+  await unlink(join(clone, "extra.txt"));
+  native(
+    `
+    $item=Get-Item -LiteralPath $env:WSJ_PATH
+    $acl=Get-Acl -LiteralPath $env:WSJ_PATH
+    $rule=[Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new('S-1-5-32-545'),'Read','Allow')
+    $acl.AddAccessRule($rule); [IO.FileSystemAclExtensions]::SetAccessControl($item,$acl)
+  `,
+    join(clone, "lib"),
+  );
+  assert.throws(() => verify(clone), { status: 1 });
+  report.packageBytesAndTamperRejection = true;
+
+  report.phase = "boot_disposable_backend";
+  await backend.boot();
+  assert.equal(report.isolatedMigrationsApplied, 42);
+  const owner = await backend.createAccount("owner");
+  const peer = await backend.createAccount("peer");
+  const run = /^planning-owner-([a-f0-9]{16})@example\.test$/.exec(owner.email)?.[1];
+  assert.ok(run);
+  const token = await signIn(owner);
+  const other = await signIn(peer);
+  await sql(await readFile(join(bundle, "dev11-native-erasure.sql"), "utf8"));
+  await sql(
+    `INSERT INTO winesnap_native_erasure.binding (owner,installation) VALUES ('${owner.id}','${installation}'); NOTIFY pgrst, 'reload schema';`,
+  );
+  const baseline = backend.journalDeliveryFixture(journalExportPriorWebImage);
+  await baseline.startWeb(journalExportPriorWebImage, journalDeliveryLabel);
+  assert.equal((await baseline.readWeb()).Image, journalExportPriorWebImage);
+  const services = await baseline.services();
+  relay = createServer((req, res) => {
+    void (async () => {
+      const auth = req.url === "/auth/v1/user";
+      if (
+        (!auth && req.url !== "/rest/v1/rpc/windows_journal_account_active") ||
+        req.method !== "GET" ||
+        typeof req.headers.authorization !== "string" ||
+        req.headers["content-length"] ||
+        req.headers["transfer-encoding"]
+      )
+        return res.writeHead(404).end();
+      const response = await backend.request(
+        auth ? "auth" : "rest",
+        auth ? "/user" : "/rpc/windows_journal_account_active",
+        {
+          headers: { authorization: req.headers.authorization, apikey: backend.anon },
+        },
+      );
+      res.writeHead(response.status, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      });
+      res.end(Buffer.from(await response.arrayBuffer()));
+    })().catch(() => {
+      if (!res.headersSent) res.writeHead(503);
+      res.end();
+    });
+  });
+  relay.listen(0, "127.0.0.1");
+  await once(relay, "listening");
+  native(
+    `
+    $null=New-OwnedJournalDirectory $env:WSJ_PATH
+    $null=New-OwnedJournalDirectory (Join-Path $env:WSJ_PATH 'store')
+    $null=New-OwnedJournalDirectory (Join-Path $env:WSJ_PATH 'exports')
+    Initialize-OwnedJournalVault (Join-Path $env:WSJ_PATH 'key') $env:WSJ_INSTALLATION
+    Initialize-OwnedJournalVault (Join-Path $env:WSJ_PATH 'vault') $env:WSJ_INSTALLATION -Native
+  `,
+    fixture,
+  );
+  const options = {
+    protocol: "winesnap-native-host-fixture-v1",
+    owner: owner.id,
+    installation,
+    fixtureRun: run,
+    pin: backend.journalJobPin(installation),
+    anonKey: backend.anon,
+    authOrigin: `http://127.0.0.1:${relay.address().port}`,
+    intervalMs: 6500,
+    initialize: true,
+  };
+  report.phase = "scheduled_archive";
+  host = launch(options);
+  const { port } = await host.next((message) => message.event === "ready");
+  await host.next((message) => message.event === "maintenance" && message.healthPublished);
+  const alreadyRunning = launch({ ...options, initialize: false });
+  assert.equal(await alreadyRunning.close(), 1);
+  report.duplicateHostRefused = true;
+  const read = () => call(port, "journal", token, { action: "read" });
+  const held = await read();
+  assert.equal(held.status, 200);
+  assert.equal((await held.json()).maintenancePaused, true);
+  assert.equal((await call(port, "journal", other, { action: "read" })).status, 401);
+  host.send("fixture-release");
+  await host.next((m) => m.event === "fixture-release");
+  assert.equal((await (await read()).json()).maintenancePaused, true);
+  await host.next((m) => m.event === "maintenance" && m.healthPublished);
+  const before = (await (await read()).json()).state;
+  const enabled = await call(port, "journal", token, {
+    action: "enable",
+    feature: "readings",
+    revision: before.readingsChoice.revision,
+    notice: 1,
+  });
+  assert.equal(enabled.status, 200);
+  const { state } = await enabled.json();
+  const reading = {
+    method: "breath",
+    unit: "ppm",
+    value: "922.913",
+    at: new Date(Date.now() - 15000).toISOString().replace(/\.\d{3}Z$/, "Z"),
+  };
+  const added = await call(port, "journal", token, {
+    action: "addReading",
+    revision: state.readingsChoice.revision,
+    reading,
+  });
+  assert.equal(added.status, 200);
+  await host.next((m) => m.event === "maintenance" && m.archiveWritten);
+  const names = await readdir(join(fixture, "vault", "archives"));
+  assert.equal(names.length, 1);
+  assert.equal(
+    (await readFile(join(fixture, "vault", "archives", names[0]))).includes(reading.value),
+    false,
+  );
+  const exported = await call(port, "export", token, {
+    action: "export",
+    goalRevision: state.goalChoice.revision,
+    readingsRevision: state.readingsChoice.revision,
+  });
+  assert.equal(exported.status, 200);
+  const receipt = await exported.json();
+  assert.match(receipt.file, /^winesnap-journal-\d{8}-\d{6}-[a-f0-9]{32}\.json$/);
+  assert.deepEqual(
+    JSON.parse(await readFile(join(fixture, "exports", receipt.file))).readings.map(
+      (item) => item.reading,
+    ),
+    [reading],
+  );
+  report.pinnedHostScheduledArchiveAndExport = true;
+
+  report.phase = "rollback_pending_erasure";
+  const fn = "winesnap_native_erasure.purge_confirmed(uuid,uuid,uuid)";
+  await sql(`ALTER FUNCTION ${fn} RENAME TO fixture_purge_unavailable;`);
+  const pending = await call(port, "account-erasure", token, {
+    action: "delete_account",
+    confirm: "delete_account",
+  });
+  assert.equal(pending.status, 202);
+  assert.deepEqual(await pending.json(), { complete: false, queued: true });
+  await host.next((m) => m.event === "maintenance" && m.erasureQueued && !m.erasureReady);
+  const claim = () => sql(`SELECT public.claim_account_erasure('${owner.id}');`);
+  assert.equal(await claim(), "f");
+  assert.equal(await host.close(), 0);
+  host = undefined;
+  await assert.rejects(() => read());
+  const old = await backend.requestWeb("/api/health");
+  assert.equal(old.status, 200);
+  for (const endpoint of ["journal", "export", "account-erasure"]) {
+    assert.equal((await backend.requestWeb("/api/dev11/" + endpoint, "POST")).status, 404);
+  }
+  assert.equal((await baseline.readWeb()).Image, journalExportPriorWebImage);
+  assert.deepEqual(await baseline.services(), services);
+  assert.equal(await claim(), "f");
+  assert.equal(await sql(`SELECT public.privacy_account_active('${owner.id}');`), "f");
+  const saved = await backend.request("rest", "/wines", {
+    method: "POST",
+    headers: { authorization: "Bearer " + other, "content-type": "application/json" },
+    body: JSON.stringify({
+      user_id: peer.id,
+      wine_name: "Synthetic retained ordinary wine",
+      is_public: false,
+    }),
+  });
+  assert.equal(saved.status, 201);
+  report.dormantRollbackPreservedFenceAndOrdinaryWrites = true;
+
+  report.phase = "restart_scheduled_retry";
+  await sql(
+    "ALTER FUNCTION winesnap_native_erasure.fixture_purge_unavailable(uuid,uuid,uuid) RENAME TO purge_confirmed;",
+  );
+  host = launch({ ...options, initialize: false });
+  const restartedPort = (await host.next((m) => m.event === "ready")).port;
+  await host.next((m) => m.event === "maintenance" && m.erasureReady);
+  assert.equal(await claim(), "t");
+  assert.equal((await call(restartedPort, "journal", token, { action: "read" })).status, 401);
+  assert.ok([200, 204].includes((await backend.removeAccount(owner.id)).status));
+  assert.equal(await sql(`SELECT count(*) FROM public.wines WHERE user_id='${peer.id}';`), "1");
+  assert.deepEqual(await readdir(join(fixture, "vault", "archives")), names);
+  assert.equal(await host.close(), 0);
+  host = undefined;
+  report.scheduledErasureRetryAfterReopen = true;
+  report.completed = true;
+  report.phase = "complete";
+} catch (error) {
+  report.errorKind = error instanceof Error ? error.name : "unknown";
+  if (error instanceof Error)
+    report.checkLine = Number(
+      /check-isolated-native-host\.mjs:(\d+)/.exec(error.stack ?? "")?.[1] ?? 0,
+    );
+} finally {
+  try {
+    await host?.close();
+    if (relay?.listening) {
+      const closed = once(relay, "close");
+      relay.close();
+      relay.closeAllConnections();
+      await closed;
+    }
+    await cleanup(clone, (name, folder) =>
+      folder ? name === "lib" : packageFiles.includes(name) || name === "extra.txt",
+    );
+    await cleanup(fixture, (name, folder) =>
+      folder
+        ? /^(store|exports|key|vault)(?:\/archives)?$/.test(name)
+        : /^(session\.lock|store\/journal-native\.sqlite(?:-wal|-shm|-journal)?|exports\/\.?winesnap-journal-\d{8}-\d{6}-[a-f0-9]{32}\.json(?:\.pending)?|(?:key|vault)\/(?:anchor\.dpapi|operation\.lock|pending-[a-f0-9]{32}\.sealed)|(?:key|vault)\/archives\/(?:journal-\d{8}-\d{9}\.wsj|pending-[a-f0-9]{32}\.sealed))$/.test(
+            name,
+          ),
+    );
+    report.windowsFixturesCleaned = true;
+  } catch {
+    report.windowsFixturesCleaned = false;
+  }
+  report.disposableBackendCleaned = await backend.close().catch(() => false);
+  console.log(JSON.stringify(report));
+  if (!report.completed || !report.windowsFixturesCleaned || !report.disposableBackendCleaned)
+    process.exitCode = 1;
+}
