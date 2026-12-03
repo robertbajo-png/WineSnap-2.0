@@ -451,8 +451,27 @@ try {
   });
   assert.equal(saved.status, 200);
   assert.deepEqual((await saved.json()).state.readings[0].reading, reading);
+  report.phase = "held_archive_capture_deferred";
+  store.setHold(true);
+  const heldTick = await archive.tick();
+  assert.ok(heldTick.healthPublished && "archiveWritten" in heldTick && !heldTick.archiveWritten);
+  assert.deepEqual(await readdir(join(archiveRoot, "archives")), []);
+  const heldAfterTick = await call("journal", token, { action: "read" });
+  assert.equal(heldAfterTick.status, 200);
+  const heldState = await heldAfterTick.json();
+  assert.equal(heldState.maintenancePaused, true);
+  assert.deepEqual(heldState.state.readings, []);
+  report.heldMaintenanceDidNotCreateArchive = true;
+  store.setHold(false);
   await tick();
-  assert.equal((await readdir(join(archiveRoot, "archives"))).length, 1);
+  const archiveNames = await readdir(join(archiveRoot, "archives"));
+  assert.equal(archiveNames.length, 1);
+  store.setHold(true);
+  assert.equal(store.canRestore(owner.id), true);
+  assert.deepEqual(await archive.restore(archiveNames[0]), { completed: false });
+  report.unknownControlContinuityRefusedRestore = true;
+  store.setHold(false);
+  await tick();
   report.archiveWithLiveFixturePassed = true;
   const input = {
     action: "export",

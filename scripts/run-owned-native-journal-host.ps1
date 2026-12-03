@@ -54,7 +54,7 @@ try {
   if ($spec.Count -ne 3 -or $spec.revision -cne $Revision) { throw 'Native package manifest refused.' }
   $items = @('manifest.json','dev11-native-erasure.sql','host.mjs','lib','run-owned-native-journal-archive.ps1')
   $libs = @('owned-private-journal-vault.ps1')
-  $files = if ($spec.version -eq 4 -or ($spec.version -eq 3 -and -not $FixtureRoot)) {
+  $files = if ($spec.version -eq 5 -or ($spec.version -in @(3,4) -and -not $FixtureRoot)) {
     $items += 'journal-wer.node'
     $libs += @('owned-native-journal-copy-scope.ps1','owned-native-journal-wer.ps1')
     $copyCheckedFiles

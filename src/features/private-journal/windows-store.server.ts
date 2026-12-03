@@ -250,8 +250,7 @@ export function openWindowsJournalStore({
   }
 
   const readControl = () => controlSchema.parse(read("control"));
-  function load(recoverMissingContent = false): State {
-    const control = readControl();
+  function load(recoverMissingContent = false, control = readControl()): State {
     const content = read("content");
     return {
       control,
@@ -469,9 +468,12 @@ export function openWindowsJournalStore({
     capture(actor: string, attempt: string) {
       if (actor !== owner) return;
       return transaction(() => {
-        const state = load();
+        const control = readControl();
         const at = clock();
-        if (!currentAttempt(state.control, attempt, at)?.pruned) return;
+        if (!currentAttempt(control, attempt, at)?.pruned) return;
+        // A held store can retire data, but cannot create a new copy of it.
+        if (control.held) return null;
+        const state = load(false, control);
         if (prune(state, at)) save(state);
         return archiveSchema.parse({
           version: 1,

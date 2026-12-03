@@ -19,7 +19,7 @@ try {
   . (Join-Path $PSScriptRoot 'lib/owned-native-journal-copy-scope.ps1')
   Enter-NativeJournalWerScope
   $request = Read-NativeJournalFrame 4096
-  if ($request.Count -ne 5 -or $request.protocol -cne 'winesnap-native-archive-v1' -or
+  if ($request.Count -ne 5 -or $request.protocol -cne 'winesnap-native-archive-v2' -or
     $request.root -isnot [string] -or $request.installation -isnot [string]) { exit 1 }
   $null = Assert-OwnedNativeJournalCopyDirectory $request.root
   $null = Assert-OwnedNativeJournalCopyDirectory (Join-Path $request.root 'archives')
@@ -32,6 +32,7 @@ try {
     $capture = {
       Send-NativeJournalFrame @{ request='capture' }
       $frame = Read-NativeJournalFrame 360KB
+      if ($frame.Count -eq 1 -and $frame.deferred -is [bool] -and $frame.deferred) { return }
       if ($frame.Count -ne 1 -or $frame.bytes -isnot [string]) { throw 'Native capture refused.' }
       return ,([Convert]::FromBase64String($frame.bytes))
     }

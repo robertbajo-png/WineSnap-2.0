@@ -108,7 +108,7 @@ export function createWindowsJournalArchive({
   )
     throw new Error("Absolute Windows archive paths required");
   const binding = {
-    protocol: "winesnap-native-archive-v1",
+    protocol: "winesnap-native-archive-v2",
     root: vaultRoot,
     installation: uuid.parse(installation),
   };
@@ -147,6 +147,10 @@ export function createWindowsJournalArchive({
               throw new Error("Unexpected native capture request");
             askedForCapture = true;
             const snapshot = store.capture(owner, attempt);
+            if (snapshot === null) {
+              send({ deferred: true });
+              return false;
+            }
             if (!snapshot) throw new Error("Native capture refused");
             const bytes = Buffer.from(JSON.stringify(snapshot));
             try {

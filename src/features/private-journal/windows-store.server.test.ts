@@ -9,6 +9,7 @@ import {
   realpathSync,
   rmdirSync,
   unlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -61,6 +62,24 @@ function fixture() {
       store.close();
       noticeVersion = version;
       store = open();
+    },
+    checkpoint() {
+      store.close();
+      try {
+        assert.deepEqual(readdirSync(root), ["journal-native.sqlite"]);
+        return readFileSync(join(root, "journal-native.sqlite"));
+      } finally {
+        store = open();
+      }
+    },
+    reopenCheckpoint(bytes: Buffer) {
+      store.close();
+      try {
+        assert.deepEqual(readdirSync(root), ["journal-native.sqlite"]);
+        writeFileSync(join(root, "journal-native.sqlite"), bytes);
+      } finally {
+        store = open();
+      }
     },
     loseContent() {
       store.close();
@@ -185,6 +204,56 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
     const current = success(f.store, f.owner).state;
     expect(current.goal?.grams).toBe("4231.987");
     expect(current.readings).toEqual([]);
+  });
+
+  it("reopens a replayed checkpoint held without exporting or copying stale readings", () => {
+    const f = fixture();
+    f.store.setHold(false);
+    health(f.store);
+    allow(f.store, f.owner, "readings");
+    const entry = add(f.store, f.owner, { at: "2026-12-03T10:42:00Z", value: "111.927" });
+    const original = success(f.store, f.owner);
+    const lease = f.store.beginMaintenance()!;
+    expect(f.store.pruneMaintenance(lease)).toBe(0);
+    const oldArchive = f.store.capture(f.owner, lease);
+    assert.ok(oldArchive);
+    expect(oldArchive.state.readings).toEqual([entry]);
+    expect(f.store.passMaintenance(lease)).toBe(true);
+
+    const checkpoint = f.checkpoint();
+    try {
+      const withdrawn = success(f.store, f.owner, {
+        action: "disable",
+        feature: "readings",
+        revision: original.state.readingsChoice.revision,
+      }).state;
+      expect(withdrawn.readingsChoice.enabled).toBe(false);
+      f.advance(hour);
+      f.reopenCheckpoint(checkpoint);
+    } finally {
+      checkpoint.fill(0);
+    }
+
+    const reopened = success(f.store, f.owner);
+    expect(reopened.maintenancePaused).toBe(true);
+    expect(reopened.state.readingsChoice.enabled).toBe(true);
+    expect(reopened.state.readings).toEqual([]);
+    expect(f.store.confirm(f.owner, original.stamp, original.expiresAt)).toBe(false);
+    expect(
+      f.store.command(f.owner, {
+        action: "export",
+        goalRevision: reopened.state.goalChoice.revision,
+        readingsRevision: reopened.state.readingsChoice.revision,
+      }).status,
+    ).toBe(403);
+    expect(f.store.restore(f.owner, oldArchive, "unknown")).toBeUndefined();
+    const heldLease = f.store.beginMaintenance()!;
+    expect(f.store.capture(f.owner, heldLease)).toBeUndefined();
+    expect(f.store.pruneMaintenance(heldLease)).toBe(0);
+    expect(f.store.capture(f.owner, heldLease)).toBeNull();
+    expect(f.store.passMaintenance(heldLease)).toBe(true);
+    expect(success(f.store, f.owner).maintenancePaused).toBe(true);
+    expect(success(f.store, f.owner).state.readings).toEqual([]);
   });
 
   it("restores only missing data that has a current permit, not expired, edited or deleted records", () => {
