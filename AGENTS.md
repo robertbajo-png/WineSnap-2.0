@@ -130,6 +130,14 @@ app crash capture and independent copy coverage remain open. See
 the viewer and host process scope and review backup coverage before asking
 for any separate path setup or activation. Do not repeat WSL backing probes
 for the native design or use this report as approval.
+The separate `d0eab1f` native package used pinned Node and PowerShell bytes
+and refused an unsafe diagnostic launch before the store. Scheduled archive,
+export, rollback and erasure retry passed in isolation, as did selective
+native recovery. The control had a .NET diagnostic pipe and the restricted
+process did not. The exact Chrome preview retained a crash handler despite
+the test switch. Do not use that mode for real journal values. Evaluate a
+viewer with supported reporting controls and keep Windows/backup coverage
+and owner review separate. See `docs/owned-private-journal.md#process-level-diagnostics-rehearsal`.
 The source operations SQL starts with a persistent operator hold. An isolated
 compiled runtime and native unscheduled job proved that the hold survives
 maintenance, invalidates prepared replies across release, and keeps

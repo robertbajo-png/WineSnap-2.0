@@ -919,6 +919,61 @@ before use. Keep the consent gates off while any of this is unknown. A dry
 run, a missing config or a root outside Cloud Files does not substitute for
 this review or the separate backup and restore required for dormant delivery.
 
+### Process-Level Diagnostics Rehearsal
+
+Source `d0eab1f` pins both the Node and PowerShell executable bytes for the
+staged fixture. The launcher checks them before it acquires a session lock
+or opens the journal store. It starts Node with only the allowed environment
+and no runtime flags. The host independently refuses Node options, an
+active inspector, and enabled or unknown
+[automatic Node diagnostic reporting](https://nodejs.org/docs/latest-v26.x/api/report.html#configuration)
+before reading the private input. The PowerShell helpers get a minimal
+environment with .NET diagnostic IPC and PowerShell telemetry switched off
+at process startup, without changing user or machine settings.
+
+`pwsh -NoProfile -File scripts/check-owned-native-journal-runtime-diagnostics.ps1`
+verified the [documented .NET diagnostic pipe](https://learn.microsoft.com/en-us/dotnet/core/diagnostics/diagnostic-port)
+for the disposable control process and its absence for the restricted
+PowerShell process. It checked the endpoint of those two processes only,
+without connecting, requesting a dump or causing a crash. This does not
+verify Windows Error Reporting, PowerShell audit policy or other tools.
+
+The compiled `d0eab1f` package, manifest SHA-256
+`7fbfc297f95d77f6d618e255abb8f3b1f8fcbf7fefc765ed3ce41090e878552c`,
+rejected a wrong PowerShell digest and enabled .NET diagnostics before the
+lock or store was opened. It started with the restricted environment even
+when automatic Node reporting was requested in the parent environment.
+The same package passed scheduled archive, private export, rollback with
+ordinary writes and the erasure fence preserved, and restart/retry on 42
+disposable migrations. The separate Windows archive check verified expiry,
+hold on failure, and recovery only under the current permit ledger. All
+fixtures were removed. The installed dormant release was not re-pinned.
+
+**The tested Chrome viewer does not clear the gate.**
+`node scripts/check-owned-native-journal-viewer.mjs` used only a blank
+synthetic page, private disposable profiles under the project and a loopback
+deny proxy. It verified the selected Chrome for Testing executable
+`151.0.7922.34` (SHA-256
+`409805a16d6416087e6b2f778df1cf8f7bbb267d6b99f6b5bb0a618eace234f2`)
+and the command-line settings in the launched browser. The browser's
+scoped Windows process tree contained two crash handlers in the control
+and one with `--disable-crashpad-for-testing` and the standard Playwright
+restrictions. No process arguments, browser state, private readings or dump
+contents were recorded; both profiles were removed. A documented
+[Chromium test switch](https://chromium.googlesource.com/chromium/src/+/refs/tags/151.0.7922.34/chrome/common/chrome_switches.cc)
+and its presence on the command line are not proof that all Windows crash
+handlers are gone. The report says nothing about transmission or retention.
+
+Do not use the tested Chrome mode for real values. The next candidate is an
+isolated viewer with vendor-supported reporting controls, for example
+[WebView2 custom reporting](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2environmentoptions.iscustomcrashreportingenabled).
+Review the API, verify the exact runtime and observe its actual diagnostics
+folder before presenting journal content. An option that stops vendor
+uploads does not eliminate local copies. Effective Windows capture,
+administrative tools, exact ACLs, retention, and independent backup/sync
+coverage still need separate evidence and approval. Do not induce a crash
+or change host policy to obtain this evidence under the existing scope.
+
 ## Guarded Delivery And Rollback
 
 Do not reuse a DEV-10 maintenance approval. The dedicated

@@ -430,3 +430,10 @@ checks the candidate paths without creating them. Its ancestor, Cloud Files,
 WER and File History observations do not verify the actual destinations,
 effective reporting or independent backup scope. Record those safeguards for
 the exact setup before approving real use.
+
+The [process rehearsal](owned-private-journal.md#process-level-diagnostics-rehearsal)
+verified controls for the pinned synthetic Node and PowerShell processes.
+The tested Chrome viewer still started a crash handler and is not approved
+for handling journal values. A replacement needs verified local diagnostic
+scope, retention, upload prevention, and copy exclusions; the earlier impact
+and notice decisions still apply.

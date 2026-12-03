@@ -1057,14 +1057,24 @@ DEV-11 or real measurements.
   directory fixtures and negative result checks passed. Exact destination
   ACLs, effective capture and independent copy scope remain unverified.
   No directory was provisioned and no installed setting or data changed.
+- **Process diagnostics tested on the native candidate:** package `d0eab1f`
+  rejected incorrect runtime bytes and diagnostics settings before opening
+  the private store. It passed synthetic archive, export, erasure retry and
+  exact dormant rollback. The restricted PowerShell process had no .NET
+  diagnostic pipe, while its control had one. The tested Chrome viewer
+  still started a crash handler with its test switch. This measurement is
+  not proof of effective OS or viewer protection. See
+  [process evidence](owned-private-journal.md#process-level-diagnostics-rehearsal).
+  The prior dormant install and its pairing remain unchanged.
 - Next: keep both choices off. A dormant refresh has an isolated rollback
   proof, but still requires separate approval, a fresh ordinary backup
   and its exact isolated restore. Do not install a synthetic host or
   register a job. Settle the [first-use decision sheet](dev-11-safety-and-data-protection.md#first-use-decision-sheet-native-windows-journal)
   and verify host protection and rights handling separately. The binding
   is tested in source but no reviewed real-use identity is enrolled.
-  Before real activation, pin the exact host and viewer and verify their
-  crash reporting and independent backup/sync scope. Recheck the exact
+  Before real activation, evaluate a viewer with supported reporting
+  controls rather than relying on the tested Chrome flag. Verify effective
+  Windows crash handling and independent backup/sync scope. Recheck the exact
   native directories after separately approved setup; ancestor evidence
   cannot verify their permissions. Do not mount or reconfigure owned disks
   or put journal contents into WSL for this design.
