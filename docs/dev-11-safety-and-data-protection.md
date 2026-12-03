@@ -400,3 +400,27 @@ The owner approved implementation and testing of this revised design in
 source with synthetic data only. It does not settle controller
 or contact decisions, approve the final notice, authorize installation,
 allow real data, reopen the tunnel or change the old production app.
+
+## First-Use Decision Sheet: Native Windows Journal
+
+**December 3 source checkpoint. Not an approved notice, signed impact
+assessment, enrollment or authorization to use real values.** The current
+build and host still admit only the disposable fixture, and both installed
+choices remain off. Do not copy identity, approval or contact settings from
+ordinary WineSnap into this purpose without review.
+
+| Decision to record | Proposed boundary and remaining evidence |
+| --- | --- |
+| Purpose, audience and responsibility | One adult on the owned Windows PC, entering their own data with no household, third-party or remote use. Confirm the actual arrangement and identify who determines purpose and means, and who can receive or access data. Do not assume the household exception from local hosting. See [IMY's responsibility guidance](https://www.imy.se/verksamhet/dataskydd/det-har-galler-enligt-gdpr/personuppgiftsansvariga-och-personuppgiftsbitraden) and Articles 2 and 4 in [IMY's full text of the GDPR](https://www.imy.se/verksamhet/dataskydd/det-har-galler-enligt-gdpr/introduktion-till-gdpr/dataskyddsforordningen-i-fulltext/). |
+| Basis and exact notice | If GDPR applies and consent is the selected basis, assess Article 6 and the applicable Article 9 condition separately. Two explicit, optional choices are the proposed design, not an already accepted legal basis. Confirm the responsible person or entity, contact, actual recipients and transfers, timing, rights and the exact Swedish copy before assigning a reviewed version. Approval to prepare or install is not consent from the account holder. See [IMY on sensitive data](https://www.imy.se/verksamhet/dataskydd/det-har-galler-enligt-gdpr/introduktion-till-gdpr/personuppgifter/kansliga-personuppgifter/nar-far-ni-behandla-kansliga-personuppgifter/) and the [EDPB consent guidelines](https://www.edpb.europa.eu/documents/guideline/guidelines-052020-on-consent-under-regulation-2016679_en). |
+| Local owner and scope | Bind the approved owner and exact installation from trusted Windows enrollment, not browser input or account metadata. The native source now checks that pairing before opening the store, verifies it against the current Auth caller on requests, and refuses an unknown binding rather than assuming ordinary unbound deletion. The installed binding and enrolled executable are still missing. |
+| Data and retention | The native encrypted control ledger stores the current version and selection time per purpose, an opaque revision and still-current recovery permits. It does not keep a consent history or an eight-day receipt for every deleted reading. Older or unversioned choices cannot release data or authorize restore. The identity-only database binding and account-erasure operation are separate and retained with that installation to protect interrupted erasure. Decide and document the criteria for retiring this metadata before use. Keep the 90-day live and seven-day archive proposal, and separate independently saved export copies. |
+| Withdrawal and rights while held | The owner can turn a superseded choice off and erase it without renewing consent. Normal export includes only choices still valid and the app labels omitted held data. Confirm a reachable, private rights route for information withheld from normal export, and exercise the full recovery and withdrawal process. Do not require renewed consent as the price of processing a rights request. See Article 7 in [IMY's full text](https://www.imy.se/verksamhet/dataskydd/det-har-galler-enligt-gdpr/introduktion-till-gdpr/dataskyddsforordningen-i-fulltext/) and [IMY's consent guidance](https://www.imy.se/verksamhet/dataskydd/det-har-galler-enligt-gdpr/rattslig-grund/samtycke/). |
+| Actual host and residual risks | Verify the intended Windows data, archive, export, paging and application dump paths, their volume protection and their exclusion from unapproved sync, VSS and backup copies. Then rehearse with synthetic data on the eventual installed scope. The one-account scope lowers exposure but does not settle the impact assessment. Record the outcome under Article 35 where applicable, including the sensitive-data criterion, and keep activation blocked if a material safeguard is unverified. See [IMY's impact-assessment criteria](https://www.imy.se/verksamhet/dataskydd/det-har-galler-enligt-gdpr/konsekvensbedomning/nar-ska-en-konsekvensbedomning-genomforas/). |
+
+The paired dormant release has a separate backup, restore and owner
+approval requirement. Real-use release additionally needs exact reviewed
+notice bytes and version, local host binding and a separately approved
+rights and residual-risk result. Do not reuse the synthetic runtime token,
+override the notice version with an environment variable or enable either
+purpose by default.

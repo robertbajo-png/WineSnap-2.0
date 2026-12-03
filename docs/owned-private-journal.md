@@ -743,6 +743,34 @@ Never install the synthetic host, recover a journal from a whole-host
 backup, or use the old SQL path. Any eventual active-journal rollback
 must preserve the erasure fence and accepted requests.
 
+### Installation-Bound Access and Notice Versions
+
+The newer Windows source verifies the exact owner and journal installation
+through the pinned backend before it opens the store. A bodyless
+authenticated identity request returns only the caller's disposition for
+that installation, not an owner ID or journal values. A mismatched or
+unknown binding cannot grant access or trigger the ordinary erasure
+fallback. A known unbound caller can still use the ordinary path. An owner
+already pending erasure can only retry the existing operation.
+
+Each native choice now records the notice version separately. Older or
+unversioned choices expose no values and cannot authorize new writes or
+restore. They do not automatically opt in to a new version. The owner can
+still withdraw and delete; a different, current choice remains usable and
+exportable. The journal marks blocked choices and states when a normal
+export omits them. The [first-use decision sheet](dev-11-safety-and-data-protection.md#first-use-decision-sheet-native-windows-journal)
+requires a separate rights process for those cases before real use.
+
+Source `0f26fb2` passed the 42-migration fixture, with wrong installation
+denial, blocked access from non-user roles, and withdrawal of a superseded
+choice at mobile width. Its separate staged package verified the binding
+before opening any store file for an unbound account. Scheduled archive,
+export, dormant rollback and erasure retry passed on the same packaged
+host. The manifest is `d17cab3202fa3f403e4baa871ed989fe251319abe0d28f0bc3ff13ea82c57867`.
+This is a new synthetic proof package, not the package paired by the
+earlier dormant delivery. No installed binding, approved notice or real
+auth and data path was changed.
+
 ### Application Crash Capture
 
 A read-only check of the running owned web and database containers observed

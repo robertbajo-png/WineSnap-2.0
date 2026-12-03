@@ -940,6 +940,16 @@ DEV-11 or real measurements.
   ingress configurations denied all three private routes. The launcher
   refused missing approval before reading owned state. No installed
   update or task. See [dormant delivery](owned-private-journal.md#guarded-dormant-delivery-and-startup).
+- **Local binding and notice-version controls verified in isolation:**
+  the Windows host refused a mismatched account before opening SQLite.
+  The authenticated request check requires the exact journal installation
+  for reads and erasure; an unknown binding cannot fall back to ordinary
+  deletion. The native store records a notice version per choice and blocks
+  older content and archives without preventing withdrawal or a separate
+  current choice. The mobile browser confirmed withdrawal during a
+  synthetic version change. Package `0f26fb2` passed the scheduled archive,
+  export, rollback and erasure retry again. The earlier paired dormant
+  release is unchanged. See [binding and notice evidence](owned-private-journal.md#installation-bound-access-and-notice-versions).
 - **Android preview verified separately:** the disposable
   [WineSnap Test APK](android-emulator-preview.md) ran in the existing
   Android emulator and displayed the isolated sign-in screen. This did not
@@ -1040,8 +1050,9 @@ DEV-11 or real measurements.
 - Next: keep both choices off. A dormant refresh has an isolated rollback
   proof, but still requires separate approval, a fresh ordinary backup
   and its exact isolated restore. Do not install a synthetic host or
-  register a job. Prepare the reviewed real-use binding and evidence
-  separately from the dormant update.
+  register a job. Settle the [first-use decision sheet](dev-11-safety-and-data-protection.md#first-use-decision-sheet-native-windows-journal)
+  and verify host protection and rights handling separately. The binding
+  is tested in source but no reviewed real-use identity is enrolled.
   Before real activation, verify the actual native paths, application dump
   controls and backup/sync coverage. Do not mount or reconfigure owned disks
   or put journal contents into WSL for this design.

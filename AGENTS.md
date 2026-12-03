@@ -103,7 +103,12 @@ The guarded dormant web refresh and startup pairing passed exact isolated
 rollback and do not launch the native host. A fresh approved maintenance
 window and isolated backup restore still gate local installation. The real-use
 binding, notice/version, and installed host protection remain open. Do not
-install the fixture or register its job. The separate Android test APK exercises the login preview only; see
+install the fixture or register its job. Source `0f26fb2` now requires the
+exact installation before opening the native store, blocks unknown bindings
+from ordinary erasure fallback, and preserves withdrawal of old notice
+versions. The browser and the separate staged package proved these with
+synthetic data only. Review the first-use decision sheet before any real
+binding. The separate Android test APK exercises the login preview only; see
 `docs/android-emulator-preview.md`.
 Both running containers route core capture to WSL even with zero soft limits
 on the sampled web and database processes. The documented default directory
