@@ -1066,6 +1066,15 @@ DEV-11 or real measurements.
   not proof of effective OS or viewer protection. See
   [process evidence](owned-private-journal.md#process-level-diagnostics-rehearsal).
   The prior dormant install and its pairing remain unchanged.
+- **The Windows WER no-heap boundary was verified in staging:** the scoped
+  [process checks](owned-private-journal.md#windows-wer-heap-flag-rehearsal)
+  independently read Node's setting before forwarding an input frame and
+  refused an unprotected child with a valid-looking readiness line.
+  The PowerShell host, key and archive work and the viewer host use the
+  per-process control. The WebView2 browser did not share that restriction.
+  The six-payload package passed tamper rejection, archive/export, erasure
+  retry and exact dormant rollback. Windows LocalDumps, other diagnostic
+  capture and independent copies remain separate gates.
 - **A protected WebView2 test profile passed:** the
   [synthetic rehearsal](owned-private-journal.md#webview2-protected-profile-rehearsal)
   confirmed an exact existing runtime, InPrivate operation, a loopback deny

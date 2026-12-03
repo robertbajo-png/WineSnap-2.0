@@ -438,6 +438,12 @@ for handling journal values. A replacement needs verified local diagnostic
 scope, retention, upload prevention, and copy exclusions; the earlier impact
 and notice decisions still apply.
 
+The [Windows WER rehearsal](owned-private-journal.md#windows-wer-heap-flag-rehearsal)
+verified a per-process heap setting in the staged native host and
+PowerShell workers. The browser did not share that setting, and the
+check is not evidence that local dumps, independent diagnostics or
+copies are disabled.
+
 The [WebView2 rehearsal](owned-private-journal.md#webview2-protected-profile-rehearsal)
 found a private failure folder inside its disposable profile and verified
 normal and controlled-error cleanup. It did not verify system crash

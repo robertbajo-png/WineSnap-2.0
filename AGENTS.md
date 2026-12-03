@@ -138,6 +138,14 @@ process did not. The exact Chrome preview retained a crash handler despite
 the test switch. Do not use that mode for real journal values. Evaluate a
 viewer with supported reporting controls and keep Windows/backup coverage
 and owner review separate. See `docs/owned-private-journal.md#process-level-diagnostics-rehearsal`.
+The staged `de7061e` rehearsal sets and reads back the WER no-heap flag
+on the exact Node host before forwarding private input. The verified
+PowerShell host, key helper, archive worker and viewer host set it locally.
+An unprotected child sending a ready line was refused before receiving
+input. The observed WebView2 browser process did not have that heap
+restriction; its vendor reporting control is separate. This does not
+verify WER LocalDumps, administrative capture, vendor upload, or copy
+coverage. See `docs/owned-private-journal.md#windows-wer-heap-flag-rehearsal`.
 The WebView2 fixture verified a signed existing runtime, InPrivate profile,
 local deny proxy and private failure directory outside registered Cloud
 Files sync. It cleaned its profile after normal close and a deliberately

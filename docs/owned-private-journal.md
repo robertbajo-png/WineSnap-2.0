@@ -970,6 +970,49 @@ for real use. Effective Windows capture, administrative tools, actual ACLs,
 retention, and independent backup/sync coverage still need separate evidence
 and approval. Do not induce a crash or change host policy under this scope.
 
+### Windows WER Heap Flag Rehearsal
+
+The staged Windows host now uses a small [stable Node-API add-on](https://nodejs.org/api/n-api.html)
+to set [the per-process WER no-heap flag](https://learn.microsoft.com/en-us/windows/win32/api/werapi/nf-werapi-wersetflags).
+The audited launcher hashes and locks that binary with the package, then
+uses [WerGetFlags](https://learn.microsoft.com/en-us/windows/win32/api/werapi/nf-werapi-wergetflags)
+on the exact child's handle before forwarding the first private frame.
+Not registered on a fresh process is not protection: setting the flag is
+permitted in that case, but an affirmative readback is still required.
+Other errors, report queue flags and a readiness message alone do not pass.
+The dedicated PowerShell launcher, key helper and archive worker use the
+same set-and-read-back check before reading private data. The verified
+WebView2 worker does so before reading the synthetic app input.
+
+The compiler uses existing x64 MSVC and Windows SDK tooling. Build inputs
+from the [Node v26.13.1 release](https://nodejs.org/dist/v26.13.1/SHASUMS256.txt)
+are checked against pinned digests, and only the four Node-API headers
+are extracted. Compiler scratch stays in the disposable local build.
+The six-payload version-2 manifest includes the add-on and its PowerShell
+check. Older manifests can still be checked read-only but cannot launch
+a fixture through this updated entry point.
+
+**December 3 result:** staged source `de7061e`, manifest SHA-256
+`25ea2f7b4d564e007e66ab7b4c1f53faced5cbd323847cd7e4dbf6e1a41c3607`,
+refused a tampered add-on. An otherwise valid synthetic package announced
+ready without setting the flag; the launcher observed the process but did
+not forward the input canary. The verified launch on 42 disposable
+migrations passed the scheduled encrypted archive, protected export,
+erasure retry and exact dormant rollback with ordinary writes preserved.
+The retained older dormant package still verified read-only. The
+PowerShell control/restricted pair separately observed the .NET pipe and
+the corresponding WER flag states without requesting a report.
+
+On the signed WebView2 test runtime, the PowerShell viewer host passed
+the no-heap check, while the actual browser process's WER settings lacked
+that restriction. Its separate vendor setting and private failure
+directory are described below. Do not infer heap exclusion for the browser
+or from the parent, no dumps, no uploads, or backup coverage.
+[LocalDumps are independent of WER reporting](https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps);
+other reports, administrative captures and backups remain separate.
+No process was crashed, no settings outside the disposable processes
+were changed, and no actual journal values were used.
+
 ### WebView2 Protected Profile Rehearsal
 
 The [Windows-only fixture](../scripts/check-owned-native-journal-webview.ps1)
