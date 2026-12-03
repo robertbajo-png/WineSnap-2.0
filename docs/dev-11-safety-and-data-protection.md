@@ -437,3 +437,10 @@ The tested Chrome viewer still started a crash handler and is not approved
 for handling journal values. A replacement needs verified local diagnostic
 scope, retention, upload prevention, and copy exclusions; the earlier impact
 and notice decisions still apply.
+
+The [WebView2 rehearsal](owned-private-journal.md#webview2-protected-profile-rehearsal)
+found a private failure folder inside its disposable profile and verified
+normal and controlled-error cleanup. It did not verify system crash
+capture, effective diagnostic uploads, retention after loss of the host
+process or exclusion from independent copies. Review these separately for
+the actual installation and keep real use disabled until the final review.

@@ -1066,15 +1066,26 @@ DEV-11 or real measurements.
   not proof of effective OS or viewer protection. See
   [process evidence](owned-private-journal.md#process-level-diagnostics-rehearsal).
   The prior dormant install and its pairing remain unchanged.
+- **A protected WebView2 test profile passed:** the
+  [synthetic rehearsal](owned-private-journal.md#webview2-protected-profile-rehearsal)
+  confirmed an exact existing runtime, InPrivate operation, a loopback deny
+  proxy and rejection of other page and resource destinations. The reported
+  failure-folder ACL allowed only owner/SYSTEM and the folder was outside a
+  registered Cloud Files root. Unsafe directory cases were refused. Normal
+  close and an injected pre-navigation failure both closed the browser and
+  removed the profile and synthetic file. No dump, installed app or journal
+  values were used. This does not verify diagnostic upload, Windows crash
+  handling, independent copies or recovery after a host crash.
 - Next: keep both choices off. A dormant refresh has an isolated rollback
   proof, but still requires separate approval, a fresh ordinary backup
   and its exact isolated restore. Do not install a synthetic host or
   register a job. Settle the [first-use decision sheet](dev-11-safety-and-data-protection.md#first-use-decision-sheet-native-windows-journal)
   and verify host protection and rights handling separately. The binding
   is tested in source but no reviewed real-use identity is enrolled.
-  Before real activation, evaluate a viewer with supported reporting
-  controls rather than relying on the tested Chrome flag. Verify effective
-  Windows crash handling and independent backup/sync scope. Recheck the exact
+  Exercise WebView2 with the disposable native app and restrict the real-use
+  path to a reviewed viewer; do not fall back to the tested Chrome mode.
+  Before real activation, verify Windows crash handling, abandoned-profile
+  retirement and independent backup/sync scope. Recheck the exact
   native directories after separately approved setup; ancestor evidence
   cannot verify their permissions. Do not mount or reconfigure owned disks
   or put journal contents into WSL for this design.

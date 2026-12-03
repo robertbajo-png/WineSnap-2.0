@@ -964,15 +964,63 @@ contents were recorded; both profiles were removed. A documented
 and its presence on the command line are not proof that all Windows crash
 handlers are gone. The report says nothing about transmission or retention.
 
-Do not use the tested Chrome mode for real values. The next candidate is an
-isolated viewer with vendor-supported reporting controls, for example
-[WebView2 custom reporting](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2environmentoptions.iscustomcrashreportingenabled).
-Review the API, verify the exact runtime and observe its actual diagnostics
-folder before presenting journal content. An option that stops vendor
-uploads does not eliminate local copies. Effective Windows capture,
-administrative tools, exact ACLs, retention, and independent backup/sync
-coverage still need separate evidence and approval. Do not induce a crash
-or change host policy to obtain this evidence under the existing scope.
+Do not use the tested Chrome mode for real values. The separate WebView2
+rehearsal below tests the vendor-supported controls without adopting them
+for real use. Effective Windows capture, administrative tools, actual ACLs,
+retention, and independent backup/sync coverage still need separate evidence
+and approval. Do not induce a crash or change host policy under this scope.
+
+### WebView2 Protected Profile Rehearsal
+
+The [Windows-only fixture](../scripts/check-owned-native-journal-webview.ps1)
+uses an existing runtime, a hidden controller and a new protected profile
+under the local repository's `dist` directory. It does not accept a URL,
+account, profile from another app or data from the installed app. It checks
+the pinned `1.0.4022.49` SDK archive from
+[Microsoft's NuGet package](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4022.49)
+and the signatures of the two Microsoft binaries it extracts. It does not
+install an SDK or runtime, and only the pinned archive is kept under `dist`.
+
+```powershell
+pwsh -NoProfile -File scripts/check-owned-native-journal-webview.ps1
+pwsh -NoProfile -File scripts/check-owned-native-journal-webview.ps1 -ExerciseFailure
+```
+
+**December 3, synthetic Windows result:** the signed `158.0.4370.45` runtime
+started from the selected executable (SHA-256
+`4699bf05eb100018afb577dc4ee8eefa4768b27bb44da5fe4c82ca48542bab59`),
+with a confirmed InPrivate controller, the test profile and the loopback
+deny proxy, without an external debugger argument. The fixture set
+[custom crash reporting](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2environmentoptions.iscustomcrashreportingenabled?view=webview2-dotnet-1.0.4022.49)
+and checked the effective runtime and profile before serving its synthetic
+page. A navigation to another origin was canceled and a synthetic external
+resource request received a locally generated denial. No journal content
+or credentials were loaded.
+
+The runtime's [reported failure-folder destination](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2environment11?view=webview2-1.0.4022.49#get_failurereportfolderpath)
+existed inside that test profile. Its ACL allowed only the owner and SYSTEM,
+and Windows Cloud Files reported that directory outside a registered sync
+root. The fixture refused a sibling of the profile and a disposable folder
+with broader permissions. It created a private synthetic cleanup file, not
+a dump. Normal close and a controlled pre-navigation failure both confirmed
+that the browser exited and the exact profile and file were removed. The
+failure exercises explicit cleanup, not host-crash or power-loss recovery.
+
+The option changes the documented vendor crash-upload behavior; it does not
+assert that Windows never writes a local dump. This test did not induce a
+crash, observe upload traffic or verify Windows-wide capture. Microsoft also
+describes [required WebView2 diagnostic data](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy#optional-diagnostic-data)
+outside app crash-report controls. Neither an isolated profile nor the
+absence of a registered Cloud Files root excludes independent backups or
+snapshots. No real-data or installation approval follows from this result.
+
+Carry this candidate into the existing disposable native journal journey
+before considering a separate local viewer launch. It must remain bound to
+the exact fixture, refuse routes and browsers outside the intended surface,
+and preserve withdrawal, export and erasure. Separately verify how a future
+real profile and any abandoned profiles are retired, what Windows capture
+and copy tools cover, and what the reviewed notice discloses. Do not allow
+the app to fall back to ordinary Chrome for real journal values.
 
 ## Guarded Delivery And Rollback
 

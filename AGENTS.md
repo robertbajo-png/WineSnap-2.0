@@ -138,6 +138,13 @@ process did not. The exact Chrome preview retained a crash handler despite
 the test switch. Do not use that mode for real journal values. Evaluate a
 viewer with supported reporting controls and keep Windows/backup coverage
 and owner review separate. See `docs/owned-private-journal.md#process-level-diagnostics-rehearsal`.
+The WebView2 fixture verified a signed existing runtime, InPrivate profile,
+local deny proxy and private failure directory outside registered Cloud
+Files sync. It cleaned its profile after normal close and a deliberately
+raised pre-navigation error, not a process crash. No vendor upload or
+Windows crash behavior was verified. Continue with the disposable native
+app in this viewer and keep independent copy scope, abandoned profiles and
+approved real use separate. See the WebView2 rehearsal in the same runbook.
 The source operations SQL starts with a persistent operator hold. An isolated
 compiled runtime and native unscheduled job proved that the hold survives
 maintenance, invalidates prepared replies across release, and keeps

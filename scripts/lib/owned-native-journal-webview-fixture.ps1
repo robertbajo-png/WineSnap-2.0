@@ -1,0 +1,273 @@
+param([Parameter(Mandatory)][string]$Fixture, [switch]$ExerciseFailure)
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'owned-private-journal-vault.ps1')
+$report = [ordered]@{
+  synthetic=$true; realUseQualified=$false; completed=$false; phase='scope'
+  vendorUploadEvaluated=$false; systemCrashCaptureEvaluated=$false; backupCoverageEvaluated=$false
+}
+$form = $null; $controller = $null; $proxy = $null; $browser = $null
+
+function Wait-ViewerCondition([scriptblock]$Condition) {
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (& $Condition)) {
+    if ($clock.Elapsed.TotalSeconds -ge 15) { throw 'Fixture did not reach the expected state.' }
+    [Windows.Forms.Application]::DoEvents()
+    Start-Sleep -Milliseconds 20
+  }
+}
+
+function Assert-NoWebViewOverrides {
+  if (Get-ChildItem Env: | Where-Object { $_.Name -like 'WEBVIEW2_*' }) { throw 'WebView environment override.' }
+  foreach ($hive in @('CurrentUser','LocalMachine')) {
+    foreach ($view in @('Registry32','Registry64')) {
+      $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view)
+      try {
+        foreach ($name in @('BrowserExecutableFolder','UserDataFolder','AdditionalBrowserArguments','ReleaseChannelPreference','ChannelSearchKind','ReleaseChannels')) {
+          $key = $base.OpenSubKey(('SOFTWARE\Policies\Microsoft\Edge\WebView2\' + $name), $false)
+          if ($key) {
+            try { if ($key.ValueCount -gt 0) { throw 'WebView registry override.' } }
+            finally { $key.Dispose() }
+          }
+        }
+      } finally { $base.Dispose() }
+    }
+  }
+}
+
+function Get-FixtureReportFolderEvidence([string]$Path, [string]$Profile) {
+  if (-not [IO.Path]::IsPathFullyQualified($Path)) { return 'unresolved' }
+  $target = [IO.Path]::GetFullPath($Path)
+  if (-not $target.StartsWith($Profile + '\', [StringComparison]::OrdinalIgnoreCase)) { return 'outside_fixture_profile' }
+  try {
+    $target = Assert-OwnedJournalPath $target
+    $item = Get-Item -LiteralPath $target -Force
+    if (-not $item.PSIsContainer) { return 'unexpected_item' }
+    $acl = Get-Acl -LiteralPath $target
+    $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $sid = [Security.Principal.SecurityIdentifier]
+    if ($acl.GetOwner($sid).Value -cne $owner) { return 'owner_unverified' }
+    $control = [Security.AccessControl.FileSystemRights]::FullControl
+    $directAllows = @{}
+    foreach ($rule in $acl.GetAccessRules($true, $true, $sid)) {
+      if ($rule.AccessControlType -ne 'Allow') { continue }
+      if ($rule.IdentityReference.Value -notin @($owner, 'S-1-5-18')) { return 'broader_acl_observed' }
+      if (($rule.FileSystemRights -band $control) -eq $control -and
+        -not ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)) {
+        $directAllows[$rule.IdentityReference.Value] = $true
+      }
+    }
+    if (-not $directAllows[$owner] -or -not $directAllows['S-1-5-18']) { return 'required_acl_entries_unverified' }
+    return 'owner_system_acl_observed'
+  } catch [System.Management.Automation.ItemNotFoundException] {
+    return 'uncreated_under_fixture_profile'
+  } catch { return 'unverified_under_fixture_profile' }
+}
+
+try {
+  $project = Assert-OwnedJournalPath (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
+  $out = Assert-OwnedJournalPath (Join-Path $project 'dist')
+  $root = Assert-OwnedJournalPrivate $Fixture $true
+  if ([IO.Path]::GetDirectoryName($root) -ine $out -or [IO.Path]::GetFileName($root) -cnotmatch '^dev11-webview-[a-f0-9]{12}$' -or
+    -not [Console]::IsOutputRedirected -or $env:DOTNET_EnableDiagnostics -cne '0' -or
+    [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { throw 'Unapproved fixture scope.' }
+  $profile = Assert-OwnedJournalPrivate (Join-Path $root 'profile') $true
+  $sdk = Assert-OwnedJournalPrivate (Join-Path $root 'sdk') $true
+  $core = Assert-OwnedJournalPrivate (Join-Path $sdk 'Microsoft.Web.WebView2.Core.dll') $false
+  $null = Assert-OwnedJournalPrivate (Join-Path $sdk 'WebView2Loader.dll') $false
+
+  $report.phase = 'launch_policy'
+  Assert-NoWebViewOverrides
+  $application = Assert-OwnedJournalPath (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeWebView\Application')
+  $installed = Get-ChildItem -LiteralPath $application -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' -and
+    [IO.File]::Exists((Join-Path $_.FullName 'msedgewebview2.exe')) } | Sort-Object -Property { [version]$_.Name } -Descending | Select-Object -First 1
+  if (-not $installed) { throw 'An existing WebView2 runtime is required.' }
+  $executable = Assert-OwnedJournalPath (Join-Path $installed.FullName 'msedgewebview2.exe')
+  $signature = Get-AuthenticodeSignature -LiteralPath $executable
+  if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )CN=Microsoft Corporation(,|$)') { throw 'Existing runtime signature unverified.' }
+  $digest = (Get-FileHash -LiteralPath $executable).Hash.ToLowerInvariant()
+
+  Add-Type -AssemblyName System.Windows.Forms
+  Add-Type -Path $core
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class WineSnapWebViewCommandLine {
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr CommandLineToArgvW(string commandLine, out int count);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr LocalFree(IntPtr address);
+
+    public static string[] Parse(string commandLine) {
+        var argv = CommandLineToArgvW(commandLine, out var count);
+        if (argv == IntPtr.Zero) throw new InvalidOperationException("Command line unavailable");
+        try {
+            var args = new string[count];
+            for (var i = 0; i < count; i++)
+                args[i] = Marshal.PtrToStringUni(Marshal.ReadIntPtr(argv, i * IntPtr.Size));
+            return args;
+        } finally { LocalFree(argv); }
+    }
+}
+'@
+  [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::SetLoaderDllFolderPath($sdk)
+  $proxy = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+  $proxy.Start(8)
+  $proxyArgument = '--proxy-server=http://127.0.0.1:' + $proxy.LocalEndpoint.Port
+
+  $report.phase = 'environment'
+  $options = [Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions]::new()
+  $options.IsCustomCrashReportingEnabled = $true
+  $options.ExclusiveUserDataFolderAccess = $true
+  $options.AllowSingleSignOnUsingOSPrimaryAccount = $false
+  $options.AdditionalBrowserArguments = "$proxyArgument --proxy-bypass-list=<-loopback> --disable-quic --disable-background-networking --disable-component-update --disable-sync"
+  $openedAfter = [DateTime]::UtcNow.AddSeconds(-1)
+  $opening = [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync($installed.FullName, $profile, $options)
+  Wait-ViewerCondition { $opening.IsCompleted }
+  $environment = $opening.GetAwaiter().GetResult()
+  if ($environment.BrowserVersionString -cne $installed.Name -or
+    [IO.Path]::TrimEndingDirectorySeparator($environment.UserDataFolder) -ine $profile) { throw 'Unexpected runtime destination.' }
+  $report.runtimeVersion = $environment.BrowserVersionString
+  $report.runtimeExecutableSha256 = $digest
+  $report.customReportingRequested = $options.IsCustomCrashReportingEnabled
+
+  $report.phase = 'controller'
+  $form = [Windows.Forms.Form]::new()
+  $form.ShowInTaskbar = $false
+  $controllerOptions = $environment.CreateCoreWebView2ControllerOptions()
+  $controllerOptions.IsInPrivateModeEnabled = $true
+  $controllerTask = $environment.CreateCoreWebView2ControllerAsync($form.Handle, $controllerOptions)
+  Wait-ViewerCondition { $controllerTask.IsCompleted }
+  $controller = $controllerTask.GetAwaiter().GetResult()
+  $controller.IsVisible = $false
+  $view = $controller.CoreWebView2
+  if (-not $view.Profile.IsInPrivateModeEnabled) { throw 'InPrivate profile was not confirmed.' }
+  $report.inPrivateVerified = $true
+
+  $report.phase = 'runtime_process'
+  $pidValue = [int]$view.BrowserProcessId
+  if ($pidValue -lt 1) { throw 'Missing runtime process identity.' }
+  $runtime = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $pidValue" -Property ExecutablePath,CommandLine,CreationDate -OperationTimeoutSec 5
+  if ($runtime.ExecutablePath -ine $executable -or $runtime.CreationDate.ToUniversalTime() -lt $openedAfter -or
+    -not $runtime.CommandLine -or (Get-FileHash -LiteralPath $executable).Hash -ine $digest) { throw 'Runtime process mismatch.' }
+  $browser = [Diagnostics.Process]::GetProcessById($pidValue)
+  $report.executableMatched = $true
+  $arguments = [WineSnapWebViewCommandLine]::Parse($runtime.CommandLine)
+  $proxyArgs = @($arguments | Where-Object { $_ -like '--proxy-server=*' })
+  $profileArgs = @($arguments | Where-Object { $_ -like '--user-data-dir=*' })
+  $report.loopbackProxyMatched = $proxyArgs.Count -eq 1 -and $proxyArgs[0] -ceq $proxyArgument -and
+    '--proxy-bypass-list=<-loopback>' -cin $arguments -and '--no-proxy-server' -cnotin $arguments
+  $report.externalDebuggerRequested = [bool]($arguments | Where-Object { $_ -like '--remote-debugging-*' })
+  if ($profileArgs.Count -eq 1) {
+    $runtimeProfile = [IO.Path]::TrimEndingDirectorySeparator($profileArgs[0].Substring('--user-data-dir='.Length))
+    $report.profileSelection = if ($runtimeProfile -ieq $profile) { 'fixture_root' }
+      elseif ($runtimeProfile -ieq (Join-Path $profile 'EBWebView')) { 'fixture_engine_subdirectory' }
+      else { 'unexpected' }
+  } else { $report.profileSelection = 'missing_or_ambiguous' }
+  if (-not $report.loopbackProxyMatched -or $report.externalDebuggerRequested -or
+    $report.profileSelection -notin @('fixture_root','fixture_engine_subdirectory')) { throw 'Unexpected fixture process options.' }
+  $null = Assert-OwnedJournalPath $runtimeProfile
+  $report.runtimeAndProfileVerified = $true
+  $report.phase = 'failure_destination'
+  $report.failureFolder = Get-FixtureReportFolderEvidence $environment.FailureReportFolderPath $profile
+  if ($report.failureFolder -cne 'owner_system_acl_observed') { throw 'Unverified reporting destination.' }
+  $failureFolder = Assert-OwnedJournalPath $environment.FailureReportFolderPath
+  . (Join-Path (Split-Path -Parent $PSScriptRoot) 'check-owned-native-journal-host.ps1') -EvidenceFunctionsOnly
+  $report.failureFolderCloudFiles = Get-NativeCloudFilesEvidence $failureFolder
+  if ($report.failureFolderCloudFiles -cne 'outside_registered_root') { throw 'Reporting folder Cloud Files scope unverified.' }
+
+  if ((Get-FixtureReportFolderEvidence (Join-Path $root 'temp') $profile) -cne 'outside_fixture_profile') {
+    throw 'The destination check did not refuse a sibling of the profile.'
+  }
+  $aclFixture = New-OwnedJournalDirectory (Join-Path $failureFolder 'synthetic-acl-probe')
+  try {
+    $acl = Get-Acl -LiteralPath $aclFixture
+    $authenticated = [Security.Principal.SecurityIdentifier]::new('S-1-5-11')
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($authenticated, 'Read', 'Allow'))
+    [IO.FileSystemAclExtensions]::SetAccessControl([IO.DirectoryInfo]::new($aclFixture), $acl)
+    if ((Get-FixtureReportFolderEvidence $aclFixture $profile) -cne 'broader_acl_observed') {
+      throw 'The destination check did not identify a broader ACL.'
+    }
+  } finally { [IO.Directory]::Delete($aclFixture) }
+  $report.outOfProfileAndBroaderAclRefused = $true
+
+  # Confirm inherited file permissions without requesting or opening a crash dump.
+  $canary = Assert-OwnedJournalPath (Join-Path $failureFolder 'synthetic-cleanup-probe.txt')
+  $stream = [IO.File]::Open($canary, 'CreateNew', 'Write', 'None')
+  try { $stream.WriteByte(0) } finally { $stream.Dispose() }
+  $null = Assert-OwnedJournalPrivate $canary $false
+  $report.privateSyntheticFileCreatedForCleanup = $true
+  if ($ExerciseFailure) {
+    $report.phase = 'synthetic_failure'
+    $report.failureInjected = $true
+    throw 'Controlled fixture failure before navigation.'
+  }
+
+  $report.phase = 'navigation'
+  $view.Settings.AreDevToolsEnabled = $false
+  $view.Settings.IsWebMessageEnabled = $false
+  $view.Settings.IsReputationCheckingRequired = $false
+  $view.Profile.IsPasswordAutosaveEnabled = $false
+  $view.Profile.IsGeneralAutofillEnabled = $false
+  $page = 'https://journal-viewer-fixture.invalid/'
+  $blocked = 'https://outside-viewer-fixture.invalid/pixel'
+  $test = @{document=$false; deniedResource=$false; deniedNavigation=$false}
+  $view.add_NavigationStarting({ param($sender, $event)
+    if ($event.Uri -cne $page) {
+      $event.Cancel = $true
+      if ($event.Uri -ceq $blocked) { $test.deniedNavigation = $true }
+    }
+  })
+  $view.add_NewWindowRequested({ param($sender, $event) $event.Handled = $true })
+  $view.add_PermissionRequested({ param($sender, $event) $event.State = 'Deny' })
+  $view.add_DownloadStarting({ param($sender, $event) $event.Cancel = $true })
+  $view.AddWebResourceRequestedFilter('*', 'All', 'All')
+  $view.add_WebResourceRequested({ param($sender, $event)
+    if ($event.Request.Uri -ceq $page -and $event.Request.Method -ceq 'GET' -and $event.ResourceContext -eq 'Document') {
+      $html = '<title>Private journal fixture</title><p>Synthetic viewer check</p><img src="' + $blocked + '">'
+      $body = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($html), $false)
+      $headers = "Content-Type: text/html; charset=utf-8`r`nCache-Control: no-store`r`nContent-Security-Policy: default-src 'none'; img-src https://outside-viewer-fixture.invalid"
+      $event.Response = $environment.CreateWebResourceResponse($body, 200, 'OK', $headers)
+      $test.document = $true
+    } else {
+      $event.Response = $environment.CreateWebResourceResponse($null, 403, 'Forbidden', 'Cache-Control: no-store')
+      if ($event.Request.Uri -ceq $blocked) { $test.deniedResource = $true }
+    }
+  })
+  $view.Navigate($page)
+  Wait-ViewerCondition { $test.document -and $test.deniedResource -and $view.DocumentTitle -ceq 'Private journal fixture' }
+  $view.Navigate($blocked)
+  Wait-ViewerCondition { $test.deniedNavigation }
+  $report.syntheticPageAndResourceDenialVerified = $true
+  $report.crossOriginNavigationDenied = $true
+  $report.phase = 'stopping'
+  $controller.Close()
+  $controller = $null
+  Wait-ViewerCondition { $browser.HasExited }
+  $report.browserExitVerified = $true
+  $report.phase = 'complete'
+  $report.completed = $true
+} catch {
+  $failure = $_.Exception.GetBaseException()
+  $report.failureType = $failure.GetType().Name
+  $report.failureCode = '0x{0:x8}' -f $failure.HResult
+} finally {
+  try {
+    if ($controller) { $controller.Close() }
+    if ($browser) {
+      Wait-ViewerCondition { $browser.HasExited }
+      $report.browserExitVerified = $true
+    }
+  } catch { $report.browserExitVerified = $false }
+  finally {
+    if ($form) { $form.Dispose() }
+    if ($browser) { $browser.Dispose() }
+    if ($proxy) { $proxy.Stop() }
+  }
+}
+$report | ConvertTo-Json -Compress
+if (-not $report.completed) { exit 1 }
