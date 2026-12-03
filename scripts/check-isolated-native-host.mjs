@@ -36,6 +36,7 @@ const lib = join(root, "scripts", "lib", "owned-private-journal-vault.ps1");
 const node = await realpath(process.execPath);
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const nodeDigest = sha(await readFile(node));
+const powershellDigest = sha(await readFile(ps));
 const installation = randomUUID();
 const origin = "http://127.0.0.1:5291";
 const report = {
@@ -102,7 +103,10 @@ const verify = (path) =>
     }),
   );
 
-function launch(options) {
+function launch(
+  options,
+  { selectedPowerShellDigest = powershellDigest, dotnetDiagnostics = "0" } = {},
+) {
   const child = spawn(
     ps,
     [
@@ -113,11 +117,19 @@ function launch(options) {
       node,
       "-NodeSha256",
       nodeDigest,
+      "-PowerShellSha256",
+      selectedPowerShellDigest,
     ],
     {
       cwd: root,
       windowsHide: true,
-      env: psEnv,
+      env: {
+        ...psEnv,
+        DOTNET_EnableDiagnostics: dotnetDiagnostics,
+        POWERSHELL_TELEMETRY_OPTOUT: "1",
+        // The PowerShell launcher must discard this before starting the pinned Node host.
+        NODE_OPTIONS: "--report-uncaught-exception",
+      },
       stdio: ["pipe", "pipe", "ignore"],
     },
   );
@@ -324,6 +336,17 @@ try {
     intervalMs: 6500,
     initialize: true,
   };
+  report.phase = "runtime_pins_and_diagnostics";
+  for (const restrictions of [
+    { selectedPowerShellDigest: "0".repeat(64) },
+    { dotnetDiagnostics: "1" },
+  ]) {
+    const refused = launch(options, restrictions);
+    assert.equal(await refused.close(), 1);
+    assert.ok(!(await readdir(fixture)).includes("session.lock"));
+    assert.deepEqual(await readdir(join(fixture, "store")), []);
+  }
+  report.wrongPowerShellOrDiagnosticsRefusedBeforeOpeningStore = true;
   report.phase = "scheduled_archive";
   if (accessPath.startsWith("/rpc/windows_journal_access?")) {
     const wrongOwner = launch({ ...options, owner: peer.id });
@@ -333,6 +356,7 @@ try {
   }
   host = launch(options);
   const { port } = await host.next((message) => message.event === "ready");
+  report.nativeHostStartedWithRestrictedLaunch = true;
   await host.next((message) => message.event === "maintenance" && message.healthPublished);
   const alreadyRunning = launch({ ...options, initialize: false });
   assert.equal(await alreadyRunning.close(), 1);

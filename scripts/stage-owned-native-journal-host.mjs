@@ -55,6 +55,7 @@ const sources = [
     "handler.server",
     "notice",
     "windows-archive.server",
+    "windows-diagnostics.server",
     "windows-erasure.server",
     "windows-runtime.server",
     "windows-scheduler.server",

@@ -12,7 +12,8 @@ function Send-NativeJournalFrame($Frame) {
 
 try {
   if (-not $IsWindows -or $args.Count -or -not [Console]::IsInputRedirected -or
-    -not [Console]::IsOutputRedirected -or -not [Console]::IsErrorRedirected) { exit 1 }
+    -not [Console]::IsOutputRedirected -or -not [Console]::IsErrorRedirected -or
+    $env:DOTNET_EnableDiagnostics -cne '0' -or $env:POWERSHELL_TELEMETRY_OPTOUT -cne '1') { exit 1 }
   . (Join-Path $PSScriptRoot 'lib/owned-private-journal-vault.ps1')
   $request = Read-NativeJournalFrame 4096
   if ($request.Count -ne 5 -or $request.protocol -cne 'winesnap-native-archive-v1' -or

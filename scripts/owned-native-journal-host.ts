@@ -3,12 +3,17 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import type { Server } from "node:http";
 import { existsSync, realpathSync } from "node:fs";
+import { url as inspectorUrl } from "node:inspector";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { uuid } from "../src/features/private-journal/domain";
 import { createWindowsJournalArchive } from "../src/features/private-journal/windows-archive.server";
+import {
+  journalPowerShellEnvironment,
+  nativeJournalLaunchRestricted,
+} from "../src/features/private-journal/windows-diagnostics.server";
 import { createWindowsJournalErasure } from "../src/features/private-journal/windows-erasure.server";
 import {
   createWindowsAccountErasureHandler,
@@ -63,7 +68,13 @@ try {
     process.platform !== "win32" ||
     process.argv.length !== 2 ||
     process.stdin.isTTY ||
-    process.stdout.isTTY
+    process.stdout.isTTY ||
+    !nativeJournalLaunchRestricted({
+      execArgv: process.execArgv,
+      env: process.env,
+      report: process.report,
+      inspectorListening: inspectorUrl() !== undefined,
+    })
   )
     throw refuse();
   const root = fromLauncher("WINESNAP_NATIVE_HOST_FIXTURE_ROOT");
@@ -102,13 +113,7 @@ try {
     const exportRoot = join(root, "exports");
     const library = join(packageRoot, "lib", "owned-private-journal-vault.ps1");
     const archiveWorker = join(packageRoot, "run-owned-native-journal-archive.ps1");
-    const environment = Object.fromEntries(
-      Object.entries(process.env).filter(([name]) =>
-        /^(appdata|localappdata|onedrive|onedriveconsumer|onedrivecommercial|systemroot|temp|tmp|userprofile|windir)$/i.test(
-          name,
-        ),
-      ),
-    );
+    const environment = journalPowerShellEnvironment();
     const native = (command: string, path: string, folder: boolean) =>
       execFileSync(
         ps,

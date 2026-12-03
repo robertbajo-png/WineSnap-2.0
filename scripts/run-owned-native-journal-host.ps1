@@ -4,7 +4,8 @@ param(
   [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Revision,
   [string]$FixtureRoot,
   [string]$NodePath,
-  [string]$NodeSha256
+  [string]$NodeSha256,
+  [string]$PowerShellSha256
 )
 $ErrorActionPreference = 'Stop'
 # Only the trusted checkout launcher is run before the staged files are checked and locked.
@@ -21,6 +22,16 @@ function Lock-HostFile([string]$Path, [int]$Limit) {
 }
 function HostDigest($Stream) {
   return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Stream)).ToLowerInvariant()
+}
+function Lock-HostExecutable([string]$Path, [string]$Name, [string]$ExpectedSha256) {
+  $safe = Assert-OwnedJournalPath $Path
+  if ([IO.Path]::GetFileName($safe) -ine $Name -or $ExpectedSha256 -cnotmatch '^[a-f0-9]{64}$') {
+    throw 'Native host executable refused.'
+  }
+  $binary = [IO.File]::Open($safe, 'Open', 'Read', 'Read')
+  $handles.Add($binary)
+  if ((HostDigest $binary) -cne $ExpectedSha256) { throw 'Native host executable mismatch.' }
+  return $safe
 }
 function Check-Inventory([string]$Path,[string[]]$Names) {
   $directory = Assert-OwnedJournalPrivate $Path $true
@@ -52,19 +63,16 @@ try {
     exit 0
   }
 
-  if (-not [Console]::IsInputRedirected -or -not [Console]::IsOutputRedirected -or $NodeSha256 -cnotmatch '^[a-f0-9]{64}$') { exit 1 }
+  if (-not [Console]::IsInputRedirected -or -not [Console]::IsOutputRedirected -or
+    $env:DOTNET_EnableDiagnostics -cne '0' -or $env:POWERSHELL_TELEMETRY_OPTOUT -cne '1') { exit 1 }
   $root = Assert-OwnedJournalPrivate $FixtureRoot $true
   if ([IO.Path]::GetDirectoryName($root) -ine $out -or [IO.Path]::GetFileName($root) -cnotmatch '^dev11-native-host-fixture-[a-f0-9]{32}$') { exit 1 }
+  $node = Lock-HostExecutable $NodePath 'node.exe' $NodeSha256
+  $powershell = Lock-HostExecutable ([Environment]::ProcessPath) 'pwsh.exe' $PowerShellSha256
   $entryLock = Join-Path $root 'session.lock'
   if ([IO.File]::Exists($entryLock)) { $null = Assert-OwnedJournalPrivate $entryLock $false }
   $handles.Add([IO.File]::Open($entryLock,'OpenOrCreate','ReadWrite','None'))
   $null = Assert-OwnedJournalPrivate $entryLock $false
-  $node = Assert-OwnedJournalPath $NodePath
-  if ([IO.Path]::GetFileName($node) -ine 'node.exe') { exit 1 }
-  $binary = [IO.File]::Open($node, 'Open', 'Read', 'Read')
-  $handles.Add($binary)
-  if ((HostDigest $binary) -cne $NodeSha256) { exit 1 }
-
   $start = [Diagnostics.ProcessStartInfo]::new($node)
   $start.UseShellExecute = $false; $start.CreateNoWindow = $true
   $start.WorkingDirectory = $package
@@ -75,7 +83,7 @@ try {
     if ($value) { $start.Environment[$name] = $value }
   }
   $start.Environment['WINESNAP_NATIVE_HOST_FIXTURE_ROOT'] = $root
-  $start.Environment['WINESNAP_NATIVE_HOST_POWERSHELL'] = Assert-OwnedJournalPath (Get-Process -Id $PID).Path
+  $start.Environment['WINESNAP_NATIVE_HOST_POWERSHELL'] = $powershell
   $start.ArgumentList.Add((Join-Path $package 'host.mjs'))
   $child = [Diagnostics.Process]::Start($start)
   $inputCopy = [Console]::OpenStandardInput().CopyToAsync($child.StandardInput.BaseStream)

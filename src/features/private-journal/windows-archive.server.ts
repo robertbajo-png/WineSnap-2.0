@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { z } from "zod";
 import { journalLimit, uuid } from "./domain";
+import { journalPowerShellEnvironment } from "./windows-diagnostics.server";
 import type { WindowsJournalStore } from "./windows-store.server";
 
 const payloadLimit = 256 * 1024;
@@ -40,13 +41,7 @@ type ArchiveOptions = {
 };
 
 function archivePipe(powershell: string, worker: string) {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) =>
-      /^(appdata|homedrive|homepath|localappdata|onedrive|onedriveconsumer|onedrivecommercial|systemroot|temp|tmp|userprofile|windir)$/i.test(
-        key,
-      ),
-    ),
-  );
+  const env = journalPowerShellEnvironment();
   return async (
     request: object,
     onFrame: (frame: unknown, send: (frame: object) => void) => boolean,
