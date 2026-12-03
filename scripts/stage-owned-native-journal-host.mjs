@@ -129,10 +129,16 @@ async function clean(path, allowed, base = path) {
     const item = join(path, name);
     const location = relative(base, item).replaceAll("\\", "/");
     const info = await lstat(item);
-    if (info.isDirectory() && allowed.some((entry) => entry.startsWith(location + "/")))
+    const toolTemp =
+      allowed.includes("tool-temp") &&
+      (location === "tool-temp" || location.startsWith("tool-temp/"));
+    if (
+      info.isDirectory() &&
+      (toolTemp || allowed.some((entry) => entry.startsWith(location + "/")))
+    )
       await clean(item, allowed, base);
     else {
-      assert.ok(info.isFile() && allowed.includes(location));
+      assert.ok(info.isFile() && (toolTemp || allowed.includes(location)));
       await unlink(item);
     }
   }
@@ -144,6 +150,7 @@ try {
   privateDirectory(scratch);
   privateDirectory(join(scratch, "lib"));
   privateDirectory(nativeBuild);
+  privateDirectory(join(nativeBuild, "tool-temp"));
   for (const path of sources) {
     await mkdir(dirname(join(source, path)), { recursive: true });
     await writeFile(join(source, path), file(path), { flag: "wx" });
@@ -214,6 +221,8 @@ try {
   assert.equal((await realpath(scratch)).toLowerCase(), scratch.toLowerCase());
   assert.equal((await realpath(dirname(destination))).toLowerCase(), out.toLowerCase());
   assert.ok(!(await done(destination)));
+  await clean(nativeBuild, journalWerBuildFiles);
+  await clean(source, sources);
   await rename(scratch, destination);
   console.log(
     JSON.stringify({

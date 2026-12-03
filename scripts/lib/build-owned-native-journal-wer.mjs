@@ -22,6 +22,7 @@ const releases = new Map([
   ],
 ]);
 export const journalWerBuildFiles = [
+  "tool-temp",
   ...releases.keys(),
   ...headerFiles,
   payload,
@@ -78,7 +79,16 @@ export async function buildPinnedJournalWer(source, directory) {
   const system32 = await local(join(windows, "System32"));
   const programs = await local(process.env["ProgramFiles(x86)"]);
   const vswhere = await local(join(programs, "Microsoft Visual Studio/Installer/vswhere.exe"));
-  const env = { SystemRoot: windows, WINDIR: windows, PATH: system32, TEMP: scratch, TMP: scratch };
+  const toolTemp = await local(join(scratch, "tool-temp"));
+  const env = {
+    SystemRoot: windows,
+    WINDIR: windows,
+    PATH: system32,
+    TEMP: toolTemp,
+    TMP: toolTemp,
+    LOCALAPPDATA: toolTemp,
+    APPDATA: toolTemp,
+  };
   const exec = (command, args, environment = env) =>
     execFileSync(command, args, {
       cwd: scratch,
