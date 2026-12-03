@@ -149,9 +149,12 @@ denial, held withdrawal and Profile erasure. The previous browser journey
 still passes. Neither test enrolls a viewer or installs a job. The later
 retirement rehearsal requires a matching WebView2 group-exit event before
 sealing a receipt. A new process recovered the closed fixture; missing,
-copied and redirected states did not authorize deletion. An interruption
-before the receipt still leaves the profile held. Resolve that case and
-exact host diagnostic and independent copy scope before real use; see
+copied and redirected states did not authorize deletion. A surviving viewer
+now detects the exit of its pinned launcher, closes and seals its own
+receipt. A later process verified recovery only after the receipt writer
+exited. Loss of both processes before the receipt still leaves the profile
+held. Resolve that case and exact host diagnostic and independent copy
+scope before real use; see
 `docs/owned-private-journal.md#deferred-webview2-profile-retirement`.
 The source operations SQL starts with a persistent operator hold. An isolated
 compiled runtime and native unscheduled job proved that the hold survives

@@ -1089,8 +1089,11 @@ DEV-11 or real measurements.
   recovered the exact protected profile in a new process after a matched
   WebView2 shutdown and a sealed receipt. It held an unverified profile,
   kept a locked removal retryable and refused redirected or substituted
-  directories. This is post-shutdown recovery, not proof after loss of
-  the host before the receipt.
+  directories. A later rehearsal also exited the launcher while the viewer
+  was still active and had no receipt. The surviving viewer closed normally,
+  sealed the proof itself, and a fresh process retired the profile only
+  after the writer had exited. Loss of the viewer or Windows before the
+  proof is still not verified.
 - Next: keep both choices off. A dormant refresh has an isolated rollback
   proof, but still requires separate approval, a fresh ordinary backup
   and its exact isolated restore. Do not install a synthetic host or
@@ -1100,8 +1103,8 @@ DEV-11 or real measurements.
   Carry forward the tested viewer boundary for a separately reviewed local
   launch; do not fall back to the tested Chrome mode.
   Before real activation, verify Windows crash handling, review retirement
-  after an unobserved interruption and verify independent backup/sync scope. Recheck the exact
-  native directories after separately approved setup; ancestor evidence
+  after loss of both processes and verify independent backup/sync scope.
+  Recheck the exact native directories after separately approved setup; ancestor evidence
   cannot verify their permissions. Do not mount or reconfigure owned disks
   or put journal contents into WSL for this design.
   Resolve the impact review, prove the installed export destination/rights process,

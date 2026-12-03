@@ -1,17 +1,36 @@
-param([Parameter(Mandatory)][string]$Fixture, [switch]$ExerciseFailure, [switch]$ApplicationFixture)
+param(
+  [Parameter(Mandatory)][string]$Fixture,
+  [int]$LauncherProcessId,
+  [long]$LauncherStarted,
+  [switch]$ExerciseFailure,
+  [switch]$ApplicationFixture,
+  [switch]$ExerciseLauncherExit
+)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'owned-private-journal-vault.ps1')
+. (Join-Path $PSScriptRoot 'owned-native-journal-webview-retirement.ps1')
 $report = [ordered]@{
   synthetic=$true; realUseQualified=$false; completed=$false; phase='scope'
   vendorUploadEvaluated=$false; systemCrashCaptureEvaluated=$false; backupCoverageEvaluated=$false
 }
 $form = $null; $controller = $null; $proxy = $null; $browser = $null
+$launcher = $null; $workerGate = $null; $directoryLease = $null
 $browserExit = @{events=0; id=0; kind=$null}
 
-function Wait-ViewerCondition([scriptblock]$Condition) {
+function Assert-ViewerLauncher {
+  if ($launcher.HasExited) {
+    $report.phase = 'launcher_lost'
+    $report.launcherExitObserved = $true
+    throw 'The verified fixture launcher exited.'
+  }
+}
+
+function Wait-ViewerCondition([scriptblock]$Condition, [switch]$AllowLauncherExit) {
   $clock = [Diagnostics.Stopwatch]::StartNew()
-  while (-not (& $Condition)) {
+  while ($true) {
+    if (-not $AllowLauncherExit) { Assert-ViewerLauncher }
+    if (& $Condition) { return }
     if ($clock.Elapsed.TotalSeconds -ge 15) { throw 'Fixture did not reach the expected state.' }
     [Windows.Forms.Application]::DoEvents()
     Start-Sleep -Milliseconds 20
@@ -20,7 +39,7 @@ function Wait-ViewerCondition([scriptblock]$Condition) {
 
 function Confirm-ViewerShutdown {
   if (-not $browser -or -not $report.runtimeAndProfileVerified) { return }
-  Wait-ViewerCondition { $browserExit.events -gt 0 -and $browser.HasExited }
+  Wait-ViewerCondition { $browserExit.events -gt 0 -and $browser.HasExited } -AllowLauncherExit
   if ($browserExit.events -ne 1 -or $browserExit.id -ne $browser.Id -or $browserExit.kind -cne 'Normal') {
     throw 'The verified browser group did not report normal shutdown.'
   }
@@ -82,9 +101,22 @@ try {
   if ([IO.Path]::GetDirectoryName($root) -ine $out -or [IO.Path]::GetFileName($root) -cnotmatch '^dev11-webview-[a-f0-9]{12}$' -or
     -not [Console]::IsOutputRedirected -or $env:DOTNET_EnableDiagnostics -cne '0' -or
     [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { throw 'Unapproved fixture scope.' }
+  $id = [IO.Path]::GetFileName($root).Substring('dev11-webview-'.Length)
+  $workerGate = Enter-WebViewFixtureOperation $id
+  if (-not $workerGate) { throw 'The exact profile already has an active operation.' }
+  $directoryLease = Open-WebViewFixtureDirectory $id
   if (Test-Path -LiteralPath (Join-Path $root 'retired.dpapi')) {
     $report.phase = 'retired_fixture'
     throw 'A retired test profile cannot be opened again.'
+  }
+  if ($LauncherProcessId -lt 1 -or $LauncherStarted -lt 1 -or
+    ($ExerciseLauncherExit -and ($ExerciseFailure -or $ApplicationFixture))) { throw 'Fixture launcher identity required.' }
+  $metadata = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $PID" -Property ParentProcessId -OperationTimeoutSec 5
+  if ($metadata.ParentProcessId -ne $LauncherProcessId) { throw 'Fixture launcher is not the verified parent.' }
+  $launcher = [Diagnostics.Process]::GetProcessById($LauncherProcessId)
+  $null = $launcher.SafeHandle
+  if ($launcher.HasExited -or $launcher.StartTime.ToUniversalTime().Ticks -ne $LauncherStarted) {
+    throw 'Fixture launcher identity changed.'
   }
   if ($ApplicationFixture) {
     if ($ExerciseFailure -or -not [Console]::IsInputRedirected) { throw 'Application fixture only accepts private input.' }
@@ -165,9 +197,11 @@ public static class WineSnapWebViewCommandLine {
   $options.ExclusiveUserDataFolderAccess = $true
   $options.AllowSingleSignOnUsingOSPrimaryAccount = $false
   $options.AdditionalBrowserArguments = "$proxyArgument --proxy-bypass-list=<-loopback> --disable-quic --disable-background-networking --disable-component-update --disable-sync --disable-backgrounding-occluded-windows"
+  Assert-ViewerLauncher
   $openedAfter = [DateTime]::UtcNow.AddSeconds(-1)
   $opening = [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync($installed.FullName, $profile, $options)
-  Wait-ViewerCondition { $opening.IsCompleted }
+  # Finish identifying an in-flight startup so it can be closed, without navigating.
+  Wait-ViewerCondition { $opening.IsCompleted } -AllowLauncherExit
   $environment = $opening.GetAwaiter().GetResult()
   $environment.add_BrowserProcessExited({ param($sender, $event)
     $browserExit.events += 1
@@ -186,7 +220,7 @@ public static class WineSnapWebViewCommandLine {
   $controllerOptions = $environment.CreateCoreWebView2ControllerOptions()
   $controllerOptions.IsInPrivateModeEnabled = $true
   $controllerTask = $environment.CreateCoreWebView2ControllerAsync($form.Handle, $controllerOptions)
-  Wait-ViewerCondition { $controllerTask.IsCompleted }
+  Wait-ViewerCondition { $controllerTask.IsCompleted } -AllowLauncherExit
   $controller = $controllerTask.GetAwaiter().GetResult()
   $controller.IsVisible = $false
   $view = $controller.CoreWebView2
@@ -217,6 +251,7 @@ public static class WineSnapWebViewCommandLine {
     $report.profileSelection -notin @('fixture_root','fixture_engine_subdirectory')) { throw 'Unexpected fixture process options.' }
   $null = Assert-OwnedJournalPath $runtimeProfile
   $report.runtimeAndProfileVerified = $true
+  Assert-ViewerLauncher
   $report.phase = 'failure_destination'
   $report.failureFolder = Get-FixtureReportFolderEvidence $environment.FailureReportFolderPath $profile
   if ($report.failureFolder -cne 'owner_system_acl_observed') { throw 'Unverified reporting destination.' }
@@ -253,6 +288,7 @@ public static class WineSnapWebViewCommandLine {
   }
 
   $report.phase = 'navigation'
+  Assert-ViewerLauncher
   $view.Settings.AreDevToolsEnabled = $false
   $view.Settings.IsWebMessageEnabled = $false
   $view.Settings.IsReputationCheckingRequired = $false
@@ -293,6 +329,11 @@ public static class WineSnapWebViewCommandLine {
     Wait-ViewerCondition { $test.deniedNavigation }
     $report.syntheticPageAndResourceDenialVerified = $true
     $report.crossOriginNavigationDenied = $true
+    if ($ExerciseLauncherExit) {
+      [Console]::WriteLine('launcher-exit-ready-v1')
+      [Console]::Out.Flush()
+      Wait-ViewerCondition { $false }
+    }
   }
   $report.phase = 'stopping'
   $controller.Close()
@@ -310,10 +351,22 @@ public static class WineSnapWebViewCommandLine {
     if (-not $report.browserExitVerified) { Confirm-ViewerShutdown }
   } catch { $report.browserExitVerified = $false }
   finally {
-    if ($form) { $form.Dispose() }
-    if ($browser) { $browser.Dispose() }
-    if ($proxy) { $proxy.Stop() }
+    try {
+      if ($form) { $form.Dispose() }
+      if ($browser) { $browser.Dispose() }
+      if ($proxy) { $proxy.Stop() }
+      if ($report.browserExitVerified) {
+        $report.launcherExitObserved = $report.launcherExitObserved -eq $true -or $launcher.HasExited
+        $reason = if ($report.launcherExitObserved) { 'launcher_exit' } else { 'normal_exit' }
+        Write-WebViewRetirementReceipt $id $directoryLease $reason
+        $report.retirementReceiptWritten = $true
+      }
+    } finally {
+      if ($directoryLease) { $directoryLease.Dispose() }
+      if ($workerGate) { $workerGate.ReleaseMutex(); $workerGate.Dispose() }
+      if ($launcher) { $launcher.Dispose() }
+    }
   }
 }
-$report | ConvertTo-Json -Compress
-if (-not $report.completed) { exit 1 }
+if (-not $report.launcherExitObserved) { $report | ConvertTo-Json -Compress }
+if (-not $report.completed -or -not $report.retirementReceiptWritten) { exit 1 }

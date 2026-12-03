@@ -8,10 +8,10 @@ function Get-WebViewFixturePath([string]$Id) {
   return (Join-Path (Get-WebViewFixtureOutput) ('dev11-webview-' + $Id))
 }
 
-function Enter-WebViewFixtureOperation {
+function Enter-WebViewFixtureOperation([string]$Id) {
   $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-  $path = (Get-WebViewFixtureOutput).ToUpperInvariant()
-  $key = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($script:JournalUtf8.GetBytes("$sid|$path")))
+  $path = if ($Id) { Get-WebViewFixturePath $Id } else { Get-WebViewFixtureOutput }
+  $key = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($script:JournalUtf8.GetBytes("$sid|" + $path.ToUpperInvariant())))
   $mutex = [Threading.Mutex]::new($false, ('Global\WineSnap-DEV11-WebView-' + $key))
   $held = $false
   try {
@@ -89,11 +89,40 @@ function Get-WebViewReceiptEntropy([string]$Root, $Lease) {
   return ,$script:JournalUtf8.GetBytes('WineSnap:DEV11:WebView:retirement:v1:' + $Root.ToUpperInvariant() + '|' + $Lease.Identity)
 }
 
-function Write-WebViewRetirementReceipt([string]$Id, $Lease, [ValidateSet('normal_exit','not_started')][string]$Reason) {
+function Write-WebViewRetirementReceipt([string]$Id, $Lease, [ValidateSet('normal_exit','launcher_exit','not_started')][string]$Reason) {
   $root = Get-WebViewFixturePath $Id
+  $text = $Reason
+  if ($Reason -cne 'not_started') {
+    $writer = [Diagnostics.Process]::GetCurrentProcess()
+    try { $text = "worker-v1:${Reason}:$($writer.Id):$($writer.StartTime.ToUniversalTime().Ticks)" }
+    finally { $writer.Dispose() }
+  }
   $bytes = [Security.Cryptography.ProtectedData]::Protect(
-    $script:JournalUtf8.GetBytes($Reason), (Get-WebViewReceiptEntropy $root $Lease), 'CurrentUser')
+    $script:JournalUtf8.GetBytes($text), (Get-WebViewReceiptEntropy $root $Lease), 'CurrentUser')
   Write-OwnedJournalCipher (Join-Path $root 'retired.dpapi') $bytes
+}
+
+function Read-WebViewRetirementReceipt([string]$Id, $Lease) {
+  $root = Get-WebViewFixturePath $Id
+  $bytes = Read-OwnedJournalFile (Join-Path $root 'retired.dpapi') 4096
+  $plain = [Security.Cryptography.ProtectedData]::Unprotect($bytes, (Get-WebViewReceiptEntropy $root $Lease), 'CurrentUser')
+  $text = $script:JournalUtf8.GetString($plain)
+  # Older normal receipts were sealed by the launcher after the worker had exited.
+  if ($text -cin @('normal_exit','not_started')) { return @{Reason=$text} }
+  if ($text -cnotmatch '^worker-v1:(normal_exit|launcher_exit):([1-9][0-9]{0,9}):([1-9][0-9]{0,18})$') {
+    throw 'Unrecognized retirement receipt.'
+  }
+  return @{Reason=$Matches[1]; WriterId=[int]$Matches[2]; WriterStarted=[long]$Matches[3]}
+}
+
+function Test-WebViewReceiptWriterExited($Proof) {
+  if (-not $Proof.WriterId) { return $true }
+  try { $writer = [Diagnostics.Process]::GetProcessById($Proof.WriterId) }
+  catch [ArgumentException] { return $true }
+  try {
+    $null = $writer.SafeHandle
+    return ($writer.HasExited -or $writer.StartTime.ToUniversalTime().Ticks -ne $Proof.WriterStarted)
+  } finally { $writer.Dispose() }
 }
 
 function Assert-WebViewFixtureEntry([IO.FileSystemInfo]$Item, [string]$Root) {
@@ -103,6 +132,13 @@ function Assert-WebViewFixtureEntry([IO.FileSystemInfo]$Item, [string]$Root) {
 
 function Remove-WebViewRetiredFixture([string]$Id) {
   # The caller holds the same operation lock used by the launcher.
+  $workerGate = Enter-WebViewFixtureOperation $Id
+  if (-not $workerGate) { return 'busy' }
+  try { Remove-VerifiedWebViewFixture $Id }
+  finally { $workerGate.ReleaseMutex(); $workerGate.Dispose() }
+}
+
+function Remove-VerifiedWebViewFixture([string]$Id) {
   $root = Get-WebViewFixturePath $Id
   if (-not (Test-Path -LiteralPath $root)) { return 'absent' }
   $receipt = Join-Path $root 'retired.dpapi'
@@ -110,9 +146,8 @@ function Remove-WebViewRetiredFixture([string]$Id) {
   try {
     try {
       $lease = Open-WebViewFixtureDirectory $Id
-      $bytes = Read-OwnedJournalFile $receipt 4096
-      $plain = [Security.Cryptography.ProtectedData]::Unprotect($bytes, (Get-WebViewReceiptEntropy $root $lease), 'CurrentUser')
-      if ($script:JournalUtf8.GetString($plain) -cnotin @('normal_exit','not_started')) { return 'held' }
+      $proof = Read-WebViewRetirementReceipt $Id $lease
+      if (-not (Test-WebViewReceiptWriterExited $proof)) { return 'busy' }
     } catch { return 'held' }
 
     # Validate the entire tree before removing any item, and keep the receipt until last.

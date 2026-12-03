@@ -3,6 +3,7 @@ param(
   [Parameter(ParameterSetName='Launch')][switch]$ExerciseFailure,
   [Parameter(ParameterSetName='Launch')][switch]$ApplicationFixture,
   [Parameter(ParameterSetName='Launch')][switch]$LeaveAfterVerifiedExit,
+  [Parameter(ParameterSetName='Launch')][switch]$ExerciseLauncherExit,
   [Parameter(Mandatory, ParameterSetName='Recovery')][ValidatePattern('^[a-f0-9]{12}$', Options='CultureInvariant')][string]$RecoverFixture
 )
 
@@ -47,6 +48,9 @@ function Invoke-WebViewFixture {
   if ($LeaveAfterVerifiedExit -and ($ExerciseFailure -or $ApplicationFixture)) {
     throw 'Only the blank standalone fixture can defer retirement.'
   }
+  if ($ExerciseLauncherExit -and ($ExerciseFailure -or $ApplicationFixture -or $LeaveAfterVerifiedExit)) {
+    throw 'Only the blank standalone fixture can exercise launcher loss.'
+  }
   $applicationInput = $null
   if ($ApplicationFixture) {
     if ($ExerciseFailure -or -not [Console]::IsInputRedirected -or -not [Console]::IsOutputRedirected) {
@@ -75,6 +79,7 @@ function Invoke-WebViewFixture {
   $child = $null
   $launchAttempted = $false
   $shutdownObserved = $false
+  $detached = $false
   $completed = $false
   $retirement = 'held'
   try {
@@ -98,17 +103,38 @@ function Invoke-WebViewFixture {
     $start.Environment['POWERSHELL_TELEMETRY_OPTOUT'] = '1'
     $start.Environment['TEMP'] = $temp
     $start.Environment['TMP'] = $temp
-    foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-File',(Join-Path $PSScriptRoot 'lib/owned-native-journal-webview-fixture.ps1'),'-Fixture',$fixture)) {
-      $start.ArgumentList.Add($arg)
-    }
+    $current = [Diagnostics.Process]::GetCurrentProcess()
+    try {
+      foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-File',(Join-Path $PSScriptRoot 'lib/owned-native-journal-webview-fixture.ps1'),
+        '-Fixture',$fixture,'-LauncherProcessId',[string]$current.Id,'-LauncherStarted',[string]$current.StartTime.ToUniversalTime().Ticks)) {
+        $start.ArgumentList.Add($arg)
+      }
+    } finally { $current.Dispose() }
     if ($ExerciseFailure) { $start.ArgumentList.Add('-ExerciseFailure') }
     if ($ApplicationFixture) { $start.ArgumentList.Add('-ApplicationFixture') }
+    if ($ExerciseLauncherExit) { $start.ArgumentList.Add('-ExerciseLauncherExit') }
     $launchAttempted = $true
     $child = [Diagnostics.Process]::Start($start)
     if ($ApplicationFixture) { $child.StandardInput.WriteLine($applicationInput) }
     $child.StandardInput.Close()
-    $stdout = $child.StandardOutput.ReadToEndAsync()
     $stderr = $child.StandardError.ReadToEndAsync()
+    if ($ExerciseLauncherExit) {
+      $ready = $child.StandardOutput.ReadLineAsync()
+      if (-not $ready.Wait(40000) -or $ready.Result -cne 'launcher-exit-ready-v1' -or
+        $child.HasExited -or (Test-Path -LiteralPath (Join-Path $fixture 'retired.dpapi'))) {
+        throw 'A live viewer without a receipt was not confirmed.'
+      }
+      $gate = Enter-WebViewFixtureOperation $id
+      if ($gate) {
+        $gate.ReleaseMutex(); $gate.Dispose()
+        throw 'The ready viewer did not hold its fixture lock.'
+      }
+      $detached = $true
+      return ([ordered]@{
+        synthetic=$true; realUseQualified=$false; retirement='awaiting_viewer'; fixtureId=$id; liveBeforeLauncherExit=$true
+      } | ConvertTo-Json -Compress)
+    }
+    $stdout = $child.StandardOutput.ReadToEndAsync()
     $timeout = if ($ApplicationFixture) { 155000 } else { 90000 }
     if (-not $child.WaitForExit($timeout)) { throw 'The isolated WebView2 process did not finish in time.' }
     $response = $stdout.GetAwaiter().GetResult()
@@ -117,7 +143,8 @@ function Invoke-WebViewFixture {
     $report = ConvertFrom-Json -AsHashtable -InputObject $response
     if ($report.synthetic -ne $true -or $report.realUseQualified -ne $false) { throw 'Invalid WebView2 fixture report.' }
     $shutdownObserved = $report.browserExitVerified -is [bool] -and $report.browserExitVerified -and
-      $report.browserGroupExitKind -ceq 'Normal' -and $report.runtimeAndProfileVerified -eq $true
+      $report.browserGroupExitKind -ceq 'Normal' -and $report.runtimeAndProfileVerified -eq $true -and
+      $report.retirementReceiptWritten -eq $true
     $completed = $shutdownObserved -and $(if ($ExerciseFailure) {
       $child.ExitCode -eq 1 -and $report.completed -eq $false -and $report.phase -ceq 'synthetic_failure' -and
         $report.failureInjected -eq $true -and $report.privateSyntheticFileCreatedForCleanup -eq $true -and
@@ -128,12 +155,11 @@ function Invoke-WebViewFixture {
     try {
       if ($child) {
         try {
-          if (-not $child.HasExited) { $child.Kill($true); $null = $child.WaitForExit(5000) }
+          if (-not $detached -and -not $child.HasExited) { $child.Kill($true); $null = $child.WaitForExit(5000) }
         } finally { $child.Dispose() }
       }
-      if ($canRetire) {
-        $reason = if ($launchAttempted) { 'normal_exit' } else { 'not_started' }
-        Write-WebViewRetirementReceipt $id $lease $reason
+      if ($canRetire -and -not $launchAttempted) {
+        Write-WebViewRetirementReceipt $id $lease 'not_started'
       }
     } finally { if ($lease) { $lease.Dispose() } }
     if ($canRetire) {

@@ -1071,19 +1071,30 @@ exclusions. Do not fall back to ordinary Chrome for real journal values.
 pwsh -NoProfile -File scripts/check-owned-native-journal-webview-retirement.ps1
 ```
 
-The fixture now uses Microsoft's [WebView2 group-exit event](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2environment.browserprocessexited?view=webview2-dotnet-1.0.4022.49)
-for the verified browser ID, together with the browser process handle and
-the terminated worker. Closing the controller or losing a PID alone does
-not qualify. Only a verified normal exit, or a setup failure before any
-worker dispatch, can create a retirement receipt. It is DPAPI-sealed for
-the Windows owner, the exact generated path and the [Windows volume and file ID](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_info)
+The fixture uses Microsoft's [WebView2 group-exit event](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2environment.browserprocessexited?view=webview2-dotnet-1.0.4022.49)
+for the verified browser ID, together with the browser process handle.
+Closing the controller or losing a PID alone does not qualify. Only a
+verified normal group exit, or a setup failure before any worker dispatch,
+can create a retirement receipt. It is DPAPI-sealed for the Windows owner,
+the exact generated path and the [Windows volume and file ID](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_info)
 of the same directory opened before launch. The worker refuses to open a
 retired directory.
 
+The worker checks the actual direct launcher and its creation time, then
+keeps a handle to it. Windows retains the process object's identity while
+a handle is held, including after exit. See [Microsoft's process lifecycle note](https://devblogs.microsoft.com/oldnewthing/20110107-00/?p=11803/).
+The worker stops its fixture work when the launcher exits. It can wait
+for WebView2's own shutdown observation and seal the receipt without the
+launcher. The receipt binds the issuing worker's process ID and creation
+time; sharing the same PID does not imply the same process. A recovery test
+must observe that the writer has exited, in addition to checking the
+receipt and taking the per-fixture lock.
+
 The normal runner removes its own fixture. A later process can retry an
 exact generated ID with `check-owned-native-journal-webview.ps1 -RecoverFixture <id>`.
-It uses the same operation lock as the launcher and does not search for
-profiles. It holds a profile without a valid receipt and checks the tree for
+It uses both the launcher operation lock and the exact viewer's operation
+lock, and does not search for profiles. It holds a profile without a valid
+receipt and checks the tree for
 redirected paths before removing anything. The receipt is kept through
 failed descendant deletions. If interrupted after the receipt is removed
 but before the final empty directory is removed, an unmarked empty shell
@@ -1100,11 +1111,21 @@ receipt at the same path with a new directory ID failed. All rehearsal
 fixtures were removed. Normal close, the controlled pre-navigation error
 and all three authenticated synthetic viewer profiles still passed.
 
-This rehearses recovery after a confirmed group exit, not a crash, reboot,
-process kill or loss of the host before it writes a receipt. It does not
-attest OS dump behavior, diagnostic upload or independent copies. An
-unverified profile remains protected and ineligible for automatic removal;
-never apply this test helper to a real browser profile or installed path.
+**Launcher-exit result:** a separate launcher process returned and exited
+while the signed standalone viewer held its lock, had rendered the
+synthetic page, and had no receipt. The worker survived, verified the
+browser's normal shutdown and sealed a launcher-exit receipt. A new
+process recovered the exact fixture. A separate control refused a valid
+receipt while its writer was still alive. The launcher exit was orderly;
+no process was deliberately killed or crashed. The normal and
+controlled-error paths and the full isolated app journey still passed.
+
+This rehearses loss of an active launcher's process with the viewer still
+running, not loss of the viewer, reboot or power loss before the receipt.
+It does not attest OS dump behavior, diagnostic upload or independent
+copies. An unverified profile remains protected and ineligible for
+automatic removal; never apply this test helper to a real browser profile
+or installed path.
 
 ## Guarded Delivery And Rollback
 

@@ -92,6 +92,12 @@ try {
   Write-OwnedJournalCipher (Join-Path $other 'retired.dpapi') $sealed
   Assert-RetirementState $otherId 'held'
   if (-not [IO.File]::Exists($otherCanary)) { throw 'The unverified control was altered.' }
+  [IO.File]::Delete((Assert-OwnedJournalPrivate (Join-Path $other 'retired.dpapi') $false))
+  $lease = Open-WebViewFixtureDirectory $otherId
+  try { Write-WebViewRetirementReceipt $otherId $lease 'normal_exit' }
+  finally { $lease.Dispose() }
+  Assert-RetirementState $otherId 'busy'
+  if (-not [IO.File]::Exists($otherCanary)) { throw 'A receipt was used while its writer lived.' }
 
   $gate = Enter-WebViewFixtureOperation
   if (-not $gate) { throw 'The fixture lock could not be acquired.' }
@@ -140,8 +146,39 @@ try {
 }
 if ((Test-Path -LiteralPath $root) -or (Test-Path -LiteralPath $other)) { throw 'A rehearsal directory remained.' }
 
+$handoff = Invoke-RetirementProcess @('-ExerciseLauncherExit')
+if ($handoff.retirement -cne 'awaiting_viewer' -or -not $handoff.liveBeforeLauncherExit) {
+  throw 'The launcher did not exit while the exact disposable viewer was active.'
+}
+$lostId = $handoff.fixtureId
+$lostRoot = Get-WebViewFixturePath $lostId
+$lostReceipt = Join-Path $lostRoot 'retired.dpapi'
+$deadline = [Diagnostics.Stopwatch]::StartNew()
+while (-not [IO.File]::Exists($lostReceipt)) {
+  if ($deadline.Elapsed.TotalSeconds -ge 35) { throw 'The surviving viewer did not record its shutdown.' }
+  Start-Sleep -Milliseconds 50
+}
+$lease = Open-WebViewFixtureDirectory $lostId
+try { $lostProof = Read-WebViewRetirementReceipt $lostId $lease }
+finally { $lease.Dispose() }
+if ($lostProof.Reason -cne 'launcher_exit' -or -not $lostProof.WriterId) {
+  throw 'Expected the receipt sealed by the surviving viewer after launcher exit.'
+}
+$deadline.Restart()
+do {
+  $state = (Invoke-RetirementProcess @('-RecoverFixture', $lostId)).retirement
+  if ($state -ceq 'removed') { break }
+  if ($state -cnotin @('busy','held','cleanup_pending') -or $deadline.Elapsed.TotalSeconds -ge 15) {
+    throw 'The viewer profile could not be retired after launcher loss.'
+  }
+  Start-Sleep -Milliseconds 100
+} while ($true)
+Assert-RetirementState $lostId 'absent'
+if (Test-Path -LiteralPath $lostRoot) { throw 'The surviving viewer fixture remained.' }
+
 [ordered]@{
   synthetic=$true; realUseQualified=$false; nativeGroupExitObserved=$true; separateProcessRecovery=$true
   retiredViewerReopenRefused=$true; unverifiedHeld=$true; copiedReceiptRefused=$true; busyHeld=$true; junctionPreflightHeld=$true
   lockedFileRetry=$true; samePathReplacementRefused=$true; idempotentMissingRoot=$true; fixturesCleaned=$true
+  liveReceiptWriterHeld=$true; viewerOutlivedLauncher=$true; recoveredAfterLauncherExit=$true
 } | ConvertTo-Json -Compress

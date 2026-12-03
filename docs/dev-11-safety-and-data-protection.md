@@ -452,7 +452,8 @@ application controls in a test viewer, not new evidence about Windows
 diagnostic transmission, orphaned profiles, copies or a reviewed legal basis.
 
 The [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
-adds a verified retry after an observed group exit. It leaves an unknown
-profile held and is not evidence that a profile can be retired safely after
-the host disappears before recording the event. The applicable decisions on
-crash handling, independent copies, rights and consent remain open.
+adds a verified retry after an observed group exit, including an exit of
+the launcher while the viewer survives. If the viewer or Windows stops
+before the event is recorded, the unverified profile remains held. The
+applicable decisions on crash handling, independent copies, rights and
+consent remain open.
