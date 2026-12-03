@@ -97,9 +97,11 @@ protected export, erasure guard, restart and mobile-width browser tests
 passed in the disposable fixture. The separate encrypted native archive
 also passed with selective recovery and no installed job. Normal erasure
 entry and interrupted retry passed with fixture Profile, GoTrue and the
-ordinary worker. Scheduled delivery and rollback, real notice/version and
-installed host protection remain open. Do not use a fixture as the
-installed route. The separate Android test APK exercises the login preview only; see
+ordinary worker. Pinned package `8f7cc8e` exercised the single Windows
+host timer and dormant rollback with interrupted erasure in isolation.
+The real delivery entry and startup binding, notice/version, and installed
+host protection remain open. Do not install the fixture or register its
+job. The separate Android test APK exercises the login preview only; see
 `docs/android-emulator-preview.md`.
 Both running containers route core capture to WSL even with zero soft limits
 on the sampled web and database processes. The documented default directory

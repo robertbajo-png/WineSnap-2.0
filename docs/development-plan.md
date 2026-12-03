@@ -920,6 +920,16 @@ DEV-11 or real measurements.
   worked with the excluded native schema absent in a rolled-back probe.
   No live routing, worker or SQL changed. See
   [erasure evidence](owned-private-journal.md#native-account-erasure-entry-and-retry).
+- **Pinned Windows host and dormant rollback rehearsed:** package `8f7cc8e`
+  verified its exact manifest and refused tampered files, broader ACLs and
+  a duplicate Windows host. The scheduled job ran inside the one process
+  that owns SQLite, wrote an encrypted synthetic archive and supported a
+  protected export. Stopping it during erasure and restarting the exact
+  dormant web image preserved the fence and ordinary writes. Reopening
+  the pinned host then retried the erasure on its own timer. All 42 fixture
+  migrations and non-web services stayed unchanged and both fixtures
+  cleaned up. No host job registered. See
+  [pinned package and rollback](owned-private-journal.md#staged-windows-host-and-dormant-rollback).
 - **Android preview verified separately:** the disposable
   [WineSnap Test APK](android-emulator-preview.md) ran in the existing
   Android emulator and displayed the isolated sign-in screen. This did not
@@ -1018,8 +1028,10 @@ DEV-11 or real measurements.
   Quality and Database Safety passed for the source revision. No live task
   or journal infrastructure was installed.
 - Next: keep both choices off. A dormant refresh requires its own approved
-  backup, isolated restore and update window. Verify the pinned Windows
-  package, scheduled erasure retry and retention, and rollback in isolation.
+  backup, isolated restore and update window. Prepare the dormant delivery
+  entry and startup wiring around the verified package, including the
+  exact reviewed rollback from the installed baseline. Do not install
+  a synthetic host or register a job during source preparation.
   Before real activation, verify the actual native paths, application dump
   controls and backup/sync coverage. Do not mount or reconfigure owned disks
   or put journal contents into WSL for this design.

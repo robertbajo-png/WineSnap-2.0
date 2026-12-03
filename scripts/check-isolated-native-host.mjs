@@ -270,7 +270,7 @@ try {
     `INSERT INTO winesnap_native_erasure.binding (owner,installation) VALUES ('${owner.id}','${installation}'); NOTIFY pgrst, 'reload schema';`,
   );
   const baseline = backend.journalDeliveryFixture(journalExportPriorWebImage);
-  await baseline.startWeb(journalExportPriorWebImage, journalDeliveryLabel);
+  const priorWeb = await baseline.startWeb(journalExportPriorWebImage, journalDeliveryLabel);
   assert.equal((await baseline.readWeb()).Image, journalExportPriorWebImage);
   const services = await baseline.services();
   relay = createServer((req, res) => {
@@ -399,6 +399,9 @@ try {
   assert.equal(await host.close(), 0);
   host = undefined;
   await assert.rejects(() => read());
+  report.phase = "verify_restarted_dormant_web";
+  const rolledBackWeb = await baseline.startWeb(journalExportPriorWebImage, journalDeliveryLabel);
+  assert.notEqual(priorWeb, rolledBackWeb);
   const old = await backend.requestWeb("/api/health");
   assert.equal(old.status, 200);
   for (const endpoint of ["journal", "export", "account-erasure"]) {

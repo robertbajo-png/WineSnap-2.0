@@ -13,7 +13,7 @@ async function serve(line) {
     const req = JSON.parse(line);
     id = req.id;
     const journal = ${journalProbe === true} && req.method === "POST" &&
-      ["/api/dev11/journal","/api/dev11/export"].includes(req.path);
+      ["/api/dev11/journal","/api/dev11/export","/api/dev11/account-erasure"].includes(req.path);
     const emptyPost = req.method === "POST" &&
       ((${privacyProbe === true} && req.path === "/api/privacy/privacy-export") ||
        (${mealPhotoProbe === true} && req.path === "/api/ai/analyze-meal-photo") || journal);

@@ -666,13 +666,50 @@ after restart. Both runs cleaned up. Within a rolled-back disposable
 transaction the ordinary claim still worked without the excluded native
 schema; this is not a host rollback or a deployed worker test.
 
-Next: pin the Windows package, rehearse scheduled retry and archive
-invocation and verify rollback. Do not enable the browser route in an
-installed build without its verified coordinator and database fence.
-An eventual rollback must preserve any accepted erasure and must not drop
-the fence around an uncleared journal. Review the actual Windows path,
-dump/backup coverage and notice before considering real activation. Do
-not recover the journal from a whole-host backup or use the old SQL path.
+### Staged Windows Host and Dormant Rollback
+
+`scripts/stage-owned-native-journal-host.mjs` staged four payload files
+from clean source `8f7cc8e0770274d1ce8ca7920d207daca1b58a8f` in the local
+`dist` directory. The manifest SHA-256 is
+`de217f00033d168c61ec89c0db4491a989620e44c72bc293f80e30e46b8b4e72`.
+It pins the compiled Node host, its two PowerShell archive files and the
+separate erasure SQL. The trusted launcher verifies the digest, exact
+inventory, file bytes and Windows ownership before executing the host.
+It keeps the verified files locked during the run, pins the Node binary,
+and refuses two hosts using the same state directory. Changed bytes,
+unexpected files and broader ACLs were rejected in a disposable copy.
+The SQL is a staged file, not applied by the launcher.
+
+The verified package runs only in an explicitly prepared synthetic
+directory. A single Windows process owns SQLite, the loopback bridge and
+the timer. The source defaults to an hourly run after success and six
+minutes after a failed run, with no overlapping maintenance. The isolated
+host used a shorter interval and the actual timer wrote a DPAPI-backed
+archive and retried erasure; the tests also verified the default delays.
+Identity requests were bodyless and only erasure metadata went to the
+pinned fixture database. The test read a protected Windows export and
+confirmed that access remained held until an explicit fixture release and
+a fresh run. It did not register a task or boot Windows.
+
+The rollback rehearsal stopped the host while a durable erasure was
+pending but its purge acknowledgement had been made unavailable. The
+loopback bridge stopped answering. The exact prior dormant web image
+`e08facb38737` started in a fresh disposable container and denied the
+three DEV-11 endpoints. The 42-migration fixture retained its non-web
+services and allowed an unrelated account to save an ordinary wine. The
+pending journal owner's account stayed inactive and the regular worker
+could not claim it. Restarting the exact package after the acknowledgement
+became available completed the operation by timer, without reopening
+journal access or making another daily archive. Both fixtures cleaned up.
+This verifies the staged host and dormant rollback in isolation, not an
+installed launcher or a restore of the whole computer.
+
+For a future local delivery, preserve the database fence and durable
+erasure records through rollback. Do not enable the browser route without
+its verified coordinator. Prepare the real host binding, startup wiring
+and exact dormant delivery rehearsal, and verify actual paths,
+dump/backup coverage and notice before approval. Do not recover the
+journal from a whole-host backup or use the old SQL path.
 
 ### Application Crash Capture
 
