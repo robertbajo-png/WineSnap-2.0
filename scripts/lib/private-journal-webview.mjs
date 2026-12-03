@@ -63,7 +63,7 @@ async function runViewer({ proxyPort, viewerProof, account, step, report }) {
   report.webviewFixtureCleaned = result.fixtureCleaned === true;
   report.webviewNormalGroupExit = result.browserGroupExitKind === "Normal";
   report.webviewHostWerHeapRestricted = result.viewerHostWerHeapRestricted === true;
-  report.webviewBrowserWerHeapObserved = ["no_heap", "not_restricted"].includes(
+  report.webviewBrowserWerHeapObserved = ["no_heap", "not_restricted", "not_registered"].includes(
     result.browserWerHeapState,
   );
   report.webviewBrowserWerHeapRestricted = result.browserWerHeapState === "no_heap";

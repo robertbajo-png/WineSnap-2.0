@@ -10,6 +10,7 @@ using Microsoft.Win32.SafeHandles;
 public static class WineSnapNativeJournalWer {
     private const uint NoHeap = 1, Queue = 2, QueueUpload = 8;
     private const uint UnexpectedReportQueue = Queue | QueueUpload;
+    private const int NotRegistered = unchecked((int)0x80070490);
 
     [DllImport("kernel32.dll", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -32,15 +33,20 @@ public static class WineSnapNativeJournalWer {
 
     public static bool RestrictCurrent() {
         var current = GetCurrentProcess();
-        return WerGetFlags(current, out uint before) == 0 &&
+        var initial = WerGetFlags(current, out uint before);
+        if (initial == NotRegistered) before = 0;
+        return (initial == 0 || initial == NotRegistered) &&
             (before & UnexpectedReportQueue) == 0 &&
             WerSetFlags(before | NoHeap) == 0 &&
             WerGetFlags(current, out uint after) == 0 && Restricted(after);
     }
 
-    public static string Observe(SafeProcessHandle process) =>
-        WerGetFlags(process, out uint flags) != 0 ? "unknown" :
-        Restricted(flags) ? "no_heap" : "not_restricted";
+    public static string Observe(SafeProcessHandle process) {
+        var result = WerGetFlags(process, out uint flags);
+        if (result == NotRegistered) return "not_registered";
+        if (result != 0) return "unknown";
+        return Restricted(flags) ? "no_heap" : "not_restricted";
+    }
 }
 '@
 }

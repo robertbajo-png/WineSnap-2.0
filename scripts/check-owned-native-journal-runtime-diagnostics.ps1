@@ -59,7 +59,7 @@ $restricted = Test-FixtureDiagnostics '0' -RestrictWer
 if ($control.Pipe -cne 'present' -or $restricted.Pipe -cne 'not_found') {
   throw 'The supported .NET diagnostic endpoint behavior was not verified.'
 }
-if ($control.Wer -cne 'not_restricted' -or $restricted.Wer -cne 'no_heap') {
+if ($control.Wer -cnotin @('not_restricted','not_registered') -or $restricted.Wer -cne 'no_heap') {
   throw 'The Windows report heap flag control or readback failed.'
 }
 @{synthetic=$true; diagnosticPipeControl=$control.Pipe; diagnosticPipeRestricted=$restricted.Pipe
