@@ -1092,8 +1092,14 @@ DEV-11 or real measurements.
   directories. A later rehearsal also exited the launcher while the viewer
   was still active and had no receipt. The surviving viewer closed normally,
   sealed the proof itself, and a fresh process retired the profile only
-  after the writer had exited. Loss of the viewer or Windows before the
-  proof is still not verified.
+  after the writer had exited.
+- **Recovery without a shutdown receipt was rehearsed:** the [later-boot policy](owned-private-journal.md#test-profile-recovery-after-a-later-boot)
+  seals a single-use launch record and requires a newer Windows startup
+  event and boot time, together with a substantially lower native uptime.
+  A fresh process in the real current boot held the profile. A simulated
+  later boot retired the exact fixture and retried a locked removal.
+  Profiles without proof or with invalid receipts remain held. No actual
+  reboot, simultaneous process loss or crash capture was exercised.
 - Next: keep both choices off. A dormant refresh has an isolated rollback
   proof, but still requires separate approval, a fresh ordinary backup
   and its exact isolated restore. Do not install a synthetic host or
@@ -1102,10 +1108,11 @@ DEV-11 or real measurements.
   is tested in source but no reviewed real-use identity is enrolled.
   Carry forward the tested viewer boundary for a separately reviewed local
   launch; do not fall back to the tested Chrome mode.
-  Before real activation, verify Windows crash handling, review retirement
-  after loss of both processes and verify independent backup/sync scope.
-  Recheck the exact native directories after separately approved setup; ancestor evidence
-  cannot verify their permissions. Do not mount or reconfigure owned disks
+  Before real activation, verify Windows crash handling and independent
+  backup/sync scope, and verify recovery in an actual separately approved
+  restart scenario rather than counting the simulated boot. Recheck the
+  exact native directories after separately approved setup; ancestor
+  evidence cannot verify their permissions. Do not mount or reconfigure owned disks
   or put journal contents into WSL for this design.
   Resolve the impact review, prove the installed export destination/rights process,
   approve the actual notice and obtain separate owner approval.

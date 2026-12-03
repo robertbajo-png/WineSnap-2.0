@@ -152,10 +152,13 @@ sealing a receipt. A new process recovered the closed fixture; missing,
 copied and redirected states did not authorize deletion. A surviving viewer
 now detects the exit of its pinned launcher, closes and seals its own
 receipt. A later process verified recovery only after the receipt writer
-exited. Loss of both processes before the receipt still leaves the profile
-held. Resolve that case and exact host diagnostic and independent copy
-scope before real use; see
-`docs/owned-private-journal.md#deferred-webview2-profile-retirement`.
+exited. The one-time launch record now prevents reopening and allows a
+strict Windows later-boot fallback when no shutdown receipt exists. A
+real same-boot fresh process held the profile and a simulated later boot
+removed only the valid fixture. No Windows restart was performed; do not
+treat the simulation as post-reboot evidence. Review the actual restart
+case, host diagnostics and independent copy scope before real use; see
+`docs/owned-private-journal.md#test-profile-recovery-after-a-later-boot`.
 The source operations SQL starts with a persistent operator hold. An isolated
 compiled runtime and native unscheduled job proved that the hold survives
 maintenance, invalidates prepared replies across release, and keeps

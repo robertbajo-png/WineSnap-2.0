@@ -19,14 +19,14 @@ function Assert-RetirementState([string]$Id, [string]$State) {
   }
 }
 
-function Assert-RetiredViewerCannotReopen([string]$Root) {
+function Assert-ViewerReopenRefused([string]$Root, [string]$Phase) {
   $start = [Diagnostics.ProcessStartInfo]::new($pwsh)
   $start.UseShellExecute = $false; $start.CreateNoWindow = $true
   $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true
   $start.Environment.Clear()
   $start.Environment['SystemRoot'] = $env:SystemRoot
   $start.Environment['WINDIR'] = $env:WINDIR
-  $start.Environment['TEMP'] = Join-Path $Root 'temp'
+  $start.Environment['TEMP'] = Assert-OwnedJournalPrivate (Join-Path $Root 'temp') $true
   $start.Environment['TMP'] = $start.Environment['TEMP']
   $start.Environment['DOTNET_EnableDiagnostics'] = '0'
   foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-File',
@@ -40,8 +40,8 @@ function Assert-RetiredViewerCannotReopen([string]$Root) {
     if (-not $test.WaitForExit(30000)) { throw 'The retired viewer check did not stop in time.' }
     $report = ConvertFrom-Json -AsHashtable -InputObject ($stdout.GetAwaiter().GetResult())
     $null = $stderr.GetAwaiter().GetResult()
-    if ($test.ExitCode -ne 1 -or $report.phase -cne 'retired_fixture' -or $report.runtimeVersion) {
-      throw 'The retired fixture was not refused before viewer launch.'
+    if ($test.ExitCode -ne 1 -or $report.phase -cne $Phase -or $report.runtimeVersion) {
+      throw 'The previous fixture was not refused before viewer launch.'
     }
   } finally {
     try { if (-not $test.HasExited) { $test.Kill($true); $null = $test.WaitForExit(5000) } }
@@ -59,10 +59,12 @@ function New-RetirementCanary([string]$Root) {
 function Remove-RetirementControl([string]$Id) {
   $root = Get-WebViewFixturePath $Id
   $null = Assert-OwnedJournalPrivate $root $true
-  foreach ($name in @('retirement-canary.bin','retired.dpapi')) {
+  foreach ($name in @('retirement-canary.bin','retired.dpapi','launched.dpapi')) {
     $file = Join-Path $root $name
     if (Test-Path -LiteralPath $file) { [IO.File]::Delete((Assert-OwnedJournalPrivate $file $false)) }
   }
+  $temp = Join-Path $root 'temp'
+  if (Test-Path -LiteralPath $temp) { [IO.Directory]::Delete((Assert-OwnedJournalPrivate $temp $true), $false) }
   [IO.Directory]::Delete($root, $false)
 }
 
@@ -81,14 +83,20 @@ $link = $null
 $replacement = $null
 $removed = $false
 try {
-  Assert-RetiredViewerCannotReopen $root
+  Assert-ViewerReopenRefused $root 'retired_fixture'
   $sealed = Read-OwnedJournalFile $receipt 4096
   $lease = Open-WebViewFixtureDirectory $id
   try { $originalIdentity = $lease.Identity } finally { $lease.Dispose() }
 
   $other = New-OwnedJournalDirectory (Get-WebViewFixturePath $otherId)
+  $null = New-OwnedJournalDirectory (Join-Path $other 'temp')
   $otherCanary = New-RetirementCanary $other
   Assert-RetirementState $otherId 'held'
+  $lease = Open-WebViewFixtureDirectory $otherId
+  try { Write-WebViewLaunchRecord $otherId $lease }
+  finally { $lease.Dispose() }
+  Assert-RetirementState $otherId 'held'
+  Assert-ViewerReopenRefused $other 'previous_launch'
   Write-OwnedJournalCipher (Join-Path $other 'retired.dpapi') $sealed
   Assert-RetirementState $otherId 'held'
   if (-not [IO.File]::Exists($otherCanary)) { throw 'The unverified control was altered.' }
@@ -180,5 +188,5 @@ if (Test-Path -LiteralPath $lostRoot) { throw 'The surviving viewer fixture rema
   synthetic=$true; realUseQualified=$false; nativeGroupExitObserved=$true; separateProcessRecovery=$true
   retiredViewerReopenRefused=$true; unverifiedHeld=$true; copiedReceiptRefused=$true; busyHeld=$true; junctionPreflightHeld=$true
   lockedFileRetry=$true; samePathReplacementRefused=$true; idempotentMissingRoot=$true; fixturesCleaned=$true
-  liveReceiptWriterHeld=$true; viewerOutlivedLauncher=$true; recoveredAfterLauncherExit=$true
+  liveReceiptWriterHeld=$true; viewerOutlivedLauncher=$true; recoveredAfterLauncherExit=$true; previousLaunchReopenRefused=$true
 } | ConvertTo-Json -Compress

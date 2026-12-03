@@ -1,4 +1,6 @@
 # This boundary is only for generated DEV-11 fixtures in this checkout.
+. (Join-Path $PSScriptRoot 'owned-native-journal-webview-boot.ps1')
+
 function Get-WebViewFixtureOutput {
   return (Assert-OwnedJournalPath (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'dist'))
 }
@@ -21,8 +23,7 @@ function Enter-WebViewFixtureOperation([string]$Id) {
   } finally { if (-not $held) { $mutex.Dispose() } }
 }
 
-function Open-WebViewFixtureDirectory([string]$Id) {
-  $directory = Assert-OwnedJournalPrivate (Get-WebViewFixturePath $Id) $true
+function Initialize-WebViewDirectoryApi {
   if (-not ('WineSnapWebViewDirectory' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
@@ -51,6 +52,10 @@ public sealed class WineSnapWebViewDirectory : IDisposable {
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int infoClass,
         out AttributeTagInfo info, uint size);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    public static extern ulong GetTickCount64();
 
     private readonly SafeFileHandle handle;
     public string Identity { get; }
@@ -82,6 +87,11 @@ public sealed class WineSnapWebViewDirectory : IDisposable {
 }
 '@
   }
+}
+
+function Open-WebViewFixtureDirectory([string]$Id) {
+  $directory = Assert-OwnedJournalPrivate (Get-WebViewFixturePath $Id) $true
+  Initialize-WebViewDirectoryApi
   return [WineSnapWebViewDirectory]::Open($directory)
 }
 
@@ -146,8 +156,15 @@ function Remove-VerifiedWebViewFixture([string]$Id) {
   try {
     try {
       $lease = Open-WebViewFixtureDirectory $Id
-      $proof = Read-WebViewRetirementReceipt $Id $lease
-      if (-not (Test-WebViewReceiptWriterExited $proof)) { return 'busy' }
+      if (Test-WebViewFixtureEntryExists $receipt) {
+        $proof = Read-WebViewRetirementReceipt $Id $lease
+        if (-not (Test-WebViewReceiptWriterExited $proof)) { return 'busy' }
+      } else {
+        $savedBoot = Read-WebViewLaunchRecord $Id $lease
+        if (-not $savedBoot -or -not (Test-WebViewLaterBoot $savedBoot (Get-WebViewBootEvidence))) { return 'held' }
+        # Retain whichever proof authorized removal until the rest of the tree is gone.
+        $receipt = Join-Path $root 'launched.dpapi'
+      }
     } catch { return 'held' }
 
     # Validate the entire tree before removing any item, and keep the receipt until last.

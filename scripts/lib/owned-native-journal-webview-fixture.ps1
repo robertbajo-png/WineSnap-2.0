@@ -104,11 +104,15 @@ try {
   $id = [IO.Path]::GetFileName($root).Substring('dev11-webview-'.Length)
   $workerGate = Enter-WebViewFixtureOperation $id
   if (-not $workerGate) { throw 'The exact profile already has an active operation.' }
-  $directoryLease = Open-WebViewFixtureDirectory $id
-  if (Test-Path -LiteralPath (Join-Path $root 'retired.dpapi')) {
+  if (Test-WebViewFixtureEntryExists (Join-Path $root 'retired.dpapi')) {
     $report.phase = 'retired_fixture'
     throw 'A retired test profile cannot be opened again.'
   }
+  if (Test-WebViewFixtureEntryExists (Join-Path $root 'launched.dpapi')) {
+    $report.phase = 'previous_launch'
+    throw 'A test profile with an earlier launch cannot be opened again.'
+  }
+  $directoryLease = Open-WebViewFixtureDirectory $id
   if ($LauncherProcessId -lt 1 -or $LauncherStarted -lt 1 -or
     ($ExerciseLauncherExit -and ($ExerciseFailure -or $ApplicationFixture))) { throw 'Fixture launcher identity required.' }
   $metadata = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $PID" -Property ParentProcessId -OperationTimeoutSec 5
@@ -197,6 +201,8 @@ public static class WineSnapWebViewCommandLine {
   $options.ExclusiveUserDataFolderAccess = $true
   $options.AllowSingleSignOnUsingOSPrimaryAccount = $false
   $options.AdditionalBrowserArguments = "$proxyArgument --proxy-bypass-list=<-loopback> --disable-quic --disable-background-networking --disable-component-update --disable-sync --disable-backgrounding-occluded-windows"
+  Assert-ViewerLauncher
+  Write-WebViewLaunchRecord $id $directoryLease
   Assert-ViewerLauncher
   $openedAfter = [DateTime]::UtcNow.AddSeconds(-1)
   $opening = [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync($installed.FullName, $profile, $options)

@@ -454,6 +454,8 @@ diagnostic transmission, orphaned profiles, copies or a reviewed legal basis.
 The [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
 adds a verified retry after an observed group exit, including an exit of
 the launcher while the viewer survives. If the viewer or Windows stops
-before the event is recorded, the unverified profile remains held. The
-applicable decisions on crash handling, independent copies, rights and
-consent remain open.
+before the event is recorded, an unverified profile remains held. The new
+[later-boot policy](owned-private-journal.md#test-profile-recovery-after-a-later-boot)
+was exercised with real same-boot evidence and a simulated later startup,
+not with an actual Windows restart. The applicable decisions on crash
+handling, independent copies, rights and consent remain open.

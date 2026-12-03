@@ -1127,6 +1127,40 @@ copies. An unverified profile remains protected and ineligible for
 automatic removal; never apply this test helper to a real browser profile
 or installed path.
 
+### Test-Profile Recovery After a Later Boot
+
+```powershell
+pwsh -NoProfile -File scripts/check-owned-native-journal-webview-boot.ps1
+```
+
+Before creating WebView2, the isolated worker seals a single-use launch
+record for the same protected directory. A marked fixture cannot be opened
+again. The fallback runs only if there is no shutdown receipt; an invalid
+or inaccessible receipt still holds the profile. It uses only these local
+Windows observations, without reading crash reports or event messages:
+
+- Native [GetTickCount64](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-gettickcount64) uptime.
+- [Win32_OperatingSystem.LastBootUpTime](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-operatingsystem).
+- The latest [Kernel-General startup event](https://learn.microsoft.com/en-us/troubleshoot/windows-server/performance/troubleshoot-unexpected-reboots-system-event-logs)
+  (System event 12), using its record number and timestamp.
+
+The two observations must each agree internally. The newer boot time and
+startup event must follow the original launch observation by over two
+minutes, the record number must increase, and native uptime must be more
+than two minutes lower. A wall clock change, a lower uptime alone, log
+loss, a late check with larger uptime or missing metadata cannot authorize
+removal. The root identity, operation locks and full preflight are unchanged,
+and the launch record is kept until the other items have been removed.
+
+**December 3 result:** all three actual signals were available. A fresh
+process tried recovery in the same Windows boot and held the fixture.
+With simulated later-boot inputs, the code removed the exact disposable
+fixture, retried a locked file, and refused a copied launch record and an
+invalid exit receipt. Insufficient, contradictory and clock-only samples
+were refused. The retired, prior-launch, launcher-loss and normal viewer
+tests still passed. No Windows restart or actual crash was performed,
+and no diagnostic, backup or broader data-erasure claim follows.
+
 ## Guarded Delivery And Rollback
 
 Do not reuse a DEV-10 maintenance approval. The dedicated
