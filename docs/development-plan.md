@@ -1091,6 +1091,17 @@ DEV-11 or real measurements.
   (two existing warnings), 2,427 tests, build, Node smoke and client budget
   passed. The installed dormant image still answered and the tunnel stayed
   paused.
+- **Configured or unverified LocalDumps settings now stop startup:** the
+  [new check](owned-private-journal.md#localdumps-start-check) examines both
+  registry views for the specific process names without reading any value
+  contents. Version-4 staged package `83344dc` refused simulated machine,
+  per-image and unknown outcomes before session or store access. Archive,
+  export, erasure retry and dormant rollback passed, as did the isolated
+  WebView2 journey, 2,427 tests, build, Node smoke and client budget.
+  The owned host check found no observed overrides, but effective crash
+  capture and independent copies remain unverified. The installed dormant
+  version responded with the tunnel paused. No registry setting, runtime
+  installation, existing data or account activation changed.
 - **A protected WebView2 test profile passed:** the
   [synthetic rehearsal](owned-private-journal.md#webview2-protected-profile-rehearsal)
   confirmed an exact existing runtime, InPrivate operation, a loopback deny

@@ -1065,6 +1065,50 @@ other reports, administrative captures and backups remain separate.
 No process was crashed, no settings outside the disposable processes
 were changed, and no actual journal values were used.
 
+### LocalDumps Start Check
+
+`pwsh -NoProfile -File scripts/check-owned-native-journal-host.ps1 -LocalDumpScopeOnly`
+checks only the documented machine and exact executable scopes, using
+[RegOpenKeyExW](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regopenkeyexw)
+and [RegQueryInfoKeyW](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regqueryinfokeyw).
+It counts the presence of values without reading their names or contents.
+Only explicit key-not-found is counted as absent; other open or query
+errors are unknown.
+
+The staged Windows host checks both applicable registry views before
+opening the store or forwarding private input. It refuses a populated
+machine key, any exact PowerShell or Node image key, and incomplete
+evidence. The PowerShell key and archive workers make their own check at
+startup; the isolated WebView2 launcher and worker include the exact
+WebView2 browser image before reading their input. The read-only inspection
+and profile retirement paths do not set WER flags or require a safe launch
+to report metadata or finish eligible fixture cleanup.
+
+On this Windows host, the 32-bit machine key was absent, the 64-bit machine
+key was readable and empty, and all three named image keys were absent in
+both views. This is a point-in-time lack of observed overrides, not proof
+that [local dump capture is disabled](https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps).
+The empty machine key does not supply a verified dump destination.
+
+Version-4 package `83344dc` has seven payloads and manifest SHA-256
+`e8c71af61cecdcf2a193f6cc9d0785a5c29e20c5f6b7c96ba2a525e0810d5ad2`.
+Its synthetic tests refused a 64-bit populated machine key, an empty
+32-bit Node key and unknown machine metadata before a session lock or
+store access. Existing WER readback, Cloud Files refusal, archive, export,
+erasure retry and exact dormant rollback passed with 42 disposable
+migrations. Older packages verified read-only without starting a host.
+The isolated app journey passed again through the guarded WebView2
+launcher and worker: three synthetic sign-ins, protected export, peer
+denial, held withdrawal, Profile erasure and fixture cleanup. The boot
+rehearsal passed without a real restart. Neither run used installed data.
+
+This is a startup control, not continuous policy monitoring, an induced
+crash, or evidence about custom reporters, administrative dumps, vendor
+uploads, effective diagnostic retention or independent copies. A refusal
+does not authorize changing system settings or bypassing the private
+rights process. Those real-use questions and the separate restart window
+remain open. No Windows settings, installed host or account were changed.
+
 ### WebView2 Protected Profile Rehearsal
 
 The [Windows-only fixture](../scripts/check-owned-native-journal-webview.ps1)

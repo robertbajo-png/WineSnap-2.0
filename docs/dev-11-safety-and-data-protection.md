@@ -452,6 +452,13 @@ PowerShell workers. The browser did not share that setting, and the
 check is not evidence that local dumps, independent diagnostics or
 copies are disabled.
 
+The [LocalDumps start check](owned-private-journal.md#localdumps-start-check)
+adds a refusal for configured or unknown registry scopes without reading
+value contents. An empty or absent machine key and no exact image keys
+do not verify effective crash handling. The real-use decision still needs
+the actual installed process and diagnostic/backup scope; do not activate
+on the strength of the registry inventory alone.
+
 The [WebView2 rehearsal](owned-private-journal.md#webview2-protected-profile-rehearsal)
 found a private failure folder inside its disposable profile and verified
 normal and controlled-error cleanup. It did not verify system crash

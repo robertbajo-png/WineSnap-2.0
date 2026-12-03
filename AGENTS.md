@@ -146,6 +146,13 @@ input. The observed WebView2 browser process did not have that heap
 restriction; its vendor reporting control is separate. This does not
 verify WER LocalDumps, administrative capture, vendor upload, or copy
 coverage. See `docs/owned-private-journal.md#windows-wer-heap-flag-rehearsal`.
+The version-4 `83344dc` package now refuses visible or unverified
+LocalDumps overrides at startup. The read-only check distinguishes an
+absent key from an error and found the 64-bit machine key readable and
+empty, the 32-bit one absent, and no exact image keys for this candidate.
+The isolated staged refusal and normal archive/export/rollback passed;
+this is not proof of suppressed effective collection or authorization to
+change Windows. See `docs/owned-private-journal.md#localdumps-start-check`.
 The seven-file `e96f1eb` staged package now checks private inheritance and
 registered Cloud Files status on exact destinations. Its synthetic startup
 test refused inside/unknown results before opening the store, and the
