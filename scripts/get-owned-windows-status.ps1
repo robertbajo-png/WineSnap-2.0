@@ -12,6 +12,7 @@ try {
   $age=([DateTimeOffset]::UtcNow-[DateTimeOffset]$state.finishedAt).TotalSeconds
   $report.heartbeatFresh=($age -ge -300 -and $age -lt 300)
   $report.jobsHealthy=($state.jobsHealthy -eq $true)
+  if($state.nativeJournalStartup -cin @('bundle_verified_dormant','bundle_unverified_dormant')){$report.nativeJournalStartup=$state.nativeJournalStartup}
   $report.keepAwakeOnAC=($state.keepAwakeOnAC -eq $true)
   $report.currentSupervisorVersion=($state.supervisorVersion -eq '2026-11-01-private-ingress-v3')
   $ingress=Read-OwnedJobStatus 'ingress-control'

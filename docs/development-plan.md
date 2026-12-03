@@ -930,6 +930,16 @@ DEV-11 or real measurements.
   migrations and non-web services stayed unchanged and both fixtures
   cleaned up. No host job registered. See
   [pinned package and rollback](owned-private-journal.md#staged-windows-host-and-dormant-rollback).
+- **Guarded dormant delivery and startup verified in isolation:** the
+  dedicated refresh pairs the reviewed native package with web source
+  `7ec3476`, without opening an endpoint or applying native SQL. A
+  synthetic failure restored the exact prior `e08facb38737` image and
+  preserved an ordinary write. The retry booted with 42 migrations and
+  the rest of the stack unchanged. Startup verified the staged manifest
+  without launching it; an unavailable package stayed dormant. Both
+  ingress configurations denied all three private routes. The launcher
+  refused missing approval before reading owned state. No installed
+  update or task. See [dormant delivery](owned-private-journal.md#guarded-dormant-delivery-and-startup).
 - **Android preview verified separately:** the disposable
   [WineSnap Test APK](android-emulator-preview.md) ran in the existing
   Android emulator and displayed the isolated sign-in screen. This did not
@@ -1027,11 +1037,11 @@ DEV-11 or real measurements.
   All 42 migrations ran in the disposable backend and fixtures were removed.
   Quality and Database Safety passed for the source revision. No live task
   or journal infrastructure was installed.
-- Next: keep both choices off. A dormant refresh requires its own approved
-  backup, isolated restore and update window. Prepare the dormant delivery
-  entry and startup wiring around the verified package, including the
-  exact reviewed rollback from the installed baseline. Do not install
-  a synthetic host or register a job during source preparation.
+- Next: keep both choices off. A dormant refresh has an isolated rollback
+  proof, but still requires separate approval, a fresh ordinary backup
+  and its exact isolated restore. Do not install a synthetic host or
+  register a job. Prepare the reviewed real-use binding and evidence
+  separately from the dormant update.
   Before real activation, verify the actual native paths, application dump
   controls and backup/sync coverage. Do not mount or reconfigure owned disks
   or put journal contents into WSL for this design.

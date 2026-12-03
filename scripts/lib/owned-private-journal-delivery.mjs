@@ -5,6 +5,11 @@ import {
   ownedMealPhotoLedgerQuery,
   requireMealPhotoRecovery,
 } from "./owned-meal-photo-delivery.mjs";
+import {
+  nativeDormantLabel,
+  nativeDormantManifest,
+  nativeDormantWebRevision,
+} from "./owned-native-journal-dormant.mjs";
 
 export const journalWebRevision = "e24c42d3d3b7d3606c20e4d1aeeb7b11818b512e";
 export const journalPriorWebImage =
@@ -33,7 +38,19 @@ export function journalRollbackTag(image) {
   return "winesnap-owned:private-journal-rollback-" + image.slice(7, 19);
 }
 
-export function journalDeliveryTransition(image) {
+export function journalDeliveryTransition(image, nativeDormant = false) {
+  if (nativeDormant) {
+    assert.equal(
+      image,
+      journalExportPriorWebImage,
+      "Native dormant delivery requires the exact installed baseline",
+    );
+    return {
+      webRevision: nativeDormantWebRevision,
+      priorLabel: journalDeliveryLabel,
+      mayCreateSchema: false,
+    };
+  }
   if (image === journalPriorWebImage)
     return { webRevision: journalWebRevision, priorLabel: undefined, mayCreateSchema: true };
   if (image === journalExportPriorWebImage)
@@ -177,6 +194,7 @@ COMMIT;`;
 // Use the same replacement and fallback sequence in the isolated rehearsal and on the owned host.
 export async function deliverDormantJournal({
   previous,
+  nativeDormant = false,
   guard,
   build,
   retain,
@@ -193,12 +211,19 @@ export async function deliverDormantJournal({
 }) {
   assert.match(previous.Id, containerId);
   assert.match(previous.Image, imageId);
-  const { priorLabel, mayCreateSchema } = journalDeliveryTransition(previous.Image);
+  const { priorLabel, mayCreateSchema } = journalDeliveryTransition(previous.Image, nativeDormant);
   assert.equal(previous.Config.Labels[journalLabelKey], priorLabel);
+  assert.equal(
+    previous.Config.Labels[nativeDormantLabel],
+    undefined,
+    "Native package already paired",
+  );
+  const candidateMarker = nativeDormant ? nativeDormantManifest : undefined;
   const unchanged = (web) =>
     web?.Id === previous.Id &&
     web.Image === previous.Image &&
     web.Config.Labels[journalLabelKey] === priorLabel &&
+    web.Config.Labels[nativeDormantLabel] === undefined &&
     web.State.Running === true;
   const exactPrevious = async () =>
     assert.ok(unchanged(await readWeb()), "Previous web container changed");
@@ -208,11 +233,15 @@ export async function deliverDormantJournal({
       plan.schema === "dormant" || (mayCreateSchema && plan.schema === "absent"),
       "Refresh requires the reviewed empty dormant schema",
     );
+    if (nativeDormant)
+      assert.equal(plan.nativeUnbound, true, "Native journal fence must be absent");
     await exactPrevious();
     return plan;
   };
   const dormant = async () => {
-    assert.equal((await assess()).schema, "dormant");
+    const current = await assess();
+    assert.equal(current.schema, "dormant");
+    if (nativeDormant) assert.equal(current.nativeUnbound, true);
     await verifyBackend();
   };
 
@@ -236,6 +265,7 @@ export async function deliverDormantJournal({
     stage("private_journal_replace_web");
     await removeWeb(previous.Id);
     await startWeb(candidate, journalDeliveryLabel);
+    assert.equal((await readWeb())?.Config.Labels[nativeDormantLabel], candidateMarker);
     await verifyWeb(candidate, journalDeliveryLabel);
     await dormant();
     await tagWeb(candidate);

@@ -76,6 +76,14 @@ import {
   journalRollbackTag,
   requireJournalRecovery,
 } from "./lib/owned-private-journal-delivery.mjs";
+import {
+  nativeDormantLabel,
+  nativeDormantManifest,
+  nativeDormantStartup,
+  nativeDormantWebMarker,
+  nativeJournalUnboundQuery,
+  verifyStagedNativeJournal,
+} from "./lib/owned-native-journal-dormant.mjs";
 
 assert.equal(process.env.WINESNAP_OWNED_PIPE, "1");
 assert.ok(!process.stdout.isTTY && !process.stdin.isTTY);
@@ -138,6 +146,9 @@ const journalBackup = process.env.WINESNAP_OWNED_JOURNAL_BACKUP;
 const journalRevision = process.env.WINESNAP_OWNED_JOURNAL_REVISION;
 const journalPreviousImage = process.env.WINESNAP_OWNED_JOURNAL_PREVIOUS_IMAGE;
 const journalApproval = process.env.WINESNAP_OWNED_JOURNAL_APPROVED;
+const nativeDormantOption = process.env.WINESNAP_OWNED_JOURNAL_NATIVE_DORMANT;
+assert.ok(nativeDormantOption === undefined || (journalUpdate && nativeDormantOption === "1"));
+const nativeDormant = nativeDormantOption === "1";
 for (const value of [journalBackup, journalRevision, journalPreviousImage, journalApproval])
   assert.equal(value !== undefined, journalUpdate);
 if (journalUpdate) {
@@ -145,7 +156,7 @@ if (journalUpdate) {
   assert.match(journalBackup, pantryBackupPattern);
   assert.match(journalRevision, /^[a-f0-9]{40}$/);
   assert.match(journalPreviousImage, /^sha256:[a-f0-9]{64}$/);
-  journalDeliveryTransition(journalPreviousImage);
+  journalDeliveryTransition(journalPreviousImage, nativeDormant);
   for (const option of [
     "WINESNAP_OWNED_PUBLIC_ORIGIN",
     "WINESNAP_OWNED_ORIGIN_RESET",
@@ -559,6 +570,9 @@ async function verify({ syncWebKeys = true } = {}) {
   for (const value of services.values()) {
     assert.ok(value?.State.Running);
   }
+  report.nativeJournalStartup = await nativeDormantStartup(services.get(name("web")), () =>
+    verifyStagedNativeJournal(fileURLToPath(new URL("../", import.meta.url))),
+  );
   assert.equal(await sql("SELECT id FROM winesnap_local.installation"), keys.installationId);
   assert.equal((await request("/auth/v1/health")).status, 200);
   assert.equal((await request("/storage/v1/status")).status, 200);
@@ -592,6 +606,7 @@ async function buildOwnedWeb({
   tag,
   webOnly = false,
   sourceArchive,
+  nativeJournalStage,
 }) {
   const flags = ownedWebBuildFlags({
     anon: ownedToken(keys, "anon"),
@@ -606,6 +621,7 @@ async function buildOwnedWeb({
       ...(webOnly ? ["--pull=false", "--target", "runtime"] : []),
       "--tag",
       tag,
+      ...(nativeJournalStage ? ["--label", `${nativeDormantLabel}=${nativeDormantManifest}`] : []),
       ...Object.entries(flags).flatMap(([key, value]) => ["--build-arg", `${key}=${value}`]),
       "--file",
       "Dockerfile",
@@ -861,7 +877,10 @@ async function updateGuardedMealPhoto(previous, { originSettings, pilotUi, textA
 async function updateDormantPrivateJournal(previous, { originSettings, pilotUi, textAi }) {
   assert.ok(previous?.State.Running);
   assert.equal(previous.Image, journalPreviousImage);
-  const { priorLabel, mayCreateSchema, webRevision } = journalDeliveryTransition(previous.Image);
+  const { priorLabel, mayCreateSchema, webRevision } = journalDeliveryTransition(
+    previous.Image,
+    nativeDormant,
+  );
   const labels = previous.Config.Labels;
   assert.equal(labels["winesnap.pantry"], pantryWebLabel);
   assert.equal(labels["winesnap.recipe-nutrition"], nutritionWebLabel);
@@ -876,8 +895,18 @@ async function updateDormantPrivateJournal(previous, { originSettings, pilotUi, 
     : undefined;
   const before = await nonWebServiceSnapshot();
   const rollback = journalRollbackTag(previous.Image);
-  const assess = () =>
-    inspectJournalDeliveryState({ sources, installation: keys.installationId, sql });
+  const checkPackage = () =>
+    verifyStagedNativeJournal(fileURLToPath(new URL("../", import.meta.url)));
+  const assess = async () => {
+    const state = await inspectJournalDeliveryState({
+      sources,
+      installation: keys.installationId,
+      sql,
+    });
+    return nativeDormant
+      ? { ...state, nativeUnbound: (await sql(nativeJournalUnboundQuery)) === "t" }
+      : state;
+  };
   const settings = {
     originSettings,
     pilotUi,
@@ -895,6 +924,7 @@ async function updateDormantPrivateJournal(previous, { originSettings, pilotUi, 
   };
   await deliverDormantJournal({
     previous,
+    nativeDormant,
     async guard({ retained }) {
       await requireRevision();
       const observation = await readPausedPantryState();
@@ -906,6 +936,7 @@ async function updateDormantPrivateJournal(previous, { originSettings, pilotUi, 
       assert.deepEqual(await nonWebServiceSnapshot(), before);
       assert.equal(await inspectWebImage("winesnap-owned:local"), previous.Image);
       if (retained) assert.equal(await inspectWebImage(rollback), previous.Image);
+      if (nativeDormant) await checkPackage();
       const state = await assess();
       if (state.schema !== "absent" || !mayCreateSchema) return state;
       return {
@@ -919,6 +950,7 @@ async function updateDormantPrivateJournal(previous, { originSettings, pilotUi, 
         mealPhotoEnabled: true,
         tag: candidateTag,
         webOnly: true,
+        nativeJournalStage: nativeDormant,
         sourceArchive: await git(["archive", "--format=tar", webRevision]),
       });
       return inspectWebImage(candidateTag);
@@ -948,6 +980,8 @@ async function updateDormantPrivateJournal(previous, { originSettings, pilotUi, 
       }
       assert.ok(!web.Config.Env.some((entry) => entry.startsWith("WINESNAP_OWNED_DEV11_")));
       await verify({ syncWebKeys: !unchanged });
+      if (nativeDormant && id !== previous.Image)
+        assert.equal(report.nativeJournalStartup, "bundle_verified_dormant");
       assert.equal((await probe("/kitchen")).status, 200);
       assert.equal(
         (await probe("/api/meal-photo?id=11111111-1111-4111-8111-111111111111")).status,
@@ -965,6 +999,8 @@ async function updateDormantPrivateJournal(previous, { originSettings, pilotUi, 
           assert.deepEqual(await response.json(), { error: "private_journal_unavailable" });
         }
       }
+      if (nativeDormant)
+        assert.equal((await probe("/api/dev11/account-erasure", { method: "POST" })).status, 404);
     },
     tagWeb: (id) => command(["image", "tag", id, "winesnap-owned:local"]),
     stage(step) {
@@ -1129,6 +1165,7 @@ try {
     assert.match(images[service], /^sha256:[a-f0-9]{64}$/);
   }
   const installedWeb = await existing("web");
+  nativeDormantWebMarker(installedWeb);
   const installedPantry = installedWeb?.Config.Labels["winesnap.pantry"];
   assert.ok(installedPantry === undefined || installedPantry === pantryWebLabel);
   const installedNutrition = installedWeb?.Config.Labels["winesnap.recipe-nutrition"];

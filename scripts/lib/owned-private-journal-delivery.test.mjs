@@ -14,6 +14,13 @@ import {
   journalWebRevision,
   requireJournalRecovery,
 } from "./owned-private-journal-delivery.mjs";
+import {
+  nativeDormantLabel,
+  nativeDormantManifest,
+  nativeDormantStartup,
+  nativeDormantWebMarker,
+  nativeDormantWebRevision,
+} from "./owned-native-journal-dormant.mjs";
 import { ownedWebBuildFlags } from "./owned-web-build.mjs";
 
 const installation = "1".repeat(32);
@@ -200,6 +207,65 @@ describe("dormant journal delivery safety", () => {
       }),
     ).rejects.toThrow("reviewed empty dormant schema");
     for (const action of [build, retain, apply, removeWeb]) expect(action).not.toHaveBeenCalled();
+  });
+
+  it("requires the exact native-dormant baseline and refuses a live native fence before build", async () => {
+    expect(journalDeliveryTransition(journalExportPriorWebImage, true)).toEqual({
+      webRevision: nativeDormantWebRevision,
+      priorLabel: journalDeliveryLabel,
+      mayCreateSchema: false,
+    });
+    expect(() => journalDeliveryTransition(journalPriorWebImage, true)).toThrow(
+      "exact installed baseline",
+    );
+    const previous = {
+      Id: "1".repeat(64),
+      Image: journalExportPriorWebImage,
+      State: { Running: true },
+      Config: { Labels: { [journalLabelKey]: journalDeliveryLabel } },
+    };
+    const build = vi.fn(),
+      apply = vi.fn(),
+      retain = vi.fn();
+    await expect(
+      deliverDormantJournal({
+        previous,
+        nativeDormant: true,
+        guard: async () => ({ schema: "dormant", nativeUnbound: false }),
+        readWeb: async () => previous,
+        build,
+        apply,
+        retain,
+      }),
+    ).rejects.toThrow("Native journal fence must be absent");
+    for (const effect of [build, apply, retain]) expect(effect).not.toHaveBeenCalled();
+  });
+
+  it("keeps the normal app dormant with an unavailable package but rejects activation settings", async () => {
+    const web = {
+      Config: {
+        Labels: {
+          [journalLabelKey]: journalDeliveryLabel,
+          [nativeDormantLabel]: nativeDormantManifest,
+        },
+        Env: ["SUPABASE_URL=http://fixture.invalid", "VITE_OWNED_NATIVE_ERASURE_ENABLED=false"],
+      },
+    };
+    expect(nativeDormantWebMarker(web)).toBe(nativeDormantManifest);
+    const verify = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("synthetic package missing"))
+      .mockResolvedValueOnce(undefined);
+    expect(await nativeDormantStartup(web, verify)).toBe("bundle_unverified_dormant");
+    expect(await nativeDormantStartup(web, verify)).toBe("bundle_verified_dormant");
+    web.Config.Env.push("WINESNAP_OWNED_DEV11_ENABLED=true");
+    await expect(nativeDormantStartup(web, verify)).rejects.toThrow("activation settings");
+    web.Config.Env.pop();
+    web.Config.Env.push("VITE_OWNED_NATIVE_ERASURE_ENABLED=true");
+    await expect(nativeDormantStartup(web, verify)).rejects.toThrow("activation settings");
+    web.Config.Labels[nativeDormantLabel] = "unknown";
+    await expect(nativeDormantStartup(web, verify)).rejects.toThrow("Unreviewed");
+    expect(verify).toHaveBeenCalledTimes(2);
   });
 
   it("reboots the precise dormant baseline with its label on refresh failure without running DDL", async () => {

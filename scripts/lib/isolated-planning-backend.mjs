@@ -1077,7 +1077,7 @@ export function isolatedPlanningBackend(
         let raw = "";
         for await (const part of process.stdin) raw += part;
         const {path,method,ownerToken} = JSON.parse(raw);
-        if (!["/api/health","/api/dev11/journal","/api/dev11/export","/backend/rest/v1/reading"].includes(path))
+        if (!["/api/health","/api/dev11/journal","/api/dev11/export","/api/dev11/account-erasure","/backend/rest/v1/reading"].includes(path))
           throw new Error();
         const req = http.request("http://${names.ingress}:8080" + path, {
           method, headers: {
@@ -1115,6 +1115,7 @@ export function isolatedPlanningBackend(
       await ready(async () => assert.equal(await test("/api/health", "GET"), 200));
       assert.equal(await test("/api/dev11/journal", "POST"), 404);
       assert.equal(await test("/api/dev11/export", "POST"), 404);
+      assert.equal(await test("/api/dev11/account-erasure", "POST"), 404);
       assert.equal(await test("/backend/rest/v1/reading", "GET"), 406);
       await removeFixture({ id, service: "ingress" });
     }
@@ -1232,9 +1233,9 @@ export function isolatedPlanningBackend(
         network: networkId,
       };
     },
-    journalDeliveryFixture(prior = journalPriorWebImage) {
+    journalDeliveryFixture(prior = journalPriorWebImage, nativeDormant = false) {
       assert.ok(privateJournal && mealPhotos && networkId);
-      const { webRevision } = journalDeliveryTransition(prior);
+      const { webRevision } = journalDeliveryTransition(prior, nativeDormant);
       return {
         installation: run + run,
         readWeb: readRehearsalWeb,
@@ -1267,6 +1268,12 @@ export function isolatedPlanningBackend(
               confirm ||= /winesnap_dev11_control\.guarded_confirm\s*\(/.test(code);
             }
             assert.ok(command && confirm);
+            if (${nativeDormant}) {
+              const browser = '/app/public/assets/';
+              for (const name of (await readdir(browser)).filter((file) => file.endsWith('.js'))) {
+                assert.ok(!(await readFile(browser + name, 'utf8')).includes('/api/dev11/account-erasure'));
+              }
+            }
             process.stdout.write('guarded');
           `;
           assert.equal(

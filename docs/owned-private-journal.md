@@ -704,12 +704,44 @@ journal access or making another daily archive. Both fixtures cleaned up.
 This verifies the staged host and dormant rollback in isolation, not an
 installed launcher or a restore of the whole computer.
 
-For a future local delivery, preserve the database fence and durable
-erasure records through rollback. Do not enable the browser route without
-its verified coordinator. Prepare the real host binding, startup wiring
-and exact dormant delivery rehearsal, and verify actual paths,
-dump/backup coverage and notice before approval. Do not recover the
-journal from a whole-host backup or use the old SQL path.
+### Guarded Dormant Delivery and Startup
+
+The dedicated `PrivateJournalUpdate` native-dormant option pairs the
+exact staged manifest with a web refresh from source `7ec3476`. It only
+accepts the known prior image `e08facb38737`, a clean reviewed checkout
+and a freshly restored encrypted ordinary backup tied to the same image
+and installation. The public tunnel must be paused. The legacy journal
+must be empty and the native schema and erasure fence must not already
+exist. This refresh performs no DDL, starts no native host or task, and
+leaves both private features off. It cannot replace an active native
+journal or remove an existing fence.
+
+The candidate web image carries the manifest digest, not credentials
+or an activation flag. Normal Resume and Verify validate that dormant
+pairing and report whether the package is verifiable. The verifier mode
+does not launch the package; a missing or unverified bundle does not make
+the ordinary app unavailable. Unknown markers and activation environment
+variables on a paired image are refused. Without a paired image the
+existing startup path is unchanged.
+
+The exact synthetic candidate `d0384447a269` passed the 42-migration
+delivery rehearsal. A failed replacement rebooted the prior image and
+preserved an ordinary write made during the attempt. A retry booted the
+candidate without DDL or changes to non-web services. The same test
+verified the staged package, exercised the missing-package branch, and
+denied journal, export and account-erasure endpoints under both ingress
+configurations. These were isolated containers and an owner-only staged
+package; no installed image, task, credentials or user data changed.
+The real launcher separately refused missing approval arguments before
+reading owned state. Passing rehearsal does not supply an approval.
+
+Before a local dormant refresh, obtain approval for the maintenance
+window and verify the exact fresh backup and isolated restore. Before
+any real journal use, separately approve the final notice, local-only
+host binding, actual dump/backup/sync protections and rights process.
+Never install the synthetic host, recover a journal from a whole-host
+backup, or use the old SQL path. Any eventual active-journal rollback
+must preserve the erasure fence and accepted requests.
 
 ### Application Crash Capture
 

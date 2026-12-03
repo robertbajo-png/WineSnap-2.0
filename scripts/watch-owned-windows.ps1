@@ -33,6 +33,7 @@ try {
         continue
       }
       if(-not $verified.completed){throw 'Local services are not running.'}
+      if($verified.nativeJournalStartup -cin @('bundle_verified_dormant','bundle_unverified_dormant')){$state.nativeJournalStartup=$verified.nativeJournalStartup}
       $state.completed=$true;$state.jobsHealthy=$true
       $ingress=Read-OwnedJobStatus 'ingress-control'
       $jobs=@(@{Action='Maintain';Name='maintain';Hours=1},@{Action='Backup';Name='backup';Hours=24})

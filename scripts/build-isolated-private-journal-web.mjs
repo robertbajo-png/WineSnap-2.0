@@ -9,13 +9,18 @@ import {
   journalExportPriorWebImage,
   journalPriorWebImage,
 } from "./lib/owned-private-journal-delivery.mjs";
+import { nativeDormantLabel, nativeDormantManifest } from "./lib/owned-native-journal-dormant.mjs";
 import { ownedWebBuildFlags } from "./lib/owned-web-build.mjs";
 
 assert.equal(process.platform, "win32");
 const mode = process.argv[2];
-assert.ok(process.argv.length <= 3 && [undefined, "--protected-export"].includes(mode));
+assert.ok(
+  process.argv.length <= 3 && [undefined, "--protected-export", "--native-dormant"].includes(mode),
+);
+const nativeDormant = mode === "--native-dormant";
 const { webRevision } = journalDeliveryTransition(
-  mode === "--protected-export" ? journalExportPriorWebImage : journalPriorWebImage,
+  mode ? journalExportPriorWebImage : journalPriorWebImage,
+  nativeDormant,
 );
 const root = await realpath(fileURLToPath(new URL("../", import.meta.url)));
 assert.ok(!/(?:^|[\\/])OneDrive[^\\/]*(?:[\\/]|$)/i.test(root));
@@ -81,6 +86,7 @@ await command(
     "winesnap.rehearsal=dev11",
     "--label",
     "winesnap.rehearsal-source=" + webRevision,
+    ...(nativeDormant ? ["--label", `${nativeDormantLabel}=${nativeDormantManifest}`] : []),
     ...Object.entries(flags).flatMap(([key, value]) => ["--build-arg", `${key}=${value}`]),
     "--file",
     "Dockerfile",

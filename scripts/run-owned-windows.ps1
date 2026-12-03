@@ -21,6 +21,7 @@ param(
   [ValidatePattern('^owned-\d{8}-\d{9}\.dpapi$')][string]$VerifiedPrivateJournalBackup,
   [ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedPrivateJournalRevision,
   [ValidatePattern('^sha256:[a-f0-9]{64}$')][string]$ExpectedPrivateJournalPreviousImage,
+  [switch]$NativeDormantJournal,
   [switch]$ConfirmPrivateJournalMaintenance
 )
 $ErrorActionPreference='Stop'
@@ -43,7 +44,7 @@ if($AiTextModel -and $AiTextProvider -ne 'OpenAI'){throw 'An OpenAI model requir
 if($Action -eq 'MealPhotoUpdate' -and (-not $ConfirmMealPhotoMaintenance -or -not $VerifiedMealPhotoBackup -or -not $ExpectedMealPhotoRevision -or -not $ExpectedMealPhotoPreviousImage)){throw 'DEV-10 needs an approved window, reviewed revision, exact previous web image and freshly restored backup.'}
 if(($VerifiedMealPhotoBackup -or $ExpectedMealPhotoRevision -or $ExpectedMealPhotoPreviousImage -or $ConfirmMealPhotoMaintenance) -and $Action -ne 'MealPhotoUpdate'){throw 'DEV-10 inputs belong only to the dedicated MealPhotoUpdate action.'}
 if($Action -eq 'PrivateJournalUpdate' -and (-not $ConfirmPrivateJournalMaintenance -or -not $VerifiedPrivateJournalBackup -or -not $ExpectedPrivateJournalRevision -or -not $ExpectedPrivateJournalPreviousImage)){throw 'DEV-11 dormant delivery needs its own approved window, exact reviewed checkout, previous image and freshly restored backup.'}
-if(($VerifiedPrivateJournalBackup -or $ExpectedPrivateJournalRevision -or $ExpectedPrivateJournalPreviousImage -or $ConfirmPrivateJournalMaintenance) -and $Action -ne 'PrivateJournalUpdate'){throw 'DEV-11 inputs belong only to the dedicated PrivateJournalUpdate action.'}
+if(($VerifiedPrivateJournalBackup -or $ExpectedPrivateJournalRevision -or $ExpectedPrivateJournalPreviousImage -or $ConfirmPrivateJournalMaintenance -or $NativeDormantJournal) -and $Action -ne 'PrivateJournalUpdate'){throw 'DEV-11 inputs belong only to the dedicated PrivateJournalUpdate action.'}
 $root=Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'lib/owned-windows-runtime.ps1')
 . (Join-Path $PSScriptRoot 'lib/owned-device-access.ps1')
@@ -168,6 +169,7 @@ try {
     $start.Environment['WINESNAP_OWNED_JOURNAL_BACKUP']=$VerifiedPrivateJournalBackup
     $start.Environment['WINESNAP_OWNED_JOURNAL_REVISION']=$ExpectedPrivateJournalRevision
     $start.Environment['WINESNAP_OWNED_JOURNAL_PREVIOUS_IMAGE']=$ExpectedPrivateJournalPreviousImage
+    if($NativeDormantJournal){$start.Environment['WINESNAP_OWNED_JOURNAL_NATIVE_DORMANT']='1'}
   }
   $start.ArgumentList.Add((Join-Path $PSScriptRoot 'manage-owned-backend.mjs'));$start.ArgumentList.Add($Action)
   $phase='owned_backend_operation'

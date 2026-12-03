@@ -13,6 +13,14 @@ import {
   journalPriorWebImage,
 } from "./lib/owned-private-journal-delivery.mjs";
 import {
+  nativeDormantLabel,
+  nativeDormantManifest,
+  nativeDormantStartup,
+  nativeJournalUnboundQuery,
+  verifyStagedNativeJournal,
+} from "./lib/owned-native-journal-dormant.mjs";
+import { fileURLToPath } from "node:url";
+import {
   assertOrdinaryJournalFree,
   ordinaryJournalExclusions,
 } from "./lib/owned-dev11-archive.mjs";
@@ -21,12 +29,15 @@ assert.equal(process.platform, "win32");
 const mode = process.argv[2];
 assert.ok(
   process.argv.length <= 3 &&
-    [undefined, "--ordinary-recovery-only", "--protected-export"].includes(mode),
+    [undefined, "--ordinary-recovery-only", "--protected-export", "--native-dormant"].includes(
+      mode,
+    ),
 );
 const archiveOnly = mode === "--ordinary-recovery-only";
-const refresh = mode === "--protected-export";
+const nativeDormant = mode === "--native-dormant";
+const refresh = mode === "--protected-export" || nativeDormant;
 const base = refresh ? journalExportPriorWebImage : journalPriorWebImage;
-const { webRevision, priorLabel, mayCreateSchema } = journalDeliveryTransition(base);
+const { webRevision, priorLabel, mayCreateSchema } = journalDeliveryTransition(base, nativeDormant);
 const report = {
   checkedAt: new Date().toISOString(),
   synthetic: true,
@@ -44,6 +55,7 @@ const backend = isolatedPlanningBackend(report, {
   privateJournal: true,
 });
 const root = new URL("../", import.meta.url);
+const checkPackage = () => verifyStagedNativeJournal(fileURLToPath(root));
 const sql = backend.journalFixtureSql;
 const stage = (phase) => {
   report.phase = phase;
@@ -66,7 +78,7 @@ async function rehearse() {
   await backend.boot();
   assert.equal(report.isolatedMigrationsApplied, 42);
   stage("verify_image_ids_and_baseline");
-  const fixture = backend.journalDeliveryFixture(base);
+  const fixture = backend.journalDeliveryFixture(base, nativeDormant);
   report.appSource = webRevision;
   report.refreshOfDormantInstallation = refresh;
   const sources = [];
@@ -74,8 +86,16 @@ async function rehearse() {
   for (const name of (await readdir(migrations)).filter((file) => file.endsWith(".sql")).sort())
     sources.push({ name, source: await readFile(new URL(name, migrations), "utf8") });
   const source = await readFile(new URL("config/owned-windows/dev11.sql", root), "utf8");
-  const assess = () =>
-    inspectJournalDeliveryState({ sources, sql, installation: fixture.installation });
+  const assess = async () => {
+    const state = await inspectJournalDeliveryState({
+      sources,
+      sql,
+      installation: fixture.installation,
+    });
+    return nativeDormant
+      ? { ...state, nativeUnbound: (await sql(nativeJournalUnboundQuery)) === "t" }
+      : state;
+  };
   const baseline = await assess();
   assert.equal(baseline.schema, "absent");
   const ordinary = await fixture.services();
@@ -135,6 +155,10 @@ async function rehearse() {
     const web = await fixture.readWeb();
     assert.equal(web.Image, id);
     assert.equal(web.Config.Labels[journalLabelKey], label);
+    assert.equal(
+      web.Config.Labels[nativeDormantLabel],
+      nativeDormant && id === candidate ? nativeDormantManifest : undefined,
+    );
     assert.equal(web.Config.Labels["winesnap.meal-photo"], mealPhotoWebLabel);
     assert.equal(web.HostConfig.NetworkMode, "none");
     assert.ok(!web.Config.Env.some((entry) => entry.startsWith("WINESNAP_OWNED_DEV11_")));
@@ -153,16 +177,25 @@ async function rehearse() {
         assert.deepEqual(JSON.parse(response.body), { error: "private_journal_unavailable" });
       }
     }
+    if (nativeDormant) {
+      assert.equal((await backend.requestWeb("/api/dev11/account-erasure", "POST")).status, 404);
+      assert.equal(
+        await nativeDormantStartup(web, checkPackage),
+        id === candidate ? "bundle_verified_dormant" : undefined,
+      );
+    }
   };
   const originalId = await fixture.startWeb(prior, priorLabel);
   await verifyWeb(prior, priorLabel);
   const runner = async (mode) =>
     deliverDormantJournal({
       previous: await fixture.readWeb(),
+      nativeDormant,
       async guard({ retained: required }) {
         assert.equal(tagged, prior);
         if (required) assert.equal(retained, prior);
         await verifyBackend();
+        if (nativeDormant) await checkPackage();
         const state = await assess();
         if (state.schema !== "absent" || !mayCreateSchema) return state;
         return {
@@ -222,6 +255,15 @@ async function rehearse() {
     await sql(`DELETE FROM winesnap_dev11_control.account WHERE owner = '${owner.id}';`);
     assert.equal((await assess()).schema, "dormant");
     report.refreshRefusedNonemptySchema = true;
+    if (nativeDormant) {
+      stage("refuse_preexisting_native_erasure_fence");
+      await sql("CREATE SCHEMA winesnap_native_erasure;");
+      await assert.rejects(runner("native_fence_exists"), /Native journal fence must be absent/);
+      assert.equal((await fixture.readWeb()).Id, originalId);
+      assert.equal(retained, undefined);
+      await sql("DROP SCHEMA winesnap_native_erasure;");
+      report.refusedExistingNativeFence = true;
+    }
   } else {
     stage("simulate_interrupted_schema_transaction");
     await assert.rejects(runner("ddl_failure"), (error) => error.code === "22012");
@@ -258,6 +300,20 @@ async function rehearse() {
   assert.equal(applied, refresh ? 0 : 2);
   if (refresh) report.refreshAppliedNoDdl = true;
   assert.equal((await fixture.readWeb()).Config.Labels[journalLabelKey], journalDeliveryLabel);
+  if (nativeDormant) {
+    const web = await fixture.readWeb();
+    assert.equal(await nativeDormantStartup(web, checkPackage), "bundle_verified_dormant");
+    assert.equal(
+      await nativeDormantStartup(web, async () => {
+        throw new Error("synthetic missing bundle");
+      }),
+      "bundle_unverified_dormant",
+    );
+    assert.equal((await backend.requestWeb("/api/health")).status, 200);
+    assert.equal((await assess()).nativeUnbound, true);
+    report.nativeStartupVerifiedWithoutLaunchingPackage = true;
+    report.nativeFenceNotInstalled = true;
+  }
   await checkData(["A synthetic before update", "B synthetic during update"]);
   await backend.checkJournalArchive(ordinaryJournalExclusions, assertOrdinaryJournalFree);
   report.dormantCandidateBooted = true;
