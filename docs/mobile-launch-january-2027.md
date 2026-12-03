@@ -4,7 +4,7 @@
 
 **Mission:** Deliver a genuinely usable version of the existing WineSnap → personal AI Chef / Cook Mode / Wine / optional Keto project to **Android and iOS in January 2027**. The app's current working product name is "Cucina AI"; this is NOT a cleared public brand. Do not lose existing WineSnap source, functions, data, or code ownership.
 
-**Delivery interpretation:** The owner gave January 2027, not a particular day. Use an aggressive internal plan: functioning installable Android and iOS builds before 2026-12-31 if feasible; feature-complete release candidate by **2027-01-15**; aim to submit to both stores by **2027-01-20** and be available by **2027-01-31**, subject to independent review and account requirements. Escalate immediately if external prerequisites make this impossible. No promise of approval by a date.
+**Owner decision update (2026-12-03): Android-first, cross-platform by design.** Target both Android and iOS ready by **2027-01-15**, preferably publicly available by that date if store review and prerequisites permit. Aim for both store submissions by **2027-01-05**, subject to separate explicit owner approval. Do not equate release readiness with publication or promise a store approval date. Escalate immediately if external prerequisites threaten the deadline.
 
 This directive is a **change in priority**, not an instruction to bypass earlier security, privacy, credentials, cost or production/cutover gates. Old production and owned Windows data stay protected. No automatic purchases, DNS changes, network exposure, deployment, store submission or main merge without specific authority.
 
@@ -23,6 +23,15 @@ This directive is a **change in priority**, not an instruction to bypass earlier
 3. **Backend and ownership**: determine secure and affordable independent HTTPS hosting for Node/API/Auth/Postgres/Storage and AI provider endpoints. The owner's Windows loopback backend is **not** a public backend and must not be exposed through a shortcut tunnel. Stage safe migration/replication with real owner-approved credentials and backups; don't perform cutover by default.
 4. **Account readiness**: check Apple Developer membership, App Store Connect account and Apple team, Mac/Xcode or trusted macOS CI, signing certificates, push/privacy entitlements if actually needed; Google Play Console account, verified identity, signing keystore and testing-track eligibility. Record only yes/no/status, never credentials. If accounts are unavailable, make them a named owner-action blocker immediately.
 5. **Lock MVP scope** and create tracked mobile issues for Android build, iOS build, public backend, auth/AI/camera, store assets/privacy, QA, distribution. Avoid endless concept redesign.
+
+## Owner-approved Android-first execution order (2026-12-03)
+
+- **Android is the primary implementation and owner-test platform.** Build all MVP journeys once against a common frontend/application core, API contracts, design system, backend, and test fixtures. Reuse the current React/TanStack work and first evaluate Capacitor; do not rewrite in React Native/Expo unless a documented feasibility result proves that reuse cannot meet the deadline and the owner approves the architecture change. No Lovable.
+- **iOS-ready from day one:** isolate platform-specific camera, permission, secure session storage, deep-link and app-lifecycle interfaces. Validate the iOS build path and compile a real iOS test build by Dec 10 if prerequisites allow. Maintain repeatable iOS build/smoke checks during Android work; do not defer all iOS engineering until Android is complete. Focus iOS-specific polishing and physical-device acceptance after Android core stabilization.
+- Start MOB-01/MOB-02 immediately, using the existing PR #3 or a coordinated child branch. The existing Android login-preview APK is not a full app or evidence of mobile MVP acceptance. Report actual installable artifacts, tested flows, CI and blockers.
+- Verify Play account/testing eligibility and Apple team, signing, macOS build access, test iPhone, and secure independent HTTPS staging now. Start any mandatory Play closed testing as soon as eligible, aiming by Dec 15; calculate the actual earliest production-access date. No paid services or public deployment without approval.
+- Maintain common core plus thin native adapters; no separate duplicated Android/iOS business logic. For every release-critical journey, record Android proof, iOS compatibility proof and remaining platform-specific work. Preserve all prior validated work, privacy gates, regression tests and release approvals. Payments and nonessential new features remain deferred.
+- If the planned dates slip, reduce only explicitly deferrable scope; communicate the blocker and revised critical path. Never mark simulated, browser-only, emulator-only or untested provider flows as release-ready.
 
 ## Minimum January 1.0 scope
 
@@ -60,13 +69,12 @@ The responsible developer must own all software build and release steps in GitHu
 
 | Target | Evidence required | Exit criteria |
 |---|---|---|
-| **Dec 3–10** | Mobile architecture decision, verified external dependencies, packaging spike on both platforms, owners assigned for accounts/hosting | Real Android build; iOS build path proved or documented external blocker |
-| **Dec 11–20** | Hosted staging backend and functional mobile core; APIs/camera/auth; start required Play closed testing as soon as eligible | Remote sign-in, recipe/Cook/Wine working from devices; no Windows loopback |
-| **Dec 21–31** | Real device smoke tests, security/privacy checks, usable installable builds for Android and iOS | App journeys work end-to-end on both platforms |
-| **Jan 1–10** | Crash/lifecycle/network tests, accessibility, translations, app icons and store submission information | Feature freeze; outstanding P0 bugs = zero |
-| **Jan 11–15** | Release candidate tested on both real devices, privacy and production go/no-go | Candidate sign-off, no simulated critical functions |
-| **Jan 16–20** | Store packages, signing and completed submissions, after separate owner approval | App Store Connect / Play Console status and review evidence |
-| **Jan 21–31** | Respond to review feedback and ship safe fixes | Public availability where platforms approve; otherwise documented pending review |
+| **Dec 3–10** | Active-branch inventory, Capacitor feasibility, Android artifact, iOS test build/build path, external dependency owners | Android installation smoke test; iOS test build or named blocker |
+| **Dec 11–15** | Android core journeys, independent HTTPS staging prerequisites, account eligibility | Core features working on Android; start applicable Play closed test as early as eligible |
+| **Dec 16–22** | Android physical-device QA, regression and security tests; ongoing iOS smoke builds | Android feature complete and independently reviewable; no P0 Android defect |
+| **Dec 23–29** | iOS adaptation, TestFlight/physical-iPhone evidence, same core flows | iOS feature complete and independently reviewable; both platforms have real-device evidence |
+| **Dec 30–Jan 5** | Cross-platform final QA, signing, store assets, privacy/data deletion, applicable closed-test gates | Both release packages ready; submit by Jan 5 only after independent review and explicit owner approval |
+| **Jan 6–15** | Store review feedback, regression fixes and release evidence | Both apps ready by Jan 15; aim for approved public availability by Jan 15, with external delays documented separately |
 
 These are **planning targets, not verified progress**. Store review, enrollment, hosting decisions and cloud signing can become hard blockers.
 
