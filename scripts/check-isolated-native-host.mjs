@@ -10,6 +10,10 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { isolatedPlanningBackend } from "./lib/isolated-planning-backend.mjs";
 import {
+  assertOrdinaryJournalFree,
+  ordinaryJournalExclusions,
+} from "./lib/owned-dev11-archive.mjs";
+import {
   journalDeliveryLabel,
   journalExportPriorWebImage,
 } from "./lib/owned-private-journal-delivery.mjs";
@@ -234,6 +238,24 @@ const packageFiles = [
   "lib/owned-private-journal-vault.ps1",
 ];
 
+const hostGuardDirectories = ["store", "key", "key/archives", "vault", "vault/archives", "exports"];
+
+function prepareHostGuardControl(control) {
+  native(
+    `$null=New-OwnedJournalDirectory $env:WSJ_PATH
+    foreach ($name in @(${hostGuardDirectories.map((name) => `'${name}'`).join(",")})) {
+      $null=New-OwnedJournalDirectory (Join-Path $env:WSJ_PATH $name)
+    }`,
+    control,
+  );
+}
+
+function cleanupHostGuardControl(control, files) {
+  return cleanup(control, (path, isDir) =>
+    isDir ? hostGuardDirectories.includes(path) : files.includes(path),
+  );
+}
+
 async function assertWerReadbackBeforePrivateInput() {
   const control = join(out, "dev11-native-host-fixture-" + randomUUID().replaceAll("-", ""));
   const manifest = JSON.parse(await readFile(join(bundle, "manifest.json"), "utf8"));
@@ -249,8 +271,8 @@ async function assertWerReadbackBeforePrivateInput() {
   assert.ok(item);
   item.sha256 = sha(script);
   const serialized = JSON.stringify(manifest);
-  native("$null=New-OwnedJournalDirectory $env:WSJ_PATH", control);
   try {
+    prepareHostGuardControl(control);
     await writeFile(join(clone, "host.mjs"), script);
     await writeFile(join(clone, "manifest.json"), serialized);
     assert.throws(
@@ -284,11 +306,7 @@ async function assertWerReadbackBeforePrivateInput() {
   } finally {
     for (const file of ["host.mjs", "manifest.json"])
       await writeFile(join(clone, file), await readFile(join(bundle, file)));
-    await cleanup(
-      control,
-      (path, isDir) =>
-        !isDir && ["session.lock", "wer-ready-seen", "wer-input-seen"].includes(path),
-    );
+    await cleanupHostGuardControl(control, ["session.lock", "wer-ready-seen", "wer-input-seen"]);
   }
 }
 
@@ -314,14 +332,8 @@ function Get-NativeCloudFilesEvidence([string]$Path) {
   assert.ok(item);
   item.sha256 = sha(script);
   const serialized = JSON.stringify(manifest);
-  native(
-    `$null=New-OwnedJournalDirectory $env:WSJ_PATH
-    foreach ($name in @('store','key','key/archives','vault','vault/archives','exports')) {
-      $null=New-OwnedJournalDirectory (Join-Path $env:WSJ_PATH $name)
-    }`,
-    control,
-  );
   try {
+    prepareHostGuardControl(control);
     await writeFile(join(clone, file), script);
     await writeFile(join(clone, "manifest.json"), serialized);
     for (const scope of ["inside_registered_root", "unknown"]) {
@@ -363,11 +375,7 @@ function Get-NativeCloudFilesEvidence([string]$Path) {
   } finally {
     await writeFile(join(clone, file), original);
     await writeFile(join(clone, "manifest.json"), await readFile(join(bundle, "manifest.json")));
-    await cleanup(control, (path, isDir) =>
-      isDir
-        ? /^(store|exports|key|vault)(?:\/archives)?$/.test(path)
-        : path === "copy-check-reached",
-    );
+    await cleanupHostGuardControl(control, ["copy-check-reached"]);
   }
 }
 
@@ -436,6 +444,14 @@ try {
   await sql(
     `INSERT INTO winesnap_native_erasure.binding (owner,installation) VALUES ('${owner.id}','${installation}'); NOTIFY pgrst, 'reload schema';`,
   );
+  report.phase = "ordinary_backup_scope";
+  await backend.checkJournalArchive([], (list) => {
+    assert.match(list, / TABLE DATA winesnap_native_erasure binding /);
+    assert.throws(() => assertOrdinaryJournalFree(list), /Private journal is not permitted/);
+  });
+  await backend.checkJournalArchive(ordinaryJournalExclusions, assertOrdinaryJournalFree);
+  report.ordinaryDumpExcludesNativeJournalBinding = true;
+  report.phase = "prepare_dormant_rollback";
   const baseline = backend.journalDeliveryFixture(journalExportPriorWebImage);
   const priorWeb = await baseline.startWeb(journalExportPriorWebImage, journalDeliveryLabel);
   assert.equal((await baseline.readWeb()).Image, journalExportPriorWebImage);

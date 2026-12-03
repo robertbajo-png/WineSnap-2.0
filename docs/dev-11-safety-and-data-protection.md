@@ -431,6 +431,14 @@ WER and File History observations do not verify the actual destinations,
 effective reporting or independent backup scope. Record those safeguards for
 the exact setup before approving real use.
 
+The [copy boundary rehearsal](owned-private-journal.md#native-journal-copy-boundary)
+now refuses a registered Cloud Files root or an unknown status at the exact
+destinations. It verifies the ordinary WineSnap backup exclusions in source
+and in disposable tests, not independent copy policy. Record which producers
+can include the journal, viewer, export and diagnostic paths, and how their
+copies affect retention, withdrawal and deletion. An unreviewed full-volume
+copy remains a real-use blocker even when a path passes the Cloud Files check.
+
 The [process rehearsal](owned-private-journal.md#process-level-diagnostics-rehearsal)
 verified controls for the pinned synthetic Node and PowerShell processes.
 The tested Chrome viewer still started a crash handler and is not approved

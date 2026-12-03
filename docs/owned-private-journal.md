@@ -919,6 +919,58 @@ before use. Keep the consent gates off while any of this is unknown. A dry
 run, a missing config or a root outside Cloud Files does not substitute for
 this review or the separate backup and restore required for dormant delivery.
 
+### Native Journal Copy Boundary
+
+The ordinary owned backup excludes `winesnap_dev11_control`,
+`winesnap_dev11_data` and `winesnap_native_erasure` and inspects the actual
+dump inventory. Its file archive reads only the ordinary WineSnap image
+volume. Portable recovery checks the same dump scope and the bundle
+inventory. The native store, keys, vault, exports and viewer profile are
+not inputs to these backups. In the 42-migration package rehearsal, an
+unfiltered `pg_dump` contained table data for the synthetic native binding
+and failed the ordinary inventory check. The filtered dump passed with
+Auth data and the ordinary ledger retained. No real backup was opened or
+created, and this did not test off-device recovery.
+
+The seven-payload, version-3 staged package from `e96f1eb` (manifest SHA-256
+`460b24692d48fdeb472c3a61b8a7f968d5760dae4a26a395ba65b2eb533cae1c`)
+requires private inheritable ACLs and an explicit
+[Cloud Files](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfgetsyncrootinfobypath)
+not-under-sync-root result for each existing journal destination at
+startup. The key opener, archive worker and export writer check their
+paths at use. The synthetic package test injected registered-root and
+unknown results on an exact child directory and refused both before
+creating the session lock, opening the store or forwarding private input.
+An independent WER control still reached readiness and was refused
+before its private frame. Archive, export, erasure retry and exact
+dormant rollback passed with disposable data and fixtures were removed.
+The older four- and six-payload packages still verified read-only without
+starting a host. No dormant delivery pin was changed.
+
+After staging an export and before publishing the final filename, the
+writer checks the directory binding, Cloud Files, ACLs and fresh
+authorization again. Focused tests confirm that either a late scope
+failure or lost authorization leaves no final or pending file. The
+separate WebView2 journey confirmed three fresh synthetic logins, export
+with the new recheck, wrong-owner denial, held withdrawal, Profile erasure
+and fixture cleanup. This does not retract copies that another program
+already made.
+
+**Open for first use:** review the provider and actual policy for each
+independent backup and sync tool for the exact store, key/archive vault,
+export (including pending files), viewer profile/failure, paging and
+diagnostic paths. The above checks are neither continuous monitoring
+nor evidence about tools that do not register a Cloud Files root.
+[VSS](https://learn.microsoft.com/en-us/windows/win32/vss/overview-of-processing-a-backup-under-vss)
+volume and differential placement do not prove the backup requester's
+selection, retained copies or restore behavior. Confirm each claimed
+exclusion from the specific operator policy and, where possible with
+separate approval, a disposable fixture with both an included control
+and an excluded path. Do not open existing personal copies, modify live
+backup rules or create the actual journal paths for this review. A full
+disk or snapshot copy may include the current control ledger as well as
+entry and key data; do not treat it as selective recovery or erasure.
+
 ### Process-Level Diagnostics Rehearsal
 
 Source `d0eab1f` pins both the Node and PowerShell executable bytes for the

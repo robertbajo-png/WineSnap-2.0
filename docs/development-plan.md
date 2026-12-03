@@ -1075,6 +1075,22 @@ DEV-11 or real measurements.
   The six-payload package passed tamper rejection, archive/export, erasure
   retry and exact dormant rollback. Windows LocalDumps, other diagnostic
   capture and independent copies remain separate gates.
+- **Exact journal destinations now refuse unverified Cloud Files scope:**
+  the [copy boundary](owned-private-journal.md#native-journal-copy-boundary)
+  documents the ordinary backup exclusions and the seven-payload
+  `e96f1eb` package. The isolated Windows runner refused registered-root
+  and unknown results on an exact child path before opening the store or
+  passing a private frame. The archive, export, erasure retry and dormant
+  rollback passed with 42 disposable migrations. An actual disposable dump
+  contained native binding data before filtering and was ordinary-only
+  after filtering. The export writer now refuses publication on late
+  scope or authorization loss, and the WebView2 journey passed again.
+  Independent backup/sync and VSS coverage still require review for the
+  eventual installed destinations. This did not change Windows settings,
+  run an ordinary installed backup or enable the journal. Typecheck, lint
+  (two existing warnings), 2,427 tests, build, Node smoke and client budget
+  passed. The installed dormant image still answered and the tunnel stayed
+  paused.
 - **A protected WebView2 test profile passed:** the
   [synthetic rehearsal](owned-private-journal.md#webview2-protected-profile-rehearsal)
   confirmed an exact existing runtime, InPrivate operation, a loopback deny

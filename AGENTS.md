@@ -146,6 +146,14 @@ input. The observed WebView2 browser process did not have that heap
 restriction; its vendor reporting control is separate. This does not
 verify WER LocalDumps, administrative capture, vendor upload, or copy
 coverage. See `docs/owned-private-journal.md#windows-wer-heap-flag-rehearsal`.
+The seven-file `e96f1eb` staged package now checks private inheritance and
+registered Cloud Files status on exact destinations. Its synthetic startup
+test refused inside/unknown results before opening the store, and the
+export writer refuses late scope or authorization changes. Archive, export,
+erasure retry and dormant rollback passed in isolation. See
+`docs/owned-private-journal.md#native-journal-copy-boundary` for the
+separate ordinary backup and independent-copy scopes. Do not infer VSS or
+other provider exclusions or provision any paths from these results.
 The WebView2 fixture verified a signed existing runtime, InPrivate profile,
 local deny proxy and private failure directory outside registered Cloud
 Files sync. It cleaned its profile after normal close and a deliberately
