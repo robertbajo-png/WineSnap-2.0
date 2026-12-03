@@ -860,6 +860,15 @@ DEV-11 or real measurements.
   the native PowerShell fixtures passed. The combined standard-token run
   still returned unverified backing and unknown VSS scope. An elevated
   result and all other activation gates are still required.
+- **December 3 owned Windows read-only review completed:** the same-owner
+  administrator run of `d699933` verified BitLocker and corroborated the VSS
+  differential placement for the Windows source volume. All reported
+  targets in that scope were on the same protected volume. The elevated
+  provider still did not identify comparable host attachments for either
+  active Docker/WSL device. The [result](owned-private-journal.md#december-3-elevated-combined-result)
+  supersedes the pending elevation prompt, not the backing blocker. Do not
+  retry the same query unchanged. No settings, installation or activation
+  changed; Kitchen still answered and the connector stayed paused.
 - **Application crash capture remains an activation blocker:** the live web
   and database containers both route system core capture to WSL despite zero
   process soft limits. The documented default Windows destination maps to
@@ -955,7 +964,10 @@ DEV-11 or real measurements.
   or journal infrastructure was installed.
 - Next: keep both choices off. A dormant refresh requires its own approved
   backup, isolated restore and update window. Before real activation, resolve
-  host and impact evidence, prove the installed export destination/rights process,
+  the remaining exact backing, application dump and backup/sync evidence.
+  Seek a supported independent binding or review a verifiable storage design;
+  do not mount or reconfigure the owned disks as part of read-only review.
+  Resolve the impact review, prove the installed export destination/rights process,
   approve the actual notice and obtain separate owner approval.
   Only then verify the installed retention controls with synthetic data
   before allowing separate opt-ins. Do not reopen the tunnel for this work.

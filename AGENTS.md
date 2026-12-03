@@ -78,27 +78,18 @@ backup/sync exclusions still need verification. Do not change Windows
 settings to clear this gate. Keep the detailed report local.
 Windows reported recognized host processes using the default Docker image
 and one swap candidate. This narrows candidate use but does not link either
-file to an exact guest device. Combine the remaining backing and VSS metadata
-checks in one separately approved elevated session using
-`scripts/check-owned-private-journal-host-review.mjs`. It runs both probes
-with the current token and reports its scope; exit 0 only confirms both
-reports were received, not that protection was verified.
-Check `matchedFileVolume` for the exact matched image's BitLocker and scoped
-VSS evidence. An unknown or missing value is not proof, and no host result
-alone authorizes installation or activation.
-The local read-only backing probe observes distinct, unchanged SCSI NAA
-descriptors for the running database filesystem and active swap. Windows
-did not expose a comparable descriptor for the scoped candidates without
-elevation. Do not infer a backing match, detached state or activation.
-The source probe distinguishes VSS source volumes, differential placement
-and BitLocker protection of each exact reported storage volume. Synthetic
-cases passed for off, partial, denied and mismatched protection. The
-non-elevated exact volume filter resolved but did not establish protection
-of storage or scoped copies. A separately approved elevated result is
-still needed.
-The VSS probe cross-checks both scoped source lists by exact copy ID before
-looking up differential storage. Synthetic mismatch cases fail closed. The
-owned non-elevated result still reports unknown; do not treat it as absence.
+file to an exact guest device. The December 3 same-owner elevated session
+ran `scripts/check-owned-private-journal-host-review.mjs` at `d699933`.
+It verified the protected Windows volume and that all reported differential
+storage for the cross-checked VSS scope was on that protected volume.
+The distinct active guest descriptors stayed unchanged, but Windows still
+did not expose comparable host attachments and no `matchedFileVolume`
+was reported. Do not infer an attachment, detached state, or protection
+of either active backing. Do not repeat the same prompt and query on
+unchanged inputs. Look for a supported read-only mapping or review a
+verifiable storage design before any separately approved change. See the
+December 3 result in `docs/owned-private-journal.md`. No host result alone
+authorizes installation or activation.
 Both running containers route core capture to WSL even with zero soft limits
 on the sampled web and database processes. The documented default directory
 is on the protected Windows volume but absent. That is not proof of a

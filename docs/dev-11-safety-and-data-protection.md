@@ -240,11 +240,13 @@ other or permission for broader use. See [GDPR Articles 2, 4, 6, 7, 9 and 13](ht
   binding and revisions retained while enrolled and removal on account erasure.
 - **Residual risk:** installed denial in the dormant configuration and the
   synthetic role, restore and expiry checks are evidence of those cases,
-  not of protected real use. The [host check](owned-private-journal.md#host-evidence)
-  verified encryption on the Windows volume, not the actual Docker and WSL
-  backing or snapshot and sync protection. The running web and database
-  containers have a WSL crash collector route; a zero core limit or a
-  currently absent dump folder does not establish protected handling.
+  not of protected real use. The [December 3 host check](owned-private-journal.md#december-3-elevated-combined-result)
+  verified encryption and reported VSS differential placement for the
+  Windows volume. Even with an administrator token it did not establish the
+  active Docker and WSL backing or its snapshot and sync coverage. The
+  running web and database containers have a WSL crash collector route;
+  a zero core limit or absent dump folder does not establish protected
+  handling.
   [Registered Cloud Files and File History checks](owned-private-journal.md#registered-sync-and-file-history)
   narrowed the known copy paths; they did not establish exclusion from VSS
   or independent backup and sync.

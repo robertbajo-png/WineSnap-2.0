@@ -370,9 +370,9 @@ empty scoped result with unavailable global inventory must stay unknown.
 The extended non-elevated check resolved the exact Windows volume with the
 identifier-based WMI filter. BitLocker was still denied and no VSS
 differential protection was established on the owned host.
-The volume-scoped query has not been run elevated on the owned host. Combine
-that review with the other remaining Windows storage checks where practical;
-do not reuse the earlier report as evidence about particular copies.
+That non-elevated result did not establish protection of any particular
+copies. See the [later elevated result](#december-3-elevated-combined-result)
+for the scope that was subsequently verified.
 
 The scoped probe now compares the exact copy IDs from `Win32_ShadowFor`
 with [a projected `Win32_ShadowCopy` list](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/vsswmi/win32-shadowcopy)
@@ -383,7 +383,7 @@ agree. A non-elevated owned-host run reported unavailable VSS metadata and
 unknown coverage. This reports only what the queried provider returned;
 it does not prove the absence of snapshots, other copy mechanisms or the
 location of the active backing files. No identifiers or copy contents are
-exported. The elevated check still needs its own approval.
+exported.
 
 ### Running Docker Filesystem And Swap Candidates
 
@@ -464,6 +464,39 @@ The first combined run received both reports with a standard Windows token.
 The running guest descriptors were observed, but exact Windows backing and
 VSS scope were still unverified. Three runner tests covered valid unknown
 results, independent probe failures and removal of unexpected fields.
+
+### December 3 Elevated Combined Result
+
+The one-time read-only run used `d699933` and confirmed an administrator
+token for the same Windows account. Both redacted reports returned. The
+Windows volume was BitLocker-protected, including the project, profile,
+active Windows paging and configured small system dump destination. The two
+scoped VSS inventories agreed. Every reported differential-storage target
+for that scope was on the same protected source volume. There was no
+configured dedicated system dump file. This is coverage for the observed
+Windows source volume and VSS metadata, not proof of copy expiry or
+exclusion from external backups or sync.
+
+The two active guest descriptors were unchanged. Windows still reported no
+attachment for the Docker image candidate. For the three swap candidates,
+it reported no attachment for one and unavailable provider evidence for
+the other two. Neither group returned `matchedFileVolume`. That does not
+prove the candidates are detached or establish the actual Windows volume
+for either device. Higher privileges did not change this provider result.
+
+Do not repeat the same elevated query on unchanged inputs. A next proof
+must tie each live guest device to its actual host backing file and exact
+volume. The public [HCS property API](https://learn.microsoft.com/en-us/virtualization/api/hcs/reference/hcsgetcomputesystemproperties)
+and [published property structure](https://github.com/microsoft/hcsshim/blob/main/internal/hcs/schema2/properties.go)
+do not document a live SCSI file-to-device binding. The general
+[storage-dependency API](https://learn.microsoft.com/en-us/windows/win32/api/virtdisk/nf-virtdisk-getstoragedependencyinformation)
+expects a volume or disk handle, which this check did not establish for an
+active guest device. Do not mount a live image to obtain one. Look for an
+independent, supported read-only mapping; if none can be verified, review
+a separately verifiable storage design before proposing an owned change.
+Application dump and backup/sync review also remain open. No Windows
+setting, app, job, tunnel or journal data was changed. The detailed redacted
+report stays on the local computer.
 
 ### Application Crash Capture
 
