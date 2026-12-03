@@ -39,6 +39,14 @@ export function DataControls() {
   const [actionError, setActionError] = useState<string | null>(null);
   const actionRunning = useRef(false);
   const sv = lang === "sv";
+  const separateJournal = canOpenPrivateJournal();
+  const exportLabel = separateJournal
+    ? sv
+      ? "Exportera övriga kontouppgifter"
+      : "Export other account data"
+    : sv
+      ? "Exportera mina uppgifter"
+      : "Export my data";
   const resetLabel = chefEnabled
     ? sv
       ? "Nollställ vin- och matminne"
@@ -208,9 +216,9 @@ export function DataControls() {
             ) : (
               <Download className="h-5 w-5 text-gold" />
             )}
-            {lang === "sv" ? "Exportera mina uppgifter" : "Export my data"}
+            {exportLabel}
           </button>
-          {canOpenPrivateJournal() && (
+          {separateJournal && (
             <Link
               to="/kitchen"
               hash="private-journal"

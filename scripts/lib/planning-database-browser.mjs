@@ -97,7 +97,8 @@ export async function createPlanningDatabaseFixture({
     assert.equal(value.user_id, account.id);
     return { id: version, recipeId: value.recipe_id, revision: value.revision, title };
   }
-  async function exportAccount(account) {
+  async function exportAccount(account, env = () => undefined) {
+    assert.ok(accounts.includes(account));
     // Run the repository's export handler, using the real Supabase SDK over the isolated relay.
     const url = "http://winesnap-export-fixture.invalid";
     const admin = createClient(url, backend.serviceRole, {
@@ -117,7 +118,7 @@ export async function createPlanningDatabaseFixture({
         },
       },
     });
-    const run = exportHandler({ env: () => undefined, admin: () => admin });
+    const run = exportHandler({ env, admin: () => admin });
     return run(
       new Request(url + "/privacy-export", { method: "POST", headers: headers(account.token) }),
     );

@@ -4,6 +4,8 @@ const state = vi.hoisted(() => ({
   cursor: 0,
   refCursor: 0,
   enabled: true,
+  separateJournal: false,
+  lang: "sv",
   values: [] as unknown[],
   refs: [] as { current: unknown }[],
 }));
@@ -32,7 +34,11 @@ vi.mock("react", async (original) => ({
   },
 }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "owner" } }) }));
-vi.mock("@/i18n", () => ({ useI18n: () => ({ lang: "sv", t: (key: string) => key }) }));
+vi.mock("@/i18n", () => ({ useI18n: () => ({ lang: state.lang, t: (key: string) => key }) }));
+vi.mock("@/features/private-journal/feature", async (original) => ({
+  ...(await original<typeof import("@/features/private-journal/feature")>()),
+  canOpenPrivateJournal: () => state.separateJournal,
+}));
 vi.mock("@tanstack/react-router", () => ({ Link: "a" }));
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: { auth: { signOut: mocks.signOut, getSession: mocks.getSession } },
@@ -98,6 +104,8 @@ function confirm() {
 }
 beforeEach(() => {
   state.enabled = true;
+  state.separateJournal = false;
+  state.lang = "sv";
   state.values = [];
   state.refs = [];
   vi.resetAllMocks();
@@ -113,6 +121,19 @@ describe("explicit privacy UI actions", () => {
     expect(labels).toContain("Exportera mina uppgifter");
     expect(labels).not.toContain("Radera mitt konto");
     expect(labels).not.toContain("Nollställ smakminnet");
+  });
+  it.each([
+    ["sv", "Exportera övriga kontouppgifter", "Måltidsmål och ketonjournal: export och radering"],
+    ["en", "Export other account data", "Meal goals and ketone journal: export and deletion"],
+  ])("separates the two exports in %s only when the journal is available", (lang, label, link) => {
+    state.lang = lang;
+    expect(text(render())).not.toContain(label);
+    expect(text(render())).not.toContain(link);
+    state.separateJournal = true;
+    expect(button(label).props.disabled).toBe(false);
+    expect(render().some((node) => node.type === "a" && text(node.props.children) === link)).toBe(
+      true,
+    );
   });
   it("opens a confirmation without deleting or resetting anything", () => {
     button("Radera mitt konto").props.onClick?.();

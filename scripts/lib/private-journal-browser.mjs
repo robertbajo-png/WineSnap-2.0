@@ -14,6 +14,15 @@ import { verifyPrivateJournalWebView } from "./private-journal-webview.mjs";
 const base = "http://127.0.0.1:5291";
 const gate = "http://127.0.0.1:5292";
 const fixtureApi = "http://127.0.0.1:54323";
+const ordinaryExportUrl = fixtureApi + "/functions/v1/privacy-export";
+const ordinaryWine = "Syntetiskt exportvin";
+const otherAccountWine = "Syntetiskt vin i annat konto";
+const enabledExportScopes = new Set([
+  "KITCHEN_CORE_ENABLED",
+  "AI_CHEF_ENABLED",
+  "MEALS_ENABLED",
+  "OWNED_MEAL_PHOTO_EXPORT",
+]);
 const key = "sb_publishable_runtime_check_not_a_real_key";
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function address(server) {
@@ -49,6 +58,49 @@ const journalPost = (request, path, action) =>
   request.url() === gate + "/api/dev11/" + path &&
   request.postDataJSON()?.action === action;
 
+async function checkOrdinaryDownload(download, owner, recipe, privateFile) {
+  try {
+    assert.match(download.suggestedFilename(), /^winesnap-export-\d{4}-\d{2}-\d{2}\.json$/);
+    const stream = await download.createReadStream();
+    const chunks = [];
+    let bytes = 0;
+    for await (const chunk of stream) {
+      bytes += chunk.length;
+      assert.ok(bytes <= 128 * 1024, "Unexpected ordinary fixture export size");
+      chunks.push(chunk);
+    }
+    const payload = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    assert.equal(payload.format, "WineSnap user export v2");
+    assert.equal(payload.account.id, owner.id);
+    assert.deepEqual(
+      payload.tables.wines.map(({ wine_name }) => wine_name),
+      [ordinaryWine],
+    );
+    assert.deepEqual(
+      payload.tables.kitchen_recipe_versions.map(({ id }) => id),
+      [recipe.id],
+    );
+    for (const table of ["food_memory_state", "kitchen_households", "kitchen_photo_meals"])
+      assert.ok(Array.isArray(payload.tables[table]));
+    const privateValues = new Set([7.381, "7.381", "7,381", 41.53, "41.53", "41,53", privateFile]);
+    const queue = [payload];
+    while (queue.length) {
+      const current = queue.pop();
+      assert.ok(!privateValues.has(current), "Private fixture value in the ordinary export");
+      if (!current || typeof current !== "object") continue;
+      for (const [name, value] of Object.entries(current)) {
+        assert.doesNotMatch(
+          name,
+          /^(?:winesnap_dev11_.*|winesnap_native_erasure.*|readings?|goal|readingsChoice|goalChoice)$/i,
+        );
+        queue.push(value);
+      }
+    }
+  } finally {
+    await download.delete();
+  }
+}
+
 export async function verifyPrivateJournalBrowser({
   backend,
   owner,
@@ -65,6 +117,7 @@ export async function verifyPrivateJournalBrowser({
   const entry = fileURLToPath(new URL("dist/private-journal-runtime/server/index.mjs", root));
   const directory = fileURLToPath(new URL("dist/private-journal-check/", root));
   const viewerProof = webview ? randomBytes(32).toString("hex") : undefined;
+  const checkOrdinaryExport = Boolean(eraseAccount && !webview);
   let proxy, upstream, bridge, web, browser, exportFixture;
   let cleanup = true;
   let privateTransportFault;
@@ -191,12 +244,46 @@ export async function verifyPrivateJournalBrowser({
         asRouteResponse(await fetch(base + path, { method, redirect: "manual" })),
     });
     await fixture.refreshFixtureLogin(owner);
-    await fixture.recipe(owner, "Syntetiskt provrecept", undefined);
+    const recipe = await fixture.recipe(owner, "Syntetiskt provrecept", undefined);
+    if (checkOrdinaryExport) {
+      await fixture.refreshFixtureLogin(peer);
+      for (const [account, wine] of [
+        [owner, ordinaryWine],
+        [peer, otherAccountWine],
+      ]) {
+        const response = await fixture.rest(account, "/wines", {
+          user_id: account.id,
+          wine_name: wine,
+          is_public: false,
+        });
+        assert.equal(response.status, 201);
+      }
+    }
 
     async function routeFixture(route, account) {
       const request = route.request();
       const url = new URL(request.url());
       try {
+        if (checkOrdinaryExport && url.href === ordinaryExportUrl) {
+          const headers = await request.allHeaders();
+          assert.equal(headers.origin, base);
+          if (request.method() === "OPTIONS")
+            return await route.fulfill({
+              status: 204,
+              headers: {
+                "access-control-allow-origin": base,
+                "access-control-allow-methods": "POST,OPTIONS",
+                "access-control-allow-headers": "authorization,apikey,content-type,x-client-info",
+              },
+            });
+          assert.equal(request.method(), "POST");
+          assert.equal(headers.apikey, key);
+          assert.equal(fixture.browserOwner(headers.authorization?.slice(7)), account.id);
+          const response = await fixture.exportAccount(account, (name) =>
+            enabledExportScopes.has(name) ? "true" : undefined,
+          );
+          return await route.fulfill(await asRouteResponse(response));
+        }
         if (url.origin !== gate) return await fixture.route(route);
         assert.ok(
           (["/api/dev11/journal", "/api/dev11/export"].includes(url.pathname) ||
@@ -506,6 +593,7 @@ export async function verifyPrivateJournalBrowser({
     const countDownload = () => browserDownloads++;
     page.on("download", countDownload);
     async function verifyProtectedExport(view, section, priorFile) {
+      const before = browserDownloads;
       const [response] = await Promise.all([
         view.waitForResponse(
           (response) =>
@@ -524,7 +612,7 @@ export async function verifyPrivateJournalBrowser({
       assert.equal(data.readings.length, 1);
       assert.equal(data.readings[0].reading.unit, "mmol/L");
       assert.equal(data.readings[0].reading.value, "7.381");
-      assert.equal(browserDownloads, 0);
+      assert.equal(browserDownloads, before);
       return receipt.file;
     }
     const initialExportFile = await verifyProtectedExport(page, panel);
@@ -707,12 +795,36 @@ export async function verifyPrivateJournalBrowser({
       });
       await link.waitFor();
       assert.equal(await link.getAttribute("href"), "/kitchen#private-journal");
-      assert.equal(
-        await other.getByRole("button", { name: "Exportera mina uppgifter" }).isVisible(),
-        true,
-      );
+      const standard = other.getByRole("button", {
+        name: "Exportera övriga kontouppgifter",
+        exact: true,
+      });
+      assert.equal(await standard.isVisible(), true);
       assert.equal(privateProfileRequests, 0);
       assert.equal(await other.getByText("7,381 mmol/L").count(), 0);
+      async function verifyOrdinaryProfileExport() {
+        const before = privateProfileRequests;
+        const [download, response] = await Promise.all([
+          other.waitForEvent("download"),
+          other.waitForResponse(
+            (response) =>
+              response.url() === ordinaryExportUrl && response.request().method() === "POST",
+          ),
+          standard.click(),
+        ]);
+        await checkOrdinaryDownload(download, owner, recipe, initialExportFile);
+        assert.equal(response.status(), 200);
+        assert.match(response.headers()["cache-control"], /no-store/);
+        assert.equal(privateProfileRequests, before);
+        assert.ok(
+          await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+        );
+      }
+      if (checkOrdinaryExport) {
+        stage("browser_ordinary_export_with_private_journal_held");
+        await verifyOrdinaryProfileExport();
+        report.ordinaryExportWithoutPrivateDataWhileHeld = true;
+      }
       await link.click();
       await other.getByText(paused).waitFor();
       assert.equal(other.url(), base + "/kitchen#private-journal");
@@ -764,10 +876,19 @@ export async function verifyPrivateJournalBrowser({
       );
       report.profileRightsProtectedExportRecovered = true;
 
+      if (checkOrdinaryExport) {
+        stage("browser_ordinary_export_with_private_journal_available");
+        await other.goto(base + "/me", { waitUntil: "domcontentloaded" });
+        await link.waitFor();
+        await verifyOrdinaryProfileExport();
+        report.ordinaryExportWithoutPrivateDataWhileAvailable = true;
+      }
+
       // Return to the held case so withdrawal is also verified without access.
       stage("browser_profile_rights_reopen_held_journal");
       await maintenance.hold();
-      await other.reload({ waitUntil: "domcontentloaded" });
+      if (checkOrdinaryExport) await link.click();
+      else await other.reload({ waitUntil: "domcontentloaded" });
       await other.getByText(paused).waitFor();
     } else await other.goto(base + "/kitchen#private-journal");
     stage("browser_withdrawal_response");

@@ -208,6 +208,11 @@ exposing values, denies export until a fresh tick and recovers owner-only
 Windows export. The focused repeat confirmed withdrawal after re-hold in
 both tabs, real synthetic sign-in, peer denial and fixture cleanup.
 The draft interruption process is not a verified contact or live rights route.
+Profile now labels the ordinary download separately when the private
+journal link is available. At 320px the ordinary fixture downloads in
+held and available states contained the expected owner data but no
+journal values or receipt. See
+`docs/owned-private-journal.md#separate-account-and-journal-exports`.
 The 320px private transport probe now verifies unconfirmed export,
 withdrawal and account erasure during refused requests. A lost queued
 erasure reply still recovers the exact existing operation on explicit

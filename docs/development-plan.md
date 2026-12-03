@@ -1032,6 +1032,14 @@ DEV-11 or real measurements.
   The [draft rights process](dev-11-safety-and-data-protection.md#draft-rights-process-during-local-interruptions)
   still needs contact, responsibility and installed verification. No live
   rights route, retention job or app was changed.
+- **Ordinary and journal exports separated and verified at 320px:**
+  [the download rehearsal](owned-private-journal.md#separate-account-and-journal-exports)
+  checked the ordinary file while the journal was held and available.
+  The ordinary handler returned the correct account, wine and recipe,
+  with no peer wine, journal data or private endpoint call. The protected
+  export still returned only a local filename. Both localizations use the
+  scoped label only when the journal entry is available. The 42-migration
+  run cleaned up its fixtures. No installed scope or activation changed.
 - **Private transport interruption and lost receipt verified in isolation:**
   at 320px, the [browser rehearsal](owned-private-journal.md#private-connection-interruption)
   refused the selected private requests while the ordinary app remained

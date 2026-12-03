@@ -41,9 +41,10 @@ abandoned hosted test untouched.
   the corresponding saved content. Expiry is 90 days from measurement; a
   correction cannot extend it. All values and private drafts are cleared on
   browser scope changes rather than queued offline.
-- The Profile rights view links to the local export. The ordinary export is
-  unchanged. The journal export is a separate explicit local JSON save, never
-  a share link. A saved file is a separate owner-managed copy.
+- The Profile rights view links to the local export. The ordinary export's
+  data scope is unchanged. When the journal link is available, the ordinary
+  command is labelled separately. The journal export is an explicit local
+  JSON save, never a share link. A saved file is an owner-managed copy.
 
 ## Protected Local Export
 
@@ -1217,6 +1218,30 @@ after an unobserved shutdown, what Windows capture and independent copy tools
 cover, and what the reviewed notice discloses. A synthetic app pass does not
 attest installed binding, physical mobile use, diagnostic uploads or backup
 exclusions. Do not fall back to ordinary Chrome for real journal values.
+
+### Separate Account And Journal Exports
+
+When the separate journal link is available, Profile labels the original
+download command **Export other account data**. The Swedish label is
+**Exportera övriga kontouppgifter**. The original text stays in place when
+the journal entry is not offered.
+This changes neither the account export schema nor its table allowlist.
+
+The 320px browser rehearsal used the compiled test app and the repository's
+ordinary privacy export handler against the 42-migration disposable
+database, including the cooking, food-memory, household and meal-photo
+table scopes. In both held and available journal states the ordinary JSON
+download contained the owner's test wine and recipe version, not the
+peer's wine, private goal, ketone reading or private export receipt. The
+ordinary action never requested a private endpoint. The dedicated export
+still wrote the protected local file and returned only a filename, with no
+browser download. Both contexts, both disposable exports and the backend
+fixtures were cleaned up.
+
+This proves separation in the isolated fixture, not an installed export,
+a physical-phone test or a complete rights request for withheld data.
+The eventual installed flow and private fallback for a long interruption
+still need their own review. The prepared dormant package is unchanged.
 
 ### Private Connection Interruption
 
