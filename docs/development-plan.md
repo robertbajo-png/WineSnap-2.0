@@ -1125,6 +1125,14 @@ DEV-11 or real measurements.
   later boot retired the exact fixture and retried a locked removal.
   Profiles without proof or with invalid receipts remain held. No actual
   reboot, simultaneous process loss or crash capture was exercised.
+- **Prepared a two-step real-restart rehearsal:** the
+  [restart control](owned-private-journal.md#prepared-real-restart-check)
+  records the actual current Windows boot without launching a viewer.
+  Separate processes held it in the same boot, discarded it on request
+  and correctly rejected absence as proof. Simulated later-boot inputs
+  removed only the recognized control. All fixtures were removed, the
+  verifier does not request a reboot, and the actual restart window still
+  needs separate approval and an observed result.
 - Next: keep both choices off. A dormant refresh has an isolated rollback
   proof, but still requires separate approval, a fresh ordinary backup
   and its exact isolated restore. Do not install a synthetic host or

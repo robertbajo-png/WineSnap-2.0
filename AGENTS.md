@@ -175,6 +175,11 @@ removed only the valid fixture. No Windows restart was performed; do not
 treat the simulation as post-reboot evidence. Review the actual restart
 case, host diagnostics and independent copy scope before real use; see
 `docs/owned-private-journal.md#test-profile-recovery-after-a-later-boot`.
+The separate prepared restart control now passes a real same-boot hold
+and exact discard across processes, and simulated later-boot retirement.
+Use `docs/owned-private-journal.md#prepared-real-restart-check` only in a
+separately approved window for an actual restart. No control was left
+behind, no reboot was performed, and missing is never a successful result.
 The source operations SQL starts with a persistent operator hold. An isolated
 compiled runtime and native unscheduled job proved that the hold survives
 maintenance, invalidates prepared replies across release, and keeps

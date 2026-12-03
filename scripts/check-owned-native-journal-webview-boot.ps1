@@ -1,20 +1,35 @@
+[CmdletBinding(DefaultParameterSetName='Rehearsal')]
+param(
+  [Parameter(Mandatory, ParameterSetName='Prepare')][switch]$PrepareRestartFixture,
+  [Parameter(Mandatory, ParameterSetName='Verify')][ValidatePattern('^[a-f0-9]{12}$', Options='CultureInvariant')][string]$VerifyRestartFixture,
+  [Parameter(Mandatory, ParameterSetName='Discard')][ValidatePattern('^[a-f0-9]{12}$', Options='CultureInvariant')][string]$DiscardRestartFixture
+)
+
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Windows is required for the boot recovery rehearsal.' }
 . (Join-Path $PSScriptRoot 'lib/owned-private-journal-vault.ps1')
+. (Join-Path $PSScriptRoot 'lib/owned-native-journal-copy-scope.ps1')
 . (Join-Path $PSScriptRoot 'lib/owned-native-journal-webview-retirement.ps1')
-$null = [IO.Directory]::CreateDirectory((Get-WebViewFixtureOutput))
+if ($PSCmdlet.ParameterSetName -cin @('Rehearsal','Prepare')) {
+  $null = [IO.Directory]::CreateDirectory((Get-WebViewFixtureOutput))
+}
 
 function New-TestWebViewBoot([long]$At, [long]$Record, [long]$Uptime) {
   return @{BootAt=$At; EventAt=($At + 1000); EventRecord=$Record; ObservedAt=($At + $Uptime); Uptime=$Uptime}
 }
 
-function New-BootControl {
+function New-BootControl([switch]$Restart) {
   $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
   $root = New-OwnedJournalDirectory (Get-WebViewFixturePath $id)
   $canary = Assert-OwnedJournalPath (Join-Path $root 'boot-canary.bin')
-  $file = [IO.File]::Open($canary, 'CreateNew', 'Write', 'None')
-  try { $file.WriteByte(0) } finally { $file.Dispose() }
-  return @{Id=$id; Root=$root; Canary=$canary; Launch=(Join-Path $root 'launched.dpapi'); Exit=(Join-Path $root 'retired.dpapi')}
+  $control = @{Id=$id; Root=$root; Canary=$canary; Launch=(Join-Path $root 'launched.dpapi'); Exit=(Join-Path $root 'retired.dpapi')}
+  try {
+    if ($Restart) { $null = Assert-OwnedNativeJournalCopyDirectory $root }
+    [byte[]]$content = if ($Restart) { $script:JournalUtf8.GetBytes("winesnap-restart-control-v1:${id}") } else { @(0) }
+    $file = [IO.File]::Open($canary, 'CreateNew', 'Write', 'None')
+    try { $file.Write($content, 0, $content.Length); $file.Flush($true) } finally { $file.Dispose() }
+    return $control
+  } catch { Remove-BootControl $control; throw }
 }
 
 function Remove-BootControl($Control) {
@@ -31,6 +46,94 @@ function Write-ControlLaunch($Control) {
   $lease = Open-WebViewFixtureDirectory $Control.Id
   try { Write-WebViewLaunchRecord $Control.Id $lease }
   finally { $lease.Dispose() }
+}
+
+function Read-PreparedRestartBoot([string]$Id, $Lease) {
+  $root = Assert-OwnedNativeJournalCopyDirectory (Get-WebViewFixturePath $Id)
+  $names = @(Get-ChildItem -LiteralPath $root -Force | Select-Object -First 3 -ExpandProperty Name)
+  if ($names.Count -ne 2 -or (Compare-Object @('boot-canary.bin','launched.dpapi') $names -CaseSensitive)) {
+    throw 'Only an exact synthetic restart control without a shutdown receipt is accepted.'
+  }
+  $canary = Read-OwnedJournalFile (Join-Path $root 'boot-canary.bin') 64
+  if ($script:JournalUtf8.GetString($canary) -cne "winesnap-restart-control-v1:${Id}") {
+    throw 'Restart control marker refused.'
+  }
+  $boot = Read-WebViewLaunchRecord $Id $Lease
+  if (-not (Test-WebViewBootSnapshot $boot)) { throw 'Recorded Windows boot evidence is unavailable.' }
+  return $boot
+}
+
+function New-PreparedRestartFixture {
+  $before = Get-WebViewBootEvidence
+  if (-not (Test-WebViewBootSnapshot $before) -or $before.Uptime -lt 600000L) {
+    throw 'Prepare requires consistent Windows metadata and at least ten minutes of uptime.'
+  }
+  $control = New-BootControl -Restart
+  $prepared = $false
+  try {
+    $lease = Open-WebViewFixtureDirectory $control.Id
+    try {
+      Write-WebViewLaunchRecord $control.Id $lease
+      $saved = Read-PreparedRestartBoot $control.Id $lease
+      if ($saved.BootAt -ne $before.BootAt -or $saved.EventRecord -ne $before.EventRecord) {
+        throw 'The Windows boot changed during preparation.'
+      }
+    } finally { $lease.Dispose() }
+    if ((Remove-WebViewRetiredFixture $control.Id) -cne 'held' -or -not [IO.File]::Exists($control.Canary)) {
+      throw 'The synthetic restart fixture was not held during the current boot.'
+    }
+    $prepared = $true
+    return [ordered]@{
+      synthetic=$true; realUseQualified=$false; state='prepared'; fixtureId=$control.Id
+      sameBootHeld=$true; realLaterBootVerified=$false; rebootRequestedByTool=$false
+      waitBeforeRestartSeconds=180
+      verifyBeforeBootUptimeSeconds=[long][Math]::Floor(($saved.Uptime - $script:WebViewBootMarginMs) / 1000)
+    }
+  } finally { if (-not $prepared) { Remove-BootControl $control } }
+}
+
+function Invoke-PreparedRestartFixture([string]$Id, [switch]$Discard) {
+  $root = Get-WebViewFixturePath $Id
+  $worker = Enter-WebViewFixtureOperation $Id
+  if (-not $worker) { return 'busy' }
+  $lease = $null
+  try {
+    try {
+      if (-not (Test-WebViewFixtureEntryExists $root)) { return 'absent' }
+      $lease = Open-WebViewFixtureDirectory $Id
+      $saved = Read-PreparedRestartBoot $Id $lease
+    } catch { return 'unrecognized' }
+    if (-not $Discard -and -not (Test-WebViewLaterBoot $saved (Get-WebViewBootEvidence))) { return 'held' }
+    $lease.Dispose()
+    $lease = $null
+    if ($Discard) {
+      Remove-BootControl @{Id=$Id; Root=$root}
+      return 'discarded'
+    }
+    # Keep the worker lock while the existing recovery path re-checks boot and file identity.
+    return (Remove-VerifiedWebViewFixture $Id)
+  } finally {
+    if ($lease) { $lease.Dispose() }
+    $worker.ReleaseMutex(); $worker.Dispose()
+  }
+}
+
+if ($PSCmdlet.ParameterSetName -ne 'Rehearsal') {
+  $operation = Enter-WebViewFixtureOperation
+  if (-not $operation) { throw 'Another WebView2 fixture operation is active.' }
+  try {
+    if ($PrepareRestartFixture) { New-PreparedRestartFixture | ConvertTo-Json -Compress }
+    else {
+      $id = if ($VerifyRestartFixture) { $VerifyRestartFixture } else { $DiscardRestartFixture }
+      $discard = $PSCmdlet.ParameterSetName -eq 'Discard'
+      $state = Invoke-PreparedRestartFixture $id -Discard:$discard
+      [ordered]@{
+        synthetic=$true; realUseQualified=$false; fixtureId=$id; state=$state
+        realLaterBootVerified=(-not $discard -and $state -ceq 'removed'); rebootRequestedByTool=$false
+      } | ConvertTo-Json -Compress
+    }
+  } finally { $operation.ReleaseMutex(); $operation.Dispose() }
+  return
 }
 
 function Assert-RealSameBootHeld {
@@ -95,6 +198,44 @@ function Assert-SimulatedLaterBootRetirement($Saved, $Later) {
   }
 }
 
+function Assert-RestartFixtureWorkflow($Saved, $Later) {
+  $observed = $Saved
+  function Get-WebViewBootEvidence { return $observed }
+
+  $gate = Enter-WebViewFixtureOperation
+  if (-not $gate) { throw 'The restart rehearsal could not take the fixture operation lock.' }
+  $prepared = $null
+  $unmarked = $null
+  $discarded = $null
+  try {
+    $prepared = New-PreparedRestartFixture
+    $unmarked = New-BootControl
+    Write-ControlLaunch $unmarked
+    if ((Invoke-PreparedRestartFixture $prepared.fixtureId) -cne 'held' -or
+      (Invoke-PreparedRestartFixture $unmarked.Id -Discard) -cne 'unrecognized') {
+      throw 'Same-boot removal or discarding another fixture was not refused.'
+    }
+    $discarded = New-PreparedRestartFixture
+    if ((Invoke-PreparedRestartFixture $discarded.fixtureId -Discard) -cne 'discarded' -or
+      (Test-Path -LiteralPath (Get-WebViewFixturePath $discarded.fixtureId))) {
+      throw 'Discard did not remove the exact synthetic control.'
+    }
+    $observed = $Later
+    if ((Invoke-PreparedRestartFixture $unmarked.Id) -cne 'unrecognized' -or
+      (Invoke-PreparedRestartFixture $prepared.fixtureId) -cne 'removed' -or
+      (Invoke-PreparedRestartFixture $prepared.fixtureId) -cne 'absent') {
+      throw 'Later-boot verification failed or accepted the wrong fixture.'
+    }
+  } finally {
+    try {
+      if ($unmarked) { Remove-BootControl $unmarked }
+      foreach ($record in @($prepared,$discarded)) {
+        if ($record) { Remove-BootControl @{Id=$record.fixtureId; Root=(Get-WebViewFixturePath $record.fixtureId)} }
+      }
+    } finally { $gate.ReleaseMutex(); $gate.Dispose() }
+  }
+}
+
 $saved = New-TestWebViewBoot 1796000000000L 700 28800000
 $later = New-TestWebViewBoot ($saved.ObservedAt + 3600000) 750 600000
 $sameBoot = New-TestWebViewBoot $saved.BootAt 700 30000000
@@ -110,8 +251,10 @@ foreach ($rejected in @($sameBoot,$uptimeOnly,$wallClockOnly,$nonIncreasingEvent
 }
 Assert-RealSameBootHeld
 Assert-SimulatedLaterBootRetirement $saved $later
+Assert-RestartFixtureWorkflow $saved $later
 [ordered]@{
   synthetic=$true; realUseQualified=$false; realWindowsMetadataCrossChecked=$true; realSameBootHeld=$true
   insufficientBootProofHeld=$true; simulatedLaterBootRecovery=$true; copiedLaunchDenied=$true
-  invalidExitReceiptDenied=$true; lockedRetryPassed=$true; controlFixturesCleaned=$true; realRebootPerformed=$false
+  invalidExitReceiptDenied=$true; lockedRetryPassed=$true; preparedRestartWorkflowSimulated=$true
+  controlFixturesCleaned=$true; realRebootPerformed=$false
 } | ConvertTo-Json -Compress

@@ -473,3 +473,9 @@ before the event is recorded, an unverified profile remains held. The new
 was exercised with real same-boot evidence and a simulated later startup,
 not with an actual Windows restart. The applicable decisions on crash
 handling, independent copies, rights and consent remain open.
+
+The [prepared restart control](owned-private-journal.md#prepared-real-restart-check)
+provides a bounded next test without personal values. A later real boot may
+verify that control's recovery, not the treatment of real profiles, system
+captures or copies. Keep the actual restart and those other decisions
+separate from source approval.

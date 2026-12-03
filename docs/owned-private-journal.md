@@ -1256,6 +1256,47 @@ were refused. The retired, prior-launch, launcher-loss and normal viewer
 tests still passed. No Windows restart or actual crash was performed,
 and no diagnostic, backup or broader data-erasure claim follows.
 
+#### Prepared Real-Restart Check
+
+The same rehearsal script can prepare a separate two-file restart control.
+It contains only a synthetic marker and a CurrentUser DPAPI launch record
+bound to the exact protected test directory. Preparation checks private
+inheritance and the exact Cloud Files status. It never starts a viewer or
+reads the installed journal, browser profiles, dump files or backups.
+
+Use the following sequence only for a separately approved restart window.
+Keep the same checkout and Windows account throughout. Record the ordinary
+app's health and the paused connector before the window and check them
+again afterward without changing settings.
+
+1. Run `pwsh -NoProfile -File scripts/check-owned-native-journal-webview-boot.ps1 -PrepareRestartFixture`.
+   It needs consistent local boot metadata and at least ten minutes of
+   uptime. Save its generated fixture ID locally. `state: prepared` with
+   `sameBootHeld: true` confirms only the before-restart control.
+2. Wait the reported `waitBeforeRestartSeconds` (180 seconds), then have
+   the owner use Windows **Restart** within the approved window. Microsoft's
+   [Fast Startup documentation](https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/fast-startup-causes-system-hibernation-shutdown-fail)
+   distinguishes this from a hybrid shutdown. The script does not invoke
+   restart, change power settings or register a task.
+3. After sign-in, while uptime is still under the reported
+   `verifyBeforeBootUptimeSeconds`, run
+   `pwsh -NoProfile -File scripts/check-owned-native-journal-webview-boot.ps1 -VerifyRestartFixture <id>`.
+   Only `state: removed` with `realLaterBootVerified: true` verifies the
+   prepared fixture's later-boot retirement. An absent, held, busy,
+   unrecognized or cleanup-pending control is not a pass. Do not retry
+   with weaker requirements or delete other profiles.
+
+To cancel, `-DiscardRestartFixture <id>` removes only the recognizable
+synthetic two-file control and generates no boot evidence. A failed
+inventory or identity check requires inspection of the exact test fixture,
+not broad cleanup. Fresh PowerShell processes proved prepare, same-boot
+hold, discard and absence-not-verified on the actual Windows boot.
+Controlled inputs proved later-boot removal and rejection of an unmarked
+fixture. The tests removed their controls. No real restart was performed.
+This tests the recovery condition and removal of a generated control,
+not simultaneous viewer loss, effective dump capture, independent copies
+or erasure of a real profile.
+
 ## Guarded Delivery And Rollback
 
 Do not reuse a DEV-10 maintenance approval. The dedicated
