@@ -1,6 +1,6 @@
 # WineSnap Development Plan
 
-Revision: 1.10. This is the current, user-approved source of truth for future
+Revision: 1.11. This is the current, user-approved source of truth for future
 development in this repository. Earlier dated inventories and pilot plans remain
 historical evidence, not competing task queues. Safety/runbook restrictions in
 AGENTS.md still apply. This document contains no credentials or private user data.
@@ -12,8 +12,7 @@ AGENTS.md still apply. This document contains no credentials or private user dat
 - Keep core acceptance separate from new development. The owner asked to skip
   the bottle test for now and continue, so DEV-06 source work may proceed while
   DEV-05 owner evidence is pending. Do not treat this as acceptance or release.
-- The delivery target is the owner's own local Windows app, not invited/public
-  beta. The owned internet connector and its recovery flag stay disabled.
+- **New owner decision 2026-12-03:** deliver Android and iOS mobile applications by January 2027, with user-approved staged public hosting and store distribution. Prior Windows-only objective is a historical milestone, not the current release target. The currently paused owned Windows internet connector must NOT be turned on as a shortcut; prepare separate, safe owned hosted infrastructure.
 - Keep WineSnap as the working name. Food and wine remain equally important.
 - The long-term scope includes the entire Chef/Cook/KetoLens vision: planning,
   pantry, nutrition, optional Keto, voice, meal photos and manual measurements.
@@ -28,12 +27,13 @@ AGENTS.md still apply. This document contains no credentials or private user dat
   does not change the DEV-08 features or the remaining feature order.
 - Never change old production, the abandoned hosted test, DNS, root credentials,
   passwords or OS security settings on a generic continuation request.
-- Portable off-device copies and actual second-PC recovery remain deferred.
-  Public hosting, mobile login, iOS packaging, payments and branding are parked.
-- Continue with the local Windows web app and its existing backend. Build an
-  Android app once the owner is happy with the local experience. Reuse the
-  existing web app and API where practical. Android packaging, secure mobile
-  access and distribution are later decisions, outside the current local plan.
+- Portable off-device copies and actual second-PC recovery remain deferred unless separately approved.
+- Public hosting, mobile login, Android/iOS packaging, store tests and distribution are now **P0 launch work**. Payments and nonessential feature expansion remain parked. 'Cucina AI' is a working candidate requiring clearance before public submission.
+- Continue using the **existing** React/TanStack and owned backend work as foundation, but prioritize native Android/iOS deliverables and a separate secure public/staging backend. Run a Capacitor feasibility spike rather than rebuilding from scratch. Explicitly verify that the server-rendered app can be packaged and signed. See [January 2027 Mobile Launch](mobile-launch-january-2027.md) for milestones, scope, platform rules and evidence gates.
+
+## 2026-12-03 owner priority override — January 2027 Android + iOS release
+
+**P0:** [January 2027 Mobile Launch](mobile-launch-january-2027.md) supersedes earlier parked-mobile and local-Windows-only decisions. The current DEV-01–DEV-12 entries below remain historically accurate **Windows/local work evidence**; they are not mobile acceptance. Track `MOB-xx` deliverables independently and begin now. Aim for installable Android and iOS builds before the end of December, mobile release candidate by 2027-01-15 and store submissions by 2027-01-20, subject to owner approval and third-party review; public availability target 2027-01-31. Do not equate test builds or opened store review with a published app.
 
 ## Starting Evidence
 
