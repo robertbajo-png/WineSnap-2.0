@@ -95,6 +95,11 @@ The Windows-only journal candidate is only a review proposal: a synthetic
 native Node fixture kept commands and exports local and used bodyless Auth
 identity requests. Do not change the live data path before reviewing native
 storage, erasure coordination, recovery, dump and exclusion evidence.
+The native SQLite fixture verified a sealed WAL, committed restart and
+uncommitted denial in a temporary private folder; no production driver was
+selected. See the Windows-only decision in the safety review. Revised
+source implementation requires explicit approval; no permission to install
+or collect real data is implied.
 Both running containers route core capture to WSL even with zero soft limits
 on the sampled web and database processes. The documented default directory
 is on the protected Windows volume but absent. That is not proof of a

@@ -552,6 +552,19 @@ adapter can separate identity from journal content in that fixture, not
 that native storage, installed Auth, browser routing or crash protection
 has been implemented or verified.
 
+A separate [native storage fixture](../scripts/check-isolated-private-journal-native-persistence.ps1)
+sealed synthetic bytes with the existing Windows DPAPI-backed vault key
+before giving them to SQLite. With native Node 24.19.0 / SQLite 3.53.3,
+the committed ciphertext was found in the [SQLite write-ahead log](https://www.sqlite.org/wal.html#the_wal_file).
+The examined database and transaction files were private, and neither
+plaintext marker was present. A new Node process reopened the database
+after a deliberate exit with an unfinished transaction; the committed
+record decrypted to the exact original bytes and the unfinished record
+was absent. Cleanup passed. This was not an OS crash, power-loss, final
+service or backup/restore test. The [bundled SQLite API](https://github.com/nodejs/node/blob/v24.19.0/doc/api/sqlite.md)
+is a release candidate in that runtime, not an approved production
+dependency. See the [revised design for approval](dev-11-safety-and-data-protection.md#windows-only-design-decision).
+
 ### Application Crash Capture
 
 A read-only check of the running owned web and database containers observed

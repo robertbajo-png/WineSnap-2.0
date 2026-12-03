@@ -879,6 +879,15 @@ DEV-11 or real measurements.
   tests, lint and typecheck passed. This is a feasibility proposal, not
   native persistence or authorization to change production code or install
   it. Review storage, account erasure, recovery and crash protection first.
+- **Native storage feasibility and decision ready:** the isolated SQLite
+  fixture verified sealed database/WAL writes, exact recovery of a committed
+  synthetic record after process exit, absence of the uncommitted record,
+  private test-file permissions and cleanup. The
+  [revised safety decision](dev-11-safety-and-data-protection.md#windows-only-design-decision)
+  adds a durable local hold and purge before Auth deletion, and holds
+  uncertain whole-host recovery. Await explicit approval of the revised
+  source/synthetic scope. No production dependency, installed data path,
+  account state or activation changed.
 - **Application crash capture remains an activation blocker:** the live web
   and database containers both route system core capture to WSL despite zero
   process soft limits. The documented default Windows destination maps to

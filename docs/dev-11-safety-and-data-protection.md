@@ -352,3 +352,51 @@ activation review. Verify the installed local flow with a synthetic owner,
 including a hold, release without a fresh run, recovered receipt and withdrawal.
 The isolated rehearsal does not verify the installed destination, a staffed
 contact or the process for actual requests.
+
+## Windows-Only Design Decision
+
+**Recommended for separate approval, not authorized for implementation or
+real use.** The active WSL disks could not be tied to exact protected host
+volumes. Keep ordinary WineSnap and Auth as they are, but terminate private
+journal requests in the existing Windows loopback boundary. The isolated
+[network and storage evidence](owned-private-journal.md#windows-only-storage-candidate)
+supports further source work; it does not prove a protected installed service.
+
+- **Content and access:** Keep the two unchecked choices independent. Only
+  a separately bound adult owner can store their own current meal goal and
+  manually entered method, unit/category, value and time. Keep estimates,
+  goals and readings separate. Keep contents and choice state out of Docker,
+  AI, analytics, shared profiles and internet routes. Resolve the owner
+  through the pinned local Auth service, and verify that the account is
+  still active. Identity responses are not authorization to release a
+  prepared reply after its owner revision changes.
+- **Erasure ordering:** The existing [request and receipt](../supabase/migrations/20261013180000_privacy_controls.sql)
+  disable ordinary account writes, but [GoTrue deletion](../supabase/functions/_shared/privacyErasure.ts)
+  cannot cascade into a native Windows store. Route owned erasure requests
+  through a coordinator that durably holds the journal and invalidates
+  prepared replies before acknowledging the request. The ordinary deletion
+  worker must not delete Auth until Windows confirms the owner's journal
+  and restore permits were removed. Both entry paths and retries must respect
+  this rule. If the Windows store is unavailable, deny journal release, keep
+  the request pending and do not claim erasure. Renewed access after an
+  interruption requires a fresh account check and the current native state.
+- **Storage and recovery:** Seal content before database and transaction
+  writes, with a Windows-protected key and verified local permissions.
+  Choose, pin and test the actual supported storage runtime before delivery.
+  Keep the 90-day measurement limit and seven-day selective recovery. A
+  withdrawn or deleted entry cannot be restored by an archive. Require a
+  trustworthy current permit ledger outside the content archive. After a
+  whole-host rollback or uncertain ledger, hold recovery; do not treat a
+  restored local copy of the ledger as fresh. Keep protected export separate
+  and disclose that the app cannot erase an independent exported file.
+- **Before any installation:** Prove owner/peer and stale-token denial,
+  concurrent erasure and export, interrupted erasure retry, control-ledger
+  loss and replay, retention, recovery and responsive browser behavior with
+  synthetic data. Review the actual Windows service's paging, dump, VSS,
+  backup and sync scope. Prepare and verify a dormant rollback with no
+  migration of journal content into Docker.
+
+The requested decision is permission to implement and test this revised
+design in source with synthetic data only. It does not settle controller
+or contact decisions, approve the final notice, authorize installation,
+allow real data, reopen the tunnel or change the old production app.
