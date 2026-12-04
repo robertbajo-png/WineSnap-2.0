@@ -43,7 +43,8 @@ export function createNativeErasureCommands({ pin, installation, owner, isolated
       SELECT CASE
         WHEN operation IS NULL AND NOT received AND marked
           THEN pg_catalog.jsonb_build_object('state', 'active', 'operation', NULL)
-        WHEN operation IS NOT NULL AND received AND (marked OR (retired AND purged))
+        -- The native purge acknowledgement survives ordinary receipt retirement.
+        WHEN operation IS NOT NULL AND ((received AND marked) OR (retired AND purged))
           THEN pg_catalog.jsonb_build_object('state', 'erasing', 'operation', operation)
         ELSE NULL
       END FROM binding;

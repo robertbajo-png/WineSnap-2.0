@@ -562,7 +562,9 @@ try {
     const refusedBeforeStore = async () => {
       assert.equal(await launch(options).close(), 1);
       assert.deepEqual(await readdir(join(fixture, "store")), []);
-      assert.ok(!(await readdir(fixture)).includes("session.lock"));
+      // The launcher leaves the lock file in place, but the next launch must acquire the handle.
+      const lock = await lstat(join(fixture, "session.lock"));
+      assert.ok(lock.isFile() && lock.size === 0);
     };
     // Keep the correct SQL binding, but present only user-writable metadata.
     await sql(`UPDATE auth.users
@@ -819,15 +821,43 @@ try {
   host = undefined;
   report.scheduledErasureRetryAfterReopen = true;
   if (verifyAdmission) {
-    report.phase = "restart_after_fixture_auth_removed";
+    report.phase = "restart_after_fixture_receipt_retired";
+    await sql(`UPDATE public.privacy_erasure_receipts SET completed_at=now() - interval '31 days'
+      WHERE user_id='${owner.id}'; SELECT public.run_privacy_retention(true);`);
+    assert.equal(
+      await sql(`SELECT NOT EXISTS(SELECT 1 FROM public.privacy_erasure_receipts WHERE user_id='${owner.id}')
+        AND EXISTS(SELECT 1 FROM winesnap_native_erasure.pending WHERE owner='${owner.id}' AND purged);`),
+      "t",
+    );
+    const archiveDir = join(fixture, "vault", "archives");
+    assert.match(owner.id, /^[a-f0-9-]{36}$/);
+    native(
+      `
+      $old=[DateTimeOffset]::UtcNow.AddDays(-8)
+      $vault=Open-OwnedJournalVault $env:WSJ_PATH $env:WSJ_INSTALLATION -Native
+      $bytes=$null
+      try {
+        $snapshot=@{version=1; format='owned-windows-native'; installation=$env:WSJ_INSTALLATION
+          owner='${owner.id}'; capturedAt=$old.UtcDateTime.ToString('o'); state=@{goal=$null; readings=@()}}
+        $bytes=[Text.Encoding]::UTF8.GetBytes(($snapshot | ConvertTo-Json -Compress -Depth 6))
+        $name=Get-OwnedJournalArchiveName ($old.ToUnixTimeMilliseconds())
+        Write-OwnedJournalCipher (Join-Path $vault.Archives $name) (Protect-OwnedJournalBytes $vault $bytes)
+      } finally {
+        if ($bytes) { [Array]::Clear($bytes,0,$bytes.Length) }
+        Close-OwnedJournalVault $vault
+      }
+    `,
+      join(fixture, "vault"),
+    );
+    assert.equal((await readdir(archiveDir)).length, names.length + 1);
     host = launch({ ...options, initialize: false });
     const closedAccountPort = (await host.next((m) => m.event === "ready")).port;
     await host.next((m) => m.event === "maintenance" && m.erasureReady);
     assert.equal((await call(closedAccountPort, "journal", token, { action: "read" })).status, 401);
-    assert.deepEqual(await readdir(join(fixture, "vault", "archives")), names);
+    assert.deepEqual(await readdir(archiveDir), names);
     assert.equal(await host.close(), 0);
     host = undefined;
-    report.retiredOwnerOnlyCleanedMatchingExistingJournal = true;
+    report.retiredOwnerExpiredArchiveAfterOrdinaryReceiptAgedOut = true;
   }
   report.completed = true;
   report.phase = "complete";
