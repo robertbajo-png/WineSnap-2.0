@@ -209,9 +209,14 @@ The isolated Forms client now observes actual Auth state. Local sign-out
 and owner-to-peer replacement cleared and closed the old native form;
 a prepared owner reply was withheld on account change. The same
 disposable client continued as the peer without opening a journal.
-This does not verify installed wiring or reject unexpired tokens from
-terminated server sessions. See
+This client-side check did not verify installed wiring or server token
+validity. See
 `docs/owned-private-journal.md#auth-scoped-forms-revocation`.
+The separate native session RPC now checks the exact trusted session
+and installation. The isolated test denied ended sessions at admission
+and at read/export confirmation while an independent owner session
+still worked. No older RPC fallback or ordinary Auth change is in
+scope. See `docs/owned-private-journal.md#server-check-for-ended-journal-sessions`.
 The retirement rehearsal requires a matching group-exit event before
 sealing a receipt. A new process recovered the closed fixture; missing,
 copied and redirected states did not authorize deletion. A surviving viewer

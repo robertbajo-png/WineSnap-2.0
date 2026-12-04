@@ -543,9 +543,11 @@ The [Auth-scoped rehearsal](owned-private-journal.md#auth-scoped-forms-revocatio
 now exercises local sign-out and owner-to-peer replacement with the real
 SDK and disposable Auth. The prior viewer closes and a prepared owner
 reply is not released. An installed launcher must retain this boundary.
-Independently verify that a terminated server session cannot open or
-release journal data with an unexpired access token. This is not a
-change to general sign-out or to the hosted app.
+The separate [server-side session check](owned-private-journal.md#server-check-for-ended-journal-sessions)
+also denied an unexpired token after actual sign-out and withheld an
+in-flight read and pending export. It does not change general sign-out,
+cover every Auth policy or qualify the installed host. Verify the exact
+reviewed pair and operating decisions before actual enrollment.
 
 The [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
 adds a verified retry after an observed group exit, including an exit of

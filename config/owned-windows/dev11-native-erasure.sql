@@ -31,12 +31,22 @@ BEGIN
 END $$;
 
 -- Return only the authenticated caller's disposition for this exact installation.
-CREATE FUNCTION public.windows_journal_access(_installation uuid)
+CREATE FUNCTION public.windows_journal_session_access(_installation uuid)
 RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
-DECLARE actor uuid := auth.uid();
+DECLARE
+  actor uuid := auth.uid();
+  session_claim text := nullif(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb->>'session_id';
 BEGIN
-  IF actor IS NULL OR to_regclass('winesnap_native_erasure.binding') IS NULL OR NOT EXISTS (
-    SELECT 1 FROM auth.users WHERE id = actor AND deleted_at IS NULL
+  IF actor IS NULL OR session_claim IS NULL
+     OR session_claim !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+     OR to_regclass('winesnap_native_erasure.binding') IS NULL
+    THEN RETURN 'unavailable'; END IF;
+  -- A signed access token can outlive removal of its exact GoTrue session.
+  IF NOT EXISTS (
+    SELECT 1 FROM auth.sessions s
+    JOIN auth.users u ON u.id = s.user_id AND u.deleted_at IS NULL
+    WHERE s.id = session_claim::uuid AND s.user_id = actor
+      AND (s.not_after IS NULL OR s.not_after > pg_catalog.statement_timestamp())
   ) THEN RETURN 'unavailable'; END IF;
   IF NOT EXISTS (SELECT 1 FROM winesnap_native_erasure.binding WHERE installation = _installation)
     THEN RETURN 'unavailable'; END IF;
@@ -47,8 +57,8 @@ BEGIN
   IF public.privacy_account_active(actor) THEN RETURN 'active'; END IF;
   RETURN 'erasing';
 END $$;
-REVOKE ALL ON FUNCTION public.windows_journal_access(uuid) FROM PUBLIC, anon, authenticator, service_role;
-GRANT EXECUTE ON FUNCTION public.windows_journal_access(uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.windows_journal_session_access(uuid) FROM PUBLIC, anon, authenticator, service_role;
+GRANT EXECUTE ON FUNCTION public.windows_journal_session_access(uuid) TO authenticated;
 
 CREATE FUNCTION winesnap_local.native_journal_require_hold()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$

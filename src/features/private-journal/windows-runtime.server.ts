@@ -84,7 +84,7 @@ function fixtureIdentity({
 
   const run = scope.run;
   const accessPath =
-    "/rest/v1/rpc/windows_journal_access?" +
+    "/rest/v1/rpc/windows_journal_session_access?" +
     new URLSearchParams({ _installation: uuid.parse(installation) });
   async function get(path: string, token: string) {
     const response = await fetch(authOrigin + path, {

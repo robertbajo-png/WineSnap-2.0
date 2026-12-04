@@ -487,8 +487,11 @@ try {
   const priorWeb = await baseline.startWeb(journalExportPriorWebImage, journalDeliveryLabel);
   assert.equal((await baseline.readWeb()).Image, journalExportPriorWebImage);
   const services = await baseline.services();
-  const accessPath = schema.includes("public.windows_journal_access(")
-    ? "/rpc/windows_journal_access?_installation=" + installation
+  const scopedAccess = ["windows_journal_session_access", "windows_journal_access"].find((name) =>
+    schema.includes(`CREATE FUNCTION public.${name}(`),
+  );
+  const accessPath = scopedAccess
+    ? `/rpc/${scopedAccess}?_installation=${installation}`
     : "/rpc/windows_journal_account_active";
   relay = createServer((req, res) => {
     void (async () => {
@@ -549,7 +552,7 @@ try {
   }
   report.wrongPowerShellOrDiagnosticsRefusedBeforeOpeningStore = true;
   report.phase = "scheduled_archive";
-  if (accessPath.startsWith("/rpc/windows_journal_access?")) {
+  if (scopedAccess) {
     const wrongOwner = launch({ ...options, owner: peer.id });
     assert.equal(await wrongOwner.close(), 1);
     assert.deepEqual(await readdir(join(fixture, "store")), []);
@@ -614,6 +617,27 @@ try {
     [reading],
   );
   report.pinnedHostScheduledArchiveAndExport = true;
+
+  if (scopedAccess === "windows_journal_session_access") {
+    report.phase = "pinned_host_session_termination";
+    const departing = await signIn(owner);
+    const admitted = await call(port, "journal", departing, { action: "read" });
+    assert.equal(admitted.status, 200);
+    await admitted.body?.cancel();
+    const ended = await backend.request("auth", "/logout?scope=local", {
+      method: "POST",
+      headers: { authorization: `Bearer ${departing}`, apikey: backend.anon },
+    });
+    assert.ok(ended.ok);
+    await ended.body?.cancel();
+    const denied = await call(port, "journal", departing, { action: "read" });
+    assert.equal(denied.status, 401);
+    assert.equal(await denied.text(), "");
+    const unchanged = await read();
+    assert.equal(unchanged.status, 200);
+    assert.deepEqual((await unchanged.json()).state.readings[0].reading, reading);
+    report.pinnedHostRejectedTerminatedSession = true;
+  }
 
   report.phase = "rollback_pending_erasure";
   const fn = "winesnap_native_erasure.purge_confirmed(uuid,uuid,uuid)";

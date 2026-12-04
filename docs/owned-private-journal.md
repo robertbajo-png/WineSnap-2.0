@@ -1406,12 +1406,38 @@ All accounts and runtime artifacts were disposable.
 
 These are client-scope and native view guarantees in an isolated
 launcher. They do not prove installed Windows wiring, logout in
-another browser or on another device, or server invalidation of an
-already issued access token. Supabase documents that such tokens can
-remain valid until expiry and recommends a separate session check for
-especially sensitive actions. Review that check at journal admission
-and reply release before real use, without changing ordinary Auth
-semantics. See [Supabase session verification after sign-out](https://supabase.com/docs/guides/auth/sessions#how-to-ensure-an-access-token-jwt-cannot-be-used-after-a-user-signs-out).
+another browser or on another device. The separate server check is
+described below.
+
+### Server Check for Ended Journal Sessions
+
+The separate native SQL now installs `windows_journal_session_access`;
+the new runtime does not call the older, account-only function. In
+[the verified PostgREST claim context](https://docs.postgrest.org/en/stable/references/transactions.html#request-headers-cookies-and-jwt-claims)
+the new function checks that the signed session ID belongs to the caller
+and still refers to an Auth session with no elapsed explicit end time.
+It then checks the exact installation and current account disposition.
+The response contains only that disposition. No session rows or claims
+are returned to the viewer, and the change does not add table access for
+API roles. This uses the separate session check
+[documented by Supabase for sensitive actions](https://supabase.com/docs/guides/auth/sessions#how-to-ensure-an-access-token-jwt-cannot-be-used-after-a-user-signs-out).
+
+The 42-migration source test rejected missing, malformed, wrong-owner
+and explicitly expired session claims. After actual GoTrue local
+sign-out, a still-unexpired test JWT could not open the view, read or
+edit the journal, export or initiate erasure. An independently signed-in
+session for the same owner retained access. A sign-out between the
+initial check and reply confirmation withheld a prepared read. A
+sign-out at the final export check withheld the receipt and cleaned up
+its pending file without publishing a new export. Already committed
+operations are not undone; an existing export remains a separate file.
+
+The ordinary migration count, GoTrue settings and existing dormant
+web pairing are unchanged. This does not configure inactivity or
+single-session policies, qualify an installed launcher, or verify
+server session continuity across a real recovery. Keep the new SQL
+and host together for an approved future review; an older RPC is
+not a fallback for the new host.
 
 ### Native Journal Journey in WebView2
 

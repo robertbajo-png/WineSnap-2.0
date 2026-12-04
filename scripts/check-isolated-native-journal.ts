@@ -154,6 +154,17 @@ async function login(account: { email: string; password: string; id: string }) {
   return data.access_token as string;
 }
 
+async function endFixtureSession(token: string) {
+  const response = await backend.request("auth", "/logout?scope=local", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, apikey: backend.anon },
+  });
+  assert.ok(response.ok);
+  await response.body?.cancel();
+  const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
+  assert.ok(Number.isInteger(claims.exp) && claims.exp * 1000 > Date.now() + 15_000);
+}
+
 async function stop(server: ReturnType<typeof createServer> | undefined) {
   if (!server?.listening) return;
   const stopped = once(server, "close");
@@ -226,9 +237,11 @@ try {
   );
   report.ordinaryWorkerSafeWithoutNativeSchema = true;
 
-  const rpcPath = "/rpc/windows_journal_access?_installation=" + installation;
+  const rpc = (instance: string) => "/rpc/windows_journal_session_access?_installation=" + instance;
+  const rpcPath = rpc(installation);
+  let beforeAccess: ((bearer: string) => Promise<void>) | undefined;
   const access = (actor: string, instance = installation) =>
-    backend.request("rest", "/rpc/windows_journal_access?_installation=" + instance, {
+    backend.request("rest", rpc(instance), {
       headers: { authorization: `Bearer ${actor}`, apikey: backend.anon },
     });
   relay = createServer((req, res) => {
@@ -242,6 +255,7 @@ try {
         req.headers["transfer-encoding"]
       )
         return res.writeHead(404).end();
+      if (!auth) await beforeAccess?.(req.headers.authorization);
       const response = await backend.request(auth ? "auth" : "rest", auth ? "/user" : rpcPath, {
         headers: { authorization: req.headers.authorization, apikey: backend.anon },
       });
@@ -334,6 +348,7 @@ try {
   const dormant = createWindowsJournalRuntime({ ...isolated, enabled: false });
   assert.equal((await dormant()).status, 404);
   const runtime = createWindowsJournalRuntime(isolated);
+  const verifyViewer = createWindowsJournalViewerBinding(isolated);
   const commands = createNativeErasureCommands({
     pin: backend.journalJobPin(installation),
     installation,
@@ -367,6 +382,7 @@ try {
   });
   exports = await openPrivateJournalExportFixture(out);
   let revokeOnWrite = false;
+  let beforeExportConfirmation: (() => Promise<void>) | undefined;
   bridge = await openDev11Loopback({
     proof,
     localHandler: runtime,
@@ -378,6 +394,7 @@ try {
         ...options,
         async confirm() {
           if (revokeOnWrite) store!.setHold(true);
+          await beforeExportConfirmation?.();
           return options.confirm();
         },
       }),
@@ -420,6 +437,40 @@ try {
   assert.equal(await (await access(token, mismatch)).json(), "unavailable");
   assert.equal((await access(backend.anon)).ok, false);
   assert.equal((await access(backend.serviceRole)).ok, false);
+  await sql(`
+    BEGIN;
+    DO $$
+    DECLARE
+      owner_session uuid;
+      peer_session uuid;
+      claim text;
+    BEGIN
+      SELECT id INTO STRICT owner_session FROM auth.sessions WHERE user_id = '${owner.id}' LIMIT 1;
+      SELECT id INTO STRICT peer_session FROM auth.sessions WHERE user_id = '${peer.id}' LIMIT 1;
+      FOREACH claim IN ARRAY ARRAY[NULL::text, 'not-a-uuid', peer_session::text] LOOP
+        PERFORM set_config('request.jwt.claims', jsonb_build_object(
+          'sub', '${owner.id}', 'role', 'authenticated', 'session_id', claim
+        )::text, true);
+        IF public.windows_journal_session_access('${installation}') IS DISTINCT FROM 'unavailable'
+          THEN RAISE EXCEPTION 'Invalid fixture session claim was accepted'; END IF;
+      END LOOP;
+      PERFORM set_config('request.jwt.claims', jsonb_build_object(
+        'sub', '${owner.id}', 'role', 'authenticated', 'session_id', owner_session
+      )::text, true);
+      IF public.windows_journal_session_access('${installation}') IS DISTINCT FROM 'active'
+        THEN RAISE EXCEPTION 'Active fixture session was not recognized'; END IF;
+      UPDATE auth.sessions SET not_after = now() - interval '1 minute' WHERE id = owner_session;
+      IF public.windows_journal_session_access('${installation}') IS DISTINCT FROM 'unavailable'
+        THEN RAISE EXCEPTION 'Expired fixture session was accepted'; END IF;
+    END $$;
+    ROLLBACK;`);
+  assert.equal(
+    await sql(`SELECT to_regprocedure('public.windows_journal_access(uuid)') IS NULL
+      AND NOT has_table_privilege('authenticated', 'auth.sessions', 'SELECT')
+      AND NOT has_table_privilege('anon', 'auth.sessions', 'SELECT');`),
+    "t",
+  );
+  report.sessionClaimAndExpiryScoped = true;
   await sql(`UPDATE winesnap_native_erasure.binding SET installation='${mismatch}';`);
   assert.equal(await commands.verifyBinding(), false);
   assert.equal((await call("journal", token, { action: "read" })).status, 401);
@@ -488,6 +539,63 @@ try {
   const receipt = await copied.json();
   assert.deepEqual(Object.keys(receipt), ["file"]);
   assert.deepEqual((await exports.read(receipt.file)).readings[0].reading, reading);
+
+  report.phase = "terminated_journal_sessions";
+  const signedOut = await login(owner);
+  assert.equal(await (await access(signedOut)).json(), "active");
+  await endFixtureSession(signedOut);
+  assert.equal(await (await access(signedOut)).json(), "unavailable");
+  assert.equal(await verifyViewer(signedOut), false);
+  for (const [path, body] of [
+    ["journal", { action: "read" }],
+    [
+      "journal",
+      { action: "disable", feature: "readings", revision: enabled.readingsChoice.revision },
+    ],
+    ["export", input],
+  ] as const) {
+    const denied = await call(path, signedOut, body);
+    assert.equal(denied.status, 401);
+    assert.equal(await denied.text(), "");
+  }
+  assert.ok([401, 503].includes((await call("account-erasure", signedOut, deletionProbe)).status));
+  assert.equal(store.erasureState(owner.id), undefined);
+  report.signedOutUnexpiredSessionDeniedBeforeJournalUse = true;
+
+  const inFlight = await login(owner);
+  let verifications = 0;
+  beforeAccess = async (bearer) => {
+    if (bearer === `Bearer ${inFlight}` && ++verifications === 2) await endFixtureSession(inFlight);
+  };
+  try {
+    const withheld = await call("journal", inFlight, { action: "read" });
+    assert.equal(withheld.status, 409);
+    assert.equal(await withheld.text(), "");
+    assert.equal(verifications, 2);
+  } finally {
+    beforeAccess = undefined;
+  }
+  report.sessionTerminationWithheldPreparedRead = true;
+
+  const exporting = await login(owner);
+  let confirmations = 0;
+  beforeExportConfirmation = async () => {
+    if (++confirmations === 2) await endFixtureSession(exporting);
+  };
+  try {
+    const withheld = await call("export", exporting, input);
+    assert.equal(withheld.status, 409);
+    assert.equal(await withheld.text(), "");
+    assert.equal(confirmations, 2);
+  } finally {
+    beforeExportConfirmation = undefined;
+  }
+  assert.deepEqual((await exports.read(receipt.file)).readings[0].reading, reading);
+  const stillActive = await call("journal", token, { action: "read" });
+  assert.equal(stillActive.status, 200);
+  assert.deepEqual((await stillActive.json()).state.readings[0].reading, reading);
+  report.sessionTerminationWithheldExportWithoutRevokingOtherSession = true;
+
   revokeOnWrite = true;
   try {
     assert.equal((await call("export", token, input)).status, 409);
@@ -537,7 +645,7 @@ try {
         owner: { ...owner, token },
         peer: { ...peer, token: peerToken },
         ordinaryToken,
-        verifyViewer: createWindowsJournalViewerBinding(isolated),
+        verifyViewer,
         verifyWrongInstallation: createWindowsJournalViewerBinding({
           ...isolated,
           installation: randomUUID(),

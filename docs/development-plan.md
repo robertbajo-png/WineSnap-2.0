@@ -1210,8 +1210,16 @@ DEV-11 or real measurements.
   The idle form cleared on sign-out; the account switch withheld a
   prepared owner reply and the old form closed. The peer could not
   open the journal. The 42-migration suite verified cleanup. Server
-  validation of already issued tokens after sign-out and the final
-  installed launcher remain separate gates.
+  validation is tested separately below. The final installed launcher
+  remains a separate gate.
+- **The native server rejects ended journal sessions:** the
+  [new session check](owned-private-journal.md#server-check-for-ended-journal-sessions)
+  verifies the signed session, exact owner and installation before
+  admission and again before data release. The 42-migration probe rejected
+  an unexpired token after actual sign-out, withheld a prepared read
+  and prevented publication of a pending export. The owner's separate
+  session stayed active. No ordinary Auth settings, live data or
+  installed runtime were changed.
 - **Deferred test-profile retirement passed:** the [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
   recovered the exact protected profile in a new process after a matched
   WebView2 shutdown and a sealed receipt. It held an unverified profile,
