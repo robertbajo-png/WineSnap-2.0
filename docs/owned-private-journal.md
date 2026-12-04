@@ -1197,6 +1197,39 @@ retry mutations or export. The synthetic host itself is not installable.
 See the [dormant pairing](#pinned-dormant-installer-candidate) for the
 separate preparation and rollback of its same-source web image.
 
+### Native Host Admission Before Store Startup
+
+Before opening the key, the staged host asks its pinned, disposable database
+for the exact owner and installation's startup disposition. A new fixture
+store requires an active account with the administrator-written fixture
+marker and no pending erasure or receipt. User-controlled metadata does not
+qualify, and an incomplete fence refuses access. The query is read-only and
+returns only the disposition and, for erasure, its opaque operation ID to
+the host. It does not report any account or journal data to the viewer.
+
+A queued erasure can only reopen an existing held store. The host checks
+the database disposition again and requires the sealed local erasure ID to
+match before listening or scheduling. It cannot release that store for use.
+For a retired account, the exact native purge acknowledgement can outlive
+the ordinary receipt, so the existing archive can still be swept without
+opening the journal for reading or allowing a new store. This is not a
+whole-host restore or an alternative authority for an active account.
+
+The December 4 seven-file package from `703734d8ea747ab45e9be32ede52a5db213a5ae9`
+(manifest `8f562a8783e8d22bbc0887ec286b468175cbf4407ce6c3d183741f49f0d15961`)
+passed `check-isolated-native-host.mjs` in `--verify-host-admission` mode
+with 42 disposable migrations. The package refused user-marked, unbound and
+partially erased accounts before opening the store. A queued receipt
+could not initialize a new store; a substituted SQL operation could
+not start service from the old local store. Restoring the exact match let
+scheduled erasure continue without journal access. After Auth removal,
+ordinary retention aged out the completed receipt, and the same packaged
+host retired an independently seeded expired encrypted fixture archive.
+It did not create a replacement archive or release the journal. Ordinary
+web rollback kept ordinary writes and did not restore private access.
+Both fixture scopes cleaned up. The dormant installer still pins
+`147bd28`; this package does not enroll or authorize a real owner.
+
 ### Process-Level Diagnostics Rehearsal
 
 Source `d0eab1f` pins both the Node and PowerShell executable bytes for the

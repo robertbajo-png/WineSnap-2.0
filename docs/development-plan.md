@@ -1127,6 +1127,15 @@ DEV-11 or real measurements.
   ordinary writes, and erasure retry after reopening. The tests did not
   change Windows settings, start a live journal or verify actual crash and
   independent-copy behavior. The separate same-source pairing is below.
+- **The staged native host checks startup rights before opening the key:**
+  the [fixture admission gate](owned-private-journal.md#native-host-admission-before-store-startup)
+  distinguishes active, pending and unverified state for the exact bound
+  owner. New initialization cannot use an erasure request. Resuming a
+  queued erasure requires the protected existing operation to match. In
+  the `703734d` staged rehearsal, archive expiry still ran after the ordinary
+  receipt aged out, without reopening access or writing a fresh archive.
+  Both fixtures cleaned up; the dormant installer and real-use gates are
+  separate.
 - **Configured or unverified LocalDumps settings now stop startup:** the
   [new check](owned-private-journal.md#localdumps-start-check) examines both
   registry views for the specific process names without reading any value

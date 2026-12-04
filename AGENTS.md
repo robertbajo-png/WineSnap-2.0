@@ -192,6 +192,12 @@ before private release. A failed check blocks that instance until a fresh
 verified, held reopen. The disposable ACL test and rollback controls do not
 attest the actual installed storage.
 See `docs/owned-private-journal.md#open-windows-store-scope`.
+The `703734d` staged fixture checked an active administrator-marked account
+before opening the store and refused incomplete erasure evidence or a new
+store for a pending request. A matching existing erasure resumed held; a
+retired owner could still have the expired fixture archive removed after
+ordinary receipt retirement. No real owner, installation or activation was
+changed. See `docs/owned-private-journal.md#native-host-admission-before-store-startup`.
 The WebView2 fixture verified a signed existing runtime, InPrivate profile,
 local deny proxy and private failure directory outside registered Cloud
 Files sync. It cleaned its profile after normal close and a deliberately
