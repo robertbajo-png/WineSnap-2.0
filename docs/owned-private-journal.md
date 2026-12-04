@@ -874,6 +874,33 @@ files. Whole-host recovery, actual witness placement and the private
 rights fallback remain separate. The dormant installer still selects
 `020f490`; no new package or feature was installed or activated.
 
+#### Empty Restart After Withdrawal
+
+Cold release no longer clears the hold when content is missing but
+either purpose is still enabled or a goal or reading permit remains.
+Damaged content is refused, not replaced. Only with a verified current
+witness, both choices off and no retained content permits can the
+verified cold release recreate the empty encrypted slot. It issues new
+disabled choice revisions under the existing owner and installation.
+It does not read an archive, opt the owner back in or publish maintenance
+health. Fresh checked maintenance and explicit choices are still needed
+before recording new data.
+
+The Windows [continuity rehearsal](../scripts/check-isolated-native-continuity.ts)
+proved both paths with the same sealed test archive. It denied cold
+release when the still-permitted goal was missing. After both opt-outs it
+started empty without restoring the archive. After fresh opt-ins, the
+earlier archive restored zero goals and zero readings. The fixture
+cleaned up. Focused regression tests also denied a peer, an unpaired
+store, unverified authority, an intervening hold and damaged content.
+
+The seven-file test package from `ef6f30f2b7f9c48bd489c1bdddd95cc60bbc4c78` has manifest
+`2eb79edc5da0b16a965bed0a77006cf0afdd928ea4d0d094d2ec3f416a12ba14`.
+Typecheck, lint (two existing warnings), 2,517 tests, synthetic build,
+standalone runtime and client budget passed. This does not qualify a
+real independent witness or a whole-host restore. The installed app
+stays dormant and the `020f490` installer selection is unchanged.
+
 #### Witness-Bound Windows Test Package
 
 The version 6 test launcher requires the exact paired witness root,

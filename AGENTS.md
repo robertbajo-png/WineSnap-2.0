@@ -243,6 +243,12 @@ permission without recreating that slot. The still-permitted goal
 returned on recovery; the withdrawn reading did not. Damaged content
 and unverified witness scope are not treated as absence. The
 `020f490` dormant installer pair remains unchanged.
+The [empty restart](docs/owned-private-journal.md#empty-restart-after-withdrawal)
+needs a current witness, both choices off and no remaining permit.
+Verified cold release can then create an empty encrypted slot without
+reading an archive. Fresh choices could not revive the older test
+archive. Do not equate this with proof of recovery after a whole-host
+restore or an approved native installation.
 Version 6 of the staged test package requires a paired witness and its
 own purpose-bound DPAPI key. The 42-migration rehearsal refused a replayed
 journal before listening and kept the confirmed withdrawal on the
