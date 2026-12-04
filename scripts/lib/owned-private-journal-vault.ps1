@@ -73,13 +73,17 @@ function Read-OwnedJournalFile([string]$Path, [int]$Limit) {
   } finally { $stream.Dispose() }
 }
 
-function Write-OwnedJournalCipher([string]$Path, [byte[]]$Bytes, [bool]$Replace = $false) {
-  $directory = Assert-OwnedJournalPrivate ([IO.Path]::GetDirectoryName($Path)) $true
+function Stage-OwnedJournalCipher([string]$Directory, [byte[]]$Bytes) {
+  $directory = Assert-OwnedJournalPrivate $Directory $true
   $pending = Join-Path $directory ('pending-' + [Guid]::NewGuid().ToString('N') + '.sealed')
   $stream = [IO.File]::Open($pending, 'CreateNew', 'Write', 'None')
   try { $stream.Write($Bytes, 0, $Bytes.Length); $stream.Flush($true) }
   finally { $stream.Dispose() }
-  $null = Assert-OwnedJournalPrivate $pending $false
+  return (Assert-OwnedJournalPrivate $pending $false)
+}
+
+function Write-OwnedJournalCipher([string]$Path, [byte[]]$Bytes, [bool]$Replace = $false) {
+  $pending = Stage-OwnedJournalCipher ([IO.Path]::GetDirectoryName($Path)) $Bytes
   if ($Replace) { $null = Assert-OwnedJournalPrivate $Path $false }
   [IO.File]::Move($pending, $Path, $Replace)
 }
@@ -272,7 +276,8 @@ function Invoke-OwnedJournalSweep($Vault, [long]$Now, $Report) {
 
 # Trusted adapters supply only the operator-only prune/capture calls, never browser input.
 function Invoke-OwnedJournalMaintenance([string]$Root, [string]$Installation, [scriptblock]$Prune, [scriptblock]$Capture,
-  [scriptblock]$Clock = { [DateTimeOffset]::UtcNow }, [switch]$Native, [scriptblock]$AssertScope) {
+  [scriptblock]$Clock = { [DateTimeOffset]::UtcNow }, [switch]$Native, [scriptblock]$AssertScope,
+  [scriptblock]$Publish) {
   $report = @{completed=$false; databasePruned=$false; expiredArchivesRemoved=0; pendingRemoved=0; fileFailures=0; prunedReadings=0; archiveWritten=$false; phase='vault'}
   $vault = $null; $bytes = $null
   # Either store can be unavailable. Attempt both cleanups before considering capture.
@@ -303,7 +308,16 @@ function Invoke-OwnedJournalMaintenance([string]$Root, [string]$Installation, [s
           $name = Get-OwnedJournalArchiveName $info.At
           $sealed = Protect-OwnedJournalBytes $vault $bytes
           if ($AssertScope) { $null = & $AssertScope }
-          Write-OwnedJournalCipher (Join-Path $vault.Archives $name) $sealed
+          if ($Publish) {
+            $pending = Stage-OwnedJournalCipher $vault.Archives $sealed
+            try { $null = & $Publish $pending $name }
+            finally {
+              $null = Assert-OwnedJournalPath $pending
+              [IO.File]::Delete($pending)
+            }
+          } else {
+            Write-OwnedJournalCipher (Join-Path $vault.Archives $name) $sealed
+          }
           $report.archiveWritten = $true
         }
       }

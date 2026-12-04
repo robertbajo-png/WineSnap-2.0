@@ -30,7 +30,7 @@ try {
   Enter-NativeJournalWerScope
   $assertScope = { Assert-NativeJournalArchiveScope }
   $request = Read-NativeJournalFrame 4096
-  if ($request.Count -ne 5 -or $request.protocol -cne 'winesnap-native-archive-v2' -or
+  if ($request.Count -ne 5 -or $request.protocol -cne 'winesnap-native-archive-v3' -or
     $request.root -isnot [string] -or $request.installation -isnot [string]) { exit 1 }
   $null = Assert-OwnedNativeJournalCopyDirectory $request.root
   $null = Assert-OwnedNativeJournalCopyDirectory (Join-Path $request.root 'archives')
@@ -47,7 +47,17 @@ try {
       if ($frame.Count -ne 1 -or $frame.bytes -isnot [string]) { throw 'Native capture refused.' }
       return ,([Convert]::FromBase64String($frame.bytes))
     }
-    $report = Invoke-OwnedJournalMaintenance $request.root $request.installation $prune $capture -Native -AssertScope $assertScope
+    $publish = {
+      param($Pending, $Name)
+      $null = Assert-OwnedNativeJournalCopyDirectory $request.root
+      $null = Assert-OwnedNativeJournalCopyDirectory (Split-Path -Parent $Pending)
+      Send-NativeJournalFrame @{ request='publish'; pending=[IO.Path]::GetFileName($Pending); archive=$Name }
+      $answer = Read-NativeJournalFrame 256
+      if ($answer.Count -ne 1 -or $answer.published -isnot [bool] -or -not $answer.published) {
+        throw 'Private archive publication refused.'
+      }
+    }
+    $report = Invoke-OwnedJournalMaintenance $request.root $request.installation $prune $capture -Native -AssertScope $assertScope -Publish $publish
     Send-NativeJournalFrame @{ report=$report }
   } elseif ($request.action -ceq 'read' -and $request.archive -is [string]) {
     $entry = $null; $vault = $null

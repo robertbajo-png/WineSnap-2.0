@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readdirSync } from "node:fs";
 import {
   copyFile,
   lstat,
@@ -199,7 +200,7 @@ function Get-NativeJournalWerState([Diagnostics.Process]$Process) {
 
 async function archiveScopeProbe(step: "capture" | "restore", archive?: string) {
   assert.equal(archive === undefined, step === "capture");
-  const binding = { protocol: "winesnap-native-archive-v2", root: archiveRoot, installation };
+  const binding = { protocol: "winesnap-native-archive-v3", root: archiveRoot, installation };
   const frames = archive
     ? [{ ...binding, action: "read", archive }]
     : [
@@ -356,6 +357,54 @@ try {
   assert.equal(command().maintenancePaused, true);
   assert.equal((await archives.tick()).completed, true);
   report.verifiedColdReleaseStillRequiredFreshMaintenance = true;
+
+  report.phase = "withdraw_after_encrypted_archive_staging";
+  const optIn = command({
+    action: "enable",
+    feature: "readings",
+    notice: 1,
+    revision: command().state.readingsChoice.revision,
+  });
+  add("911.100", now - 60_000);
+  const boundStore = store;
+  let withdrawalAtPublish = false;
+  const changed: WindowsJournalStore = {
+    ...boundStore,
+    publishCapture(actor, attempt, snapshot, publish) {
+      assert.deepEqual(
+        readdirSync(archiveDir).map((name) => /^pending-[a-f0-9]{32}\.sealed$/.test(name)),
+        [true],
+      );
+      assert.equal(snapshot.state.readings.length, 1);
+      const withdrawn = command({
+        action: "disable",
+        feature: "readings",
+        revision: optIn.state.readingsChoice.revision,
+      });
+      assert.equal(withdrawn.state.readingsChoice.enabled, false);
+      withdrawalAtPublish = true;
+      return boundStore.publishCapture(actor, attempt, snapshot, publish);
+    },
+  };
+  const racingArchive = createWindowsJournalArchive({
+    powershell: pwsh,
+    worker,
+    vaultRoot: archiveRoot,
+    installation,
+    owner,
+    currentStore: () => changed,
+    verifyCurrentControl: () => false,
+  });
+  const abandoned = await racingArchive.tick();
+  assert.equal(withdrawalAtPublish, true);
+  assert.equal(abandoned.healthPublished, false);
+  assert.deepEqual(await readdir(archiveDir), []);
+  now += 6 * 60_000;
+  assert.equal((await archives.tick()).completed, true);
+  assert.deepEqual(await readdir(archiveDir), []);
+  report.withdrawalAfterStagingRefusedArchiveAndCleanedPendingFile = true;
+
+  report.phase = "protected_capture";
   const goal = command({
     action: "enable",
     feature: "goal",

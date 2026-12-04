@@ -1,15 +1,22 @@
 import { spawn } from "node:child_process";
-import { dirname } from "node:path";
+import { linkSync, lstatSync, unlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { z } from "zod";
 import { journalLimit, uuid } from "./domain";
 import { journalPowerShellEnvironment } from "./windows-diagnostics.server";
 import type { WindowsJournalStore } from "./windows-store.server";
+import { nativeIdentity, requireNativeIdentity } from "./windows-store-path.server";
 
 const payloadLimit = 256 * 1024;
 const frameLimit = 360 * 1024;
 export const windowsJournalArchiveName = /^journal-\d{8}-\d{9}\.wsj$/;
 const captureRequest = z.strictObject({ request: z.literal("capture") });
+const publishRequest = z.strictObject({
+  request: z.literal("publish"),
+  pending: z.string().regex(/^pending-[a-f0-9]{32}\.sealed$/),
+  archive: z.string().regex(windowsJournalArchiveName),
+});
 const childReport = z.strictObject({
   report: z.strictObject({
     completed: z.boolean(),
@@ -28,6 +35,12 @@ const recovery = z.strictObject({
     .min(4)
     .max(4 * Math.ceil(payloadLimit / 3)),
 });
+
+function archiveName(capturedAt: string) {
+  const date = capturedAt.slice(0, 10).replaceAll("-", "");
+  const time = capturedAt.slice(11, 23).replace(/[:.]/g, "");
+  return `journal-${date}-${time}.wsj`;
+}
 
 type ArchiveOptions = {
   powershell: string;
@@ -108,12 +121,13 @@ export function createWindowsJournalArchive({
   )
     throw new Error("Absolute Windows archive paths required");
   const binding = {
-    protocol: "winesnap-native-archive-v2",
+    protocol: "winesnap-native-archive-v3",
     root: vaultRoot,
     installation: uuid.parse(installation),
   };
   uuid.parse(owner);
   const exchange = archivePipe(powershell, worker);
+  const archives = join(vaultRoot, "archives");
   let busy = false;
 
   return {
@@ -133,9 +147,52 @@ export function createWindowsJournalArchive({
           /* The vault can still retire files when the store cannot be read. */
         }
         let askedForCapture = false;
+        let askedForPublish = false;
+        let published = false;
+        let snapshot: ReturnType<WindowsJournalStore["capture"]>;
+        let directory: ReturnType<typeof nativeIdentity> | undefined;
         const response = await exchange(
           { ...binding, action: "tick", prunedReadings: prunedReadings ?? null },
           (frame, send) => {
+            const publication = publishRequest.safeParse(frame);
+            if (publication.success) {
+              const { pending, archive } = publication.data;
+              if (
+                !snapshot ||
+                !directory ||
+                !store ||
+                !attempt ||
+                askedForPublish ||
+                archive !== archiveName(snapshot.capturedAt)
+              )
+                throw new Error("Unexpected native archive publication");
+              askedForPublish = true;
+              const destination = directory;
+              try {
+                if (currentStore() === store) {
+                  const path = join(archives, pending);
+                  const staged = nativeIdentity(path, false);
+                  published = store.publishCapture(owner, attempt, snapshot, () => {
+                    requireNativeIdentity(destination);
+                    requireNativeIdentity(staged);
+                    const file = lstatSync(path);
+                    if (file.nlink !== 1 || file.size <= 28 || file.size > payloadLimit + 28)
+                      throw new Error("Private archive staging refused");
+                    // This is the only publication point. Never replace an existing archive.
+                    linkSync(path, join(archives, archive));
+                    try {
+                      unlinkSync(path);
+                    } catch {
+                      // The worker still owns and retires its staging name.
+                    }
+                  });
+                }
+              } catch {
+                published = false;
+              }
+              send({ published });
+              return false;
+            }
             if (!captureRequest.safeParse(frame).success) return true;
             if (
               askedForCapture ||
@@ -146,12 +203,13 @@ export function createWindowsJournalArchive({
             )
               throw new Error("Unexpected native capture request");
             askedForCapture = true;
-            const snapshot = store.capture(owner, attempt);
+            snapshot = store.capture(owner, attempt);
             if (snapshot === null) {
               send({ deferred: true });
               return false;
             }
             if (!snapshot) throw new Error("Native capture refused");
+            directory = nativeIdentity(archives, true);
             const bytes = Buffer.from(JSON.stringify(snapshot));
             try {
               if (!bytes.length || bytes.length > payloadLimit)
@@ -164,6 +222,7 @@ export function createWindowsJournalArchive({
           },
         );
         const { report } = childReport.parse(response);
+        if (report.archiveWritten !== published) return refused;
         const healthPublished =
           report.completed &&
           report.phase === "done" &&

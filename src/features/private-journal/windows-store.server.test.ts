@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { journalDays } from "./domain";
 import { createWindowsJournalErasure } from "./windows-erasure.server";
 import { openWindowsJournalStore, type WindowsJournalStore } from "./windows-store.server";
@@ -449,6 +449,39 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
       old.fill(0);
     }
   });
+
+  it.each(["current", "withdrawn", "expired"] as const)(
+    "publishes a prepared backup at most once and only while it is %s",
+    (state) => {
+      const { store, owner, peer, advance } = fixture();
+      expect(store.setHold(false)).toBe(true);
+      health(store);
+      const enabled = allow(store, owner, "readings");
+      add(store, owner, {
+        at: new Date(base - journalDays * 24 * hour + 2_000).toISOString().replace(".000", ""),
+        value: "1.008",
+      });
+      const attempt = store.beginMaintenance();
+      assert.ok(attempt);
+      expect(store.pruneMaintenance(attempt)).toBe(0);
+      const snapshot = store.capture(owner, attempt);
+      assert.ok(snapshot);
+      expect(snapshot.state.readings).toHaveLength(1);
+      const publish = vi.fn();
+      expect(store.publishCapture(peer, attempt, snapshot, publish)).toBe(false);
+      expect(store.publishCapture(owner, attempt, { ...snapshot }, publish)).toBe(false);
+      if (state === "withdrawn") {
+        success(store, owner, {
+          action: "disable",
+          feature: "readings",
+          revision: enabled.readingsChoice.revision,
+        });
+      } else if (state === "expired") advance(2_000);
+      expect(store.publishCapture(owner, attempt, snapshot, publish)).toBe(state === "current");
+      expect(store.publishCapture(owner, attempt, snapshot, publish)).toBe(false);
+      expect(publish).toHaveBeenCalledTimes(state === "current" ? 1 : 0);
+    },
+  );
 
   it("restores only missing data that has a current permit, not expired, edited or deleted records", async () => {
     const f = fixture();

@@ -67,6 +67,7 @@ type Control = z.infer<typeof controlSchema>;
 type Content = z.infer<typeof contentSchema>;
 type State = { control: Control; content: Content };
 type Slot = "control" | "content";
+type CapturedArchive = z.infer<typeof archiveSchema>;
 type RestoreAnchor = Readonly<{ stamp: string; authority: string }>;
 type CommandResult =
   | {
@@ -222,6 +223,10 @@ export function openWindowsJournalStore({
   let coldContinuityRequired = !initialize;
   let boundFiles: ReturnType<typeof nativeIdentity>[] = [];
   const restoreAnchors = new WeakSet<RestoreAnchor>();
+  const captureAnchors = new WeakMap<
+    CapturedArchive,
+    { attempt: string; stamp: string; capturedAt: number; expiresAt: number }
+  >();
   const clock = () => expires.parse(now());
   const aad = (slot: Slot) =>
     Buffer.from(`winesnap-native-journal:1:${installation}:${owner}:${slot}`);
@@ -664,12 +669,13 @@ export function openWindowsJournalStore({
       return transaction(() => {
         const control = readControl();
         const at = clock();
-        if (!currentAttempt(control, attempt, at)?.pruned) return;
+        const lease = currentAttempt(control, attempt, at);
+        if (!lease?.pruned) return;
         // A held store can retire data, but cannot create a new copy of it.
         if (control.held || coldContinuityRequired || !witnessAgrees(control)) return null;
         const state = load(false, control);
         if (prune(state, at)) save(state);
-        return archiveSchema.parse({
+        const snapshot = archiveSchema.parse({
           version: 1,
           format: "owned-windows-native",
           installation,
@@ -678,6 +684,36 @@ export function openWindowsJournalStore({
           capturedAt: new Date(at).toISOString(),
           state: summary(state, false, noticeVersion),
         });
+        captureAnchors.set(snapshot, {
+          attempt,
+          stamp: control.stamp,
+          capturedAt: at,
+          expiresAt: Math.min(lease.at + attemptMs, ...control.permits.map(({ until }) => until)),
+        });
+        return snapshot;
+      });
+    },
+    publishCapture(actor: string, attempt: string, snapshot: CapturedArchive, publish: () => void) {
+      const anchor = captureAnchors.get(snapshot);
+      if (actor !== owner || !anchor || anchor.attempt !== attempt) return false;
+      captureAnchors.delete(snapshot);
+      return transaction(() => {
+        const control = readControl();
+        const at = clock();
+        if (
+          control.held ||
+          coldContinuityRequired ||
+          control.stamp !== anchor.stamp ||
+          at < anchor.capturedAt ||
+          at >= anchor.expiresAt ||
+          !currentAttempt(control, attempt, at)?.pruned ||
+          !witnessAgrees(control)
+        )
+          return false;
+        assertOpenScope();
+        // The authorized publication and any journal mutation are serialized.
+        publish();
+        return true;
       });
     },
     prepareArchiveRestore(actor: string): RestoreAnchor | undefined {
