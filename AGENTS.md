@@ -198,6 +198,11 @@ store for a pending request. A matching existing erasure resumed held; a
 retired owner could still have the expired fixture archive removed after
 ordinary receipt retirement. No real owner, installation or activation was
 changed. See `docs/owned-private-journal.md#native-host-admission-before-store-startup`.
+The native recovery fixture preserves independent authority evidence before
+content loss. A one-use reference and the exact held revision are checked
+inside the restore transaction. Never derive proof merely from the restored
+store or treat the fixture as approval of a whole-host recovery. See
+`docs/owned-private-journal.md#recovery-bound-to-current-journal-control`.
 The WebView2 fixture verified a signed existing runtime, InPrivate profile,
 local deny proxy and private failure directory outside registered Cloud
 Files sync. It cleaned its profile after normal close and a deliberately

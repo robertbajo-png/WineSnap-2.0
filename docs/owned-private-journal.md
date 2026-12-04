@@ -660,6 +660,41 @@ desktop layouts, protected export, cross-tab withdrawal, purge before
 Auth removal and denial after restart. Both fixtures cleaned up. This
 did not simulate an OS reboot, attest a restored host, or install a job.
 
+### Recovery Bound To Current Journal Control
+
+Before decrypting an archive, the native adapter now captures a one-use
+reference to the exact held store and its current control revision. The
+trusted operator must confirm its durable authority fingerprint before
+and after reading the archive. The fingerprint includes the bound owner,
+installation, notice, current choices and permits, not journal contents.
+A fingerprint derived from the possibly rolled-back store by itself is
+not proof that its authority is current.
+
+A restore consumes the original reference and checks the revision and
+fingerprint again inside the protected transaction. Reopening the store and
+releasing and reapplying a hold invalidate the earlier reference even if
+the durable authority is unchanged. The archive cannot import control
+data. The store restores only still-permitted entries, without releasing
+the hold.
+
+The December 4 Windows archive fixture kept an independent fingerprint
+before removing only the synthetic content slot. It verified that the
+authority survived a held reopen, that changing the hold during the
+second check refused the stale restore, and that a fresh verified attempt
+recovered only the permitted goal and reading. Earlier evidence no longer
+matched after withdrawal. The tests did not establish a real installed
+operator's authority after a whole-host restore. The staged host still
+refuses recovery without such verification.
+
+The seven-file synthetic host from `7391a71fb6a3bc9bc2df0581ac12cb0e8d66a4a7`
+(manifest `7a7a839a75056aaf74bfb7d4e82eecba3c5956bd109693b831572fe037503f0b`)
+also passed the separate 42-migration package rehearsal. Scheduled
+encrypted backup, protected export, refusal of earlier Auth after an
+ordinary restore, dormant web rollback, and erasure with expired archive
+cleanup passed. Both fixture scopes cleaned up. This packages the changed
+source without exposing a recovery command or changing the `147bd28`
+dormant installer pin.
+
 ### Recovery Hold And Copy Suppression
 
 Opening a native store always invalidates its prior access window and
