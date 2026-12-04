@@ -384,6 +384,13 @@ what the database has received, not completion. An unavailable or ended
 session still needs the separate private fallback described above. The
 test did not approve or fill in that contact.
 
+With current, verified control still available, the
+[withdrawal-before-recovery rehearsal](owned-private-journal.md#withdrawal-before-recovery)
+allowed withdrawal when only journal content was absent. It did not
+recover or disclose any value to process the request. This is not a
+substitute for the private fallback when control, identity or the
+service cannot be verified.
+
 ## Windows-Only Design Decision
 
 **Source and synthetic testing approved December 3; no installation,

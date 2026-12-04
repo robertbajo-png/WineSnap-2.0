@@ -842,6 +842,38 @@ state. The operator must not treat a witness restored alongside the
 journal as independent or use a freshly created witness to approve an
 existing journal.
 
+#### Withdrawal Before Recovery
+
+When only the encrypted content slot is absent, a held store with its
+verified current witness can show the bound owner the two choice states
+without showing a goal or readings. The owner can turn off either
+purpose or delete a known item without first restoring it. The journal
+updates the control and invalidates earlier restore permission; it does
+not create an empty replacement content slot or release the hold.
+Export and new journal writes remain unavailable. A missing, stale or
+unverified witness is not accepted. The rights path does not treat an
+existing damaged ciphertext as an absent slot or overwrite it.
+
+`node --import tsx scripts/check-isolated-native-continuity.ts` wrote a
+sealed archive with both purposes enabled, removed only the test
+content slot, then recorded withdrawal of measurements using the
+unchanged witness. Recovery restored only the still-permitted meal
+goal, not the measurement. Read access still required separate release
+and fresh maintenance. Both interruption checks and the resumption of
+pending erasure passed again, and the fixtures were removed. Focused
+tests also refused a peer, an older reply and a restore begun before
+withdrawal, and verified single-entry deletion and independent opt-out
+for either purpose.
+
+The source was staged as a seven-file test package from
+`2221e8aea3ec661c907050e08bfd686c85ee8844`, manifest SHA-256
+`388fd116c7956e7d1aa755377a25ad7ddb5fb6000b72e64c936dba14b7906a30`. Typecheck, lint (two existing warnings), 2,515
+tests, synthetic build, standalone runtime and client budget passed.
+This tests only an intact, trusted control scope on disposable Windows
+files. Whole-host recovery, actual witness placement and the private
+rights fallback remain separate. The dormant installer still selects
+`020f490`; no new package or feature was installed or activated.
+
 #### Witness-Bound Windows Test Package
 
 The version 6 test launcher requires the exact paired witness root,

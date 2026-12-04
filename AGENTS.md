@@ -236,6 +236,13 @@ without opening private access. An installed witness must have its own
 verified recovery scope and separate key; a directory split on the same
 PC is not that evidence. No installed, real-data or whole-host proof.
 See `docs/owned-private-journal.md#independent-control-across-interrupted-writes`.
+The [withdrawal before recovery](docs/owned-private-journal.md#withdrawal-before-recovery)
+test now uses the verified witness and a real sealed fixture archive.
+With only the content slot absent, held withdrawal changes current
+permission without recreating that slot. The still-permitted goal
+returned on recovery; the withdrawn reading did not. Damaged content
+and unverified witness scope are not treated as absence. The
+`020f490` dormant installer pair remains unchanged.
 Version 6 of the staged test package requires a paired witness and its
 own purpose-bound DPAPI key. The 42-migration rehearsal refused a replayed
 journal before listening and kept the confirmed withdrawal on the
