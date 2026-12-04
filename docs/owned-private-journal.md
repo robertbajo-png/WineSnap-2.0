@@ -786,6 +786,60 @@ kept the earlier choice read-only and let its owner withdraw it. Both
 browser and database fixtures cleaned up; this did not run on a physical
 phone or against the installed journal.
 
+#### Independent Control Across Interrupted Writes
+
+The Windows source can now bind a new journal to a separately verified
+control witness. The witness stores one authenticated record: a pending
+or confirmed opaque fingerprint, not choices, measurement values,
+user identifiers or journal contents. Its key is supplied separately and
+authentication binds the record to the exact owner and installation. The
+two SQLite stores cannot overlap, and reopening a bound journal without
+its witness is refused. Reverting the journal file does not reset or
+replace a witness.
+
+A durable control change gets a new opaque revision. The witness first
+checks the prior fingerprint and records the intended next one as
+pending; it can no longer confirm the prior state. The journal commits
+second. Only then can that exact next fingerprint become current. A
+failure after the journal commit is unconfirmed until the exact held
+state is found against the pending witness. A restart with the previous
+state cannot roll the witness back or confirm an export, capture or
+erasure from that state. It remains held; do not treat it as a completed
+request or automatically discard the user's data. An exact committed
+erasure can resume without making any private journal data visible.
+
+The December 4 process rehearsal,
+`node --import tsx scripts/check-isolated-native-continuity.ts`, terminated
+three disposable Windows processes at checked transaction boundaries.
+It refused the prior state after termination before commit, recovered
+only the matching withdrawal after termination after commit, and
+resumed committed account erasure while access stayed closed. It also
+replaced just the journal with the older ciphertext while the witness
+stayed pending. The old copy could not confirm any access. Focused
+tests denied stale competing writes, changed witness records, another
+owner, overlapping paths, missing witness and unverified witness scope.
+All protected fixture files were removed.
+
+A separate content-loss test recovered one still-permitted entry and
+did not revive a deleted entry under the current witness. The encrypted
+archive rehearsal passed selective recovery separately. The staged
+package from `bfdbdfe08d24e71e5aa8e43e515d6eac1f910c06` with manifest
+`83180290760b4247fb63d595d733c1623bc1b1515101ce15aa9696975858d3ab`
+passed its 42-migration regression for startup, held reopen, export,
+erasure retry and exact dormant rollback. That package test does not
+provision a witness. Typecheck, lint (two existing warnings), 2,502 tests,
+the synthetic build, standalone runtime and client budget passed.
+
+These are separate directories in a synthetic fixture on this PC, not
+proof that a witness on the same volume survives a whole-host restore.
+The installed journal, backup design and activation remain unchanged.
+Before real binding, review the separately provisioned witness and key
+against the actual backup/restore and copy scopes, and verify recovery
+and a private rights route for cases without a current, confirmable
+state. The operator must not treat a witness restored alongside the
+journal as independent or use a freshly created witness to approve an
+existing journal.
+
 ### Native Account Erasure Entry and Retry
 
 In the isolated Windows browser build, the ordinary Profile deletion

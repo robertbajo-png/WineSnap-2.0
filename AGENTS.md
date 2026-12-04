@@ -209,6 +209,13 @@ and a fresh checked tick afterward. A stale goal content slot does not
 gain access from a newer choice. The test fingerprint was captured before
 loss, not from the reopened file. No real verifier or installed change
 is approved. See `docs/owned-private-journal.md#cold-reopen-requires-current-control`.
+The separate Windows witness now stays pending across an interrupted
+control update. The disposable process run rejected an earlier checkpoint,
+recovered an exact committed withdrawal and resumed committed erasure
+without opening private access. An installed witness must have its own
+verified recovery scope and separate key; a directory split on the same
+PC is not that evidence. No installed, real-data or whole-host proof.
+See `docs/owned-private-journal.md#independent-control-across-interrupted-writes`.
 The WebView2 fixture verified a signed existing runtime, InPrivate profile,
 local deny proxy and private failure directory outside registered Cloud
 Files sync. It cleaned its profile after normal close and a deliberately

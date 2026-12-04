@@ -13,7 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { openWindowsControlWitness } from "./windows-control-witness.server";
-import { openWindowsJournalStore } from "./windows-store.server";
+import { openWindowsJournalStore, type WindowsJournalStore } from "./windows-store.server";
 
 const fixtures: (() => void)[] = [];
 
@@ -160,5 +160,73 @@ describe.skipIf(process.platform !== "win32")("independent Windows journal witne
       status: 200,
       maintenancePaused: true,
     });
+  });
+
+  it("recovers only still-permitted entries when the witnessed content slot is lost", async () => {
+    const f = fixture();
+    const witness = f.witness(true);
+    const store = f.store(true, witness);
+    const owner = f.owner;
+    const state = (on: WindowsJournalStore, input: object = { action: "read" }) => {
+      const result = on.command(owner, input);
+      assert.equal(result.status, 200);
+      return result.state;
+    };
+    const prune = (on: WindowsJournalStore) => {
+      const attempt = on.beginMaintenance();
+      assert.ok(attempt);
+      assert.equal(on.pruneMaintenance(attempt), 0);
+      return attempt;
+    };
+    expect(store.setHold(false)).toBe(true);
+    expect(store.passMaintenance(prune(store))).toBe(true);
+    const enabled = state(store, {
+      action: "enable",
+      feature: "readings",
+      revision: state(store).readingsChoice.revision,
+      notice: 1,
+    });
+    const revision = enabled.readingsChoice.revision;
+    for (const value of ["354.173", "354.174"]) {
+      state(store, {
+        action: "addReading",
+        revision,
+        reading: {
+          method: "breath",
+          unit: "ppm",
+          value,
+          at: new Date(Date.now() - 15000).toISOString().replace(/\.\d{3}Z$/, "Z"),
+        },
+      });
+    }
+    const attempt = prune(store);
+    const archive = store.capture(owner, attempt);
+    assert.ok(archive);
+    expect(store.passMaintenance(attempt)).toBe(true);
+    const [deleteEntry, keepEntry] = archive.state.readings;
+    assert.ok(deleteEntry && keepEntry);
+    state(store, {
+      action: "deleteReading",
+      revision,
+      id: deleteEntry.id,
+      entryRevision: deleteEntry.revision,
+    });
+    store.close();
+    witness.close();
+    const db = new DatabaseSync(join(f.storeDirectory, "journal-native.sqlite"));
+    try {
+      db.exec("DELETE FROM journal WHERE slot = 'content'");
+    } finally {
+      db.close();
+    }
+
+    const reopened = f.store(false, f.witness(false));
+    const anchor = reopened.prepareArchiveRestore(owner);
+    assert.ok(anchor);
+    expect(reopened.restore(owner, archive, anchor)).toEqual({ goals: 0, readings: 1 });
+    expect(await reopened.releaseColdHold(owner)).toBe(true);
+    expect(state(reopened).readings).toEqual([]);
+    expect(reopened.passMaintenance(prune(reopened))).toBe(true);
+    expect(state(reopened).readings).toEqual([keepEntry]);
   });
 });

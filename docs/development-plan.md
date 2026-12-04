@@ -1166,6 +1166,16 @@ DEV-11 or real measurements.
   rehearsal finished erasure retry and dormant rollback. No installed
   continuity authority, actual host recovery or approval to enable either
   choice is implied. The dormant installer pin is unchanged.
+- **Independent control updates survive an interrupted journal commit:**
+  the [Windows witness and process rehearsal](owned-private-journal.md#independent-control-across-interrupted-writes)
+  refused an older copy after terminating the fixture process, recovered
+  only an exact already committed withdrawal, and continued committed
+  erasure without opening the journal. Missing, stale or unverifiable
+  evidence did not acknowledge a rights action. The actual independent
+  witness destination, key provisioning and recovery scope still need
+  review. The separate `bfdbdfe` 42-migration rehearsal reconfirmed
+  dormant rollback and erasure; neither installation nor activation
+  was performed.
 - **Earlier dormant pairing and exact fallback verified:** the
   [previous pairing](owned-private-journal.md#guarded-dormant-delivery-and-startup)
   used source `2793a3d` for both the web image and the staged version-5
@@ -1372,7 +1382,7 @@ runtime is not yet enrolled or qualified for use.
 | --- | --- |
 | Separate safety review and approval | [Reviewed design](dev-11-safety-and-data-protection.md#owner-decision) and [Windows-only decision](dev-11-safety-and-data-protection.md#windows-only-design-decision) authorize the source and synthetic work, not the real-use notice or collection. |
 | Default off, separate choices, method/unit/time and data separation | [Native source verification](owned-private-journal.md#native-windows-source-verification), [method-specific Forms journey](owned-private-journal.md#native-windows-forms-candidate) and [ordinary data and AI separation](owned-private-journal.md#separation-from-ordinary-data-and-ai). Native tests used marked local accounts only. |
-| Rights and recovery | [Selective recovery](owned-private-journal.md#native-windows-archive-verification) did not restore expired, withdrawn or deleted entries. [Archive recovery](owned-private-journal.md#recovery-bound-to-current-journal-control) and [cold release](owned-private-journal.md#cold-reopen-requires-current-control) bind independent authority to the exact held control. [Native rights](owned-private-journal.md#native-rights-receipt-recovery) verified protected export, withdrawal and receipt checks with the verified test account. A real continuity verifier and private fallback for longer interruptions still require separate review. |
+| Rights and recovery | [Selective recovery](owned-private-journal.md#native-windows-archive-verification) did not restore expired, withdrawn or deleted entries. [Archive recovery](owned-private-journal.md#recovery-bound-to-current-journal-control), [cold release](owned-private-journal.md#cold-reopen-requires-current-control) and the [independent witness](owned-private-journal.md#independent-control-across-interrupted-writes) bind current control across recovery and process interruptions. [Native rights](owned-private-journal.md#native-rights-receipt-recovery) verified protected export, withdrawal and receipt checks with the verified test account. Actual witness provisioning and the private fallback for longer interruptions still require separate review. |
 | Mobile boundary | [Exact Android rehearsal](android-emulator-preview.md#dev-11-android-boundary-check) passed on `147bd28`: two independent ordinary account exports at 411 CSS pixels, no private access and no external network. The active journal was exercised separately at mobile width in the Windows fixture; no real phone or Android journal was approved. |
 | Prepared dormant delivery | [Exact pairing and rollback](owned-private-journal.md#pinned-dormant-installer-candidate) use `147bd28`. The current `e08facb38737` app stays dormant. A new approved window and a fresh exact encrypted backup restored in isolation are required before the live web change. The rehearsal image is not installable. |
 | Current development branch | On `024f5be`, [Quality](https://github.com/robertbajo-png/WineSnap-2.0/actions/runs/47263686025) and [Database Safety](https://github.com/robertbajo-png/WineSnap-2.0/actions/runs/47263686023) passed. This is source and synthetic database evidence, not an installed or activated runtime. |
