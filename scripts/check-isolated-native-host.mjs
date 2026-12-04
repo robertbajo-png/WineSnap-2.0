@@ -201,6 +201,7 @@ function call(port, endpoint, token, body) {
       Origin: origin,
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
+      Connection: "close",
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(35_000),

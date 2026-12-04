@@ -53,6 +53,9 @@ const pwsh = join(
   ".cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe",
 );
 const vault = fileURLToPath(new URL("./lib/owned-private-journal-vault.ps1", import.meta.url));
+const copyScope = fileURLToPath(
+  new URL("./lib/owned-native-journal-copy-scope.ps1", import.meta.url),
+);
 const archiveWorker = fileURLToPath(
   new URL("./run-owned-native-journal-archive.ps1", import.meta.url),
 );
@@ -96,6 +99,7 @@ function native(command: string, target: string, isDirectory = false) {
           ),
         ),
         FIXTURE_LIB: vault,
+        FIXTURE_COPY: copyScope,
         FIXTURE_DIR: directory,
         FIXTURE_KEY: keyRoot,
         FIXTURE_ARCHIVE: archiveRoot,
@@ -134,6 +138,14 @@ function open(owner: string, initialize: boolean, noticeVersion = 1) {
           "$null=Assert-OwnedJournalPrivate $env:FIXTURE_PATH ($env:FIXTURE_IS_DIR -eq 'yes')",
           path,
           folder,
+        );
+      },
+      verifyStoreScope(path) {
+        assert.equal(path, directory);
+        native(
+          ". $env:FIXTURE_COPY; Assert-OwnedNativeJournalStoreScope $env:FIXTURE_PATH",
+          path,
+          true,
         );
       },
     });
@@ -415,6 +427,8 @@ try {
         Origin: origin,
         Authorization: `Bearer ${account}`,
         "Content-Type": "application/json",
+        // Windows file checks can outlive an idle fixture connection.
+        Connection: "close",
       },
       body: JSON.stringify(body),
       signal,
@@ -665,6 +679,60 @@ try {
   assert.deepEqual(Object.keys(receipt), ["file"]);
   assert.deepEqual((await exports.read(receipt.file)).readings[0].reading, reading);
 
+  if (!browser && !forms) {
+    report.phase = "native_store_scope_changes_while_open";
+    const prepared = store.command(owner.id, { action: "read" });
+    assert.ok(prepared.status === 200 && prepared.state.readings.length === 1);
+    const setInheritance = (inherit: boolean) =>
+      native(
+        `
+      $target = Assert-OwnedJournalPrivate $env:FIXTURE_PATH $true
+      $item = Get-Item -LiteralPath $target
+      $acl = Get-Acl -LiteralPath $target
+      $system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+      $inheritable = [Security.AccessControl.FileSystemAccessRule]::new(
+        $system, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+      $direct = [Security.AccessControl.FileSystemAccessRule]::new($system, 'FullControl', 'Allow')
+      ${inherit ? "$acl.RemoveAccessRuleSpecific($direct); $acl.AddAccessRule($inheritable)" : "$acl.RemoveAccessRuleSpecific($inheritable); $acl.AddAccessRule($direct)"}
+      [IO.FileSystemAclExtensions]::SetAccessControl($item, $acl)
+    `,
+        directory,
+        true,
+      );
+    try {
+      // Alter only SYSTEM's inheritance on this disposable directory; no new account gets access.
+      setInheritance(false);
+      assert.equal(store.confirm(owner.id, prepared.stamp, prepared.expiresAt), false);
+      const denied = await call("journal", token, { action: "read" });
+      assert.equal(denied.status, 503);
+      assert.equal(await denied.text(), "");
+      const noExport = await call("export", token, input);
+      assert.equal(noExport.status, 503);
+      assert.equal(await noExport.text(), "");
+      const tickDuringScopeLoss = await archive.tick();
+      assert.equal(tickDuringScopeLoss.healthPublished, false);
+      assert.deepEqual(await readdir(join(archiveRoot, "archives")), archiveNames);
+    } finally {
+      setInheritance(true);
+    }
+    report.phase = "native_store_scope_stays_closed_after_acl_restored";
+    assert.equal((await call("journal", token, { action: "read" })).status, 503);
+    store.close();
+    store = open(owner.id, false);
+    const reopened = await call("journal", token, { action: "read" });
+    assert.equal(reopened.status, 200);
+    const reopenedState = await reopened.json();
+    assert.equal(reopenedState.maintenancePaused, true);
+    assert.deepEqual(reopenedState.state.readings, []);
+    report.phase = "native_store_scope_fresh_release";
+    store.setHold(false);
+    await tick();
+    const released = await call("journal", token, { action: "read" });
+    assert.equal(released.status, 200);
+    assert.deepEqual((await released.json()).state.readings[0].reading, reading);
+    report.changedWindowsStoreAclWithheldReadsExportsAndHealthUntilHeldReopen = true;
+  }
+
   report.phase = "terminated_journal_sessions";
   const signedOut = await login(owner);
   assert.equal(await (await access(signedOut)).json(), "active");
@@ -877,6 +945,13 @@ try {
 } catch (error) {
   report.completed = false;
   report.errorKind = error instanceof Error ? error.name : "unknown";
+  if (error instanceof Error) {
+    report.checkLine = Number(
+      /check-isolated-native-journal\.ts:(\d+)/.exec(error.stack ?? "")?.[1] ?? 0,
+    );
+    const cause = (error.cause as { code?: string } | undefined)?.code;
+    if (typeof cause === "string" && /^[A-Z0-9_]{1,32}$/.test(cause)) report.causeCode = cause;
+  }
   if (
     browser &&
     error instanceof Error &&

@@ -174,6 +174,10 @@ try {
         installation,
         key: sealed,
         verifyPath,
+        verifyStoreScope(path) {
+          if (path !== directory) throw refuse();
+          native("Assert-OwnedNativeJournalStoreScope $env:WSJ_PATH", path, true);
+        },
         initialize: options.initialize,
       });
     } finally {

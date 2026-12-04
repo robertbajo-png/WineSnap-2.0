@@ -30,6 +30,9 @@ const pwsh = join(
 );
 const worker = fileURLToPath(new URL("./run-owned-native-journal-archive.ps1", import.meta.url));
 const vault = fileURLToPath(new URL("./lib/owned-private-journal-vault.ps1", import.meta.url));
+const copyScope = fileURLToPath(
+  new URL("./lib/owned-native-journal-copy-scope.ps1", import.meta.url),
+);
 const out = resolve("dist");
 await mkdir(out, { recursive: true });
 assert.equal((await realpath(out)).toLowerCase(), out.toLowerCase());
@@ -72,6 +75,7 @@ function native(code: string, path = directory, folder = false) {
           ),
         ),
         FIXTURE_LIB: vault,
+        FIXTURE_COPY: copyScope,
         FIXTURE_DIR: directory,
         FIXTURE_KEY: keyRoot,
         FIXTURE_ARCHIVE: archiveRoot,
@@ -107,6 +111,14 @@ function open(initialize = false) {
           "$null=Assert-OwnedJournalPrivate $env:FIXTURE_PATH ($env:FIXTURE_FOLDER -eq 'yes')",
           path,
           folder,
+        );
+      },
+      verifyStoreScope(path) {
+        assert.equal(path, directory);
+        native(
+          ". $env:FIXTURE_COPY; Assert-OwnedNativeJournalStoreScope $env:FIXTURE_PATH",
+          path,
+          true,
         );
       },
     });

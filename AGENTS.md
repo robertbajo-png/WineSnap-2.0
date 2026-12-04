@@ -184,6 +184,12 @@ erasure retry and dormant rollback passed in isolation. See
 `docs/owned-private-journal.md#native-journal-copy-boundary` for the
 separate ordinary backup and independent-copy scopes. Do not infer VSS or
 other provider exclusions or provision any paths from these results.
+The December 4 native store checks verify the directory and SQLite file
+identities and recheck ACL and Cloud Files scope around a transaction and
+before private release. A failed check blocks that instance until a fresh
+verified, held reopen. The disposable ACL test and rollback controls do not
+attest the actual installed storage or change the dormant installer pin.
+See `docs/owned-private-journal.md#open-windows-store-scope`.
 The WebView2 fixture verified a signed existing runtime, InPrivate profile,
 local deny proxy and private failure directory outside registered Cloud
 Files sync. It cleaned its profile after normal close and a deliberately

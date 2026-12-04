@@ -58,3 +58,10 @@ function Assert-OwnedNativeJournalCopyDirectory([string]$Directory) {
   }
   return $target
 }
+
+function Assert-OwnedNativeJournalStoreScope([string]$Directory) {
+  $target = Assert-OwnedNativeJournalCopyDirectory $Directory
+  foreach ($name in @('journal-native.sqlite', 'journal-native.sqlite-wal', 'journal-native.sqlite-shm')) {
+    $null = Assert-OwnedJournalPrivate (Join-Path $target $name) $false
+  }
+}

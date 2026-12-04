@@ -1116,6 +1116,14 @@ DEV-11 or real measurements.
   (two existing warnings), 2,427 tests, build, Node smoke and client budget
   passed. The installed dormant image still answered and the tunnel stayed
   paused.
+- **An open Windows store no longer relies on startup ACL evidence:** the
+  [new store checks](owned-private-journal.md#open-windows-store-scope)
+  pin the directory and SQLite file identities, recheck private ACLs and
+  registered copy scope, and reject unsafe reads, archive capture or commit.
+  The disposable Windows run changed the store's ACL and verified that
+  restoring it did not reopen the old handle. Fresh verification starts
+  held. The isolated test did not change Windows settings, start a live
+  journal or verify actual crash and independent-copy behavior.
 - **Configured or unverified LocalDumps settings now stop startup:** the
   [new check](owned-private-journal.md#localdumps-start-check) examines both
   registry views for the specific process names without reading any value

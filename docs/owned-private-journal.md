@@ -1149,6 +1149,34 @@ backup rules or create the actual journal paths for this review. A full
 disk or snapshot copy may include the current control ledger as well as
 entry and key data; do not treat it as selective recovery or erasure.
 
+### Open Windows Store Scope
+
+The native store checks that its directory, database, WAL and shared-memory
+file are still the same objects. The Windows verifier rechecks the exact
+directory's private inheritable ACL and Cloud Files result, and the private
+ACL of each SQLite file. The store checks this before each transaction,
+again before commit, and before confirming a response or exporting values.
+An unexpected rollback sidecar also closes access.
+
+A failed or unavailable check marks the current store instance unavailable
+and clears its working key. A failure during a transaction rolls back the edit. Merely
+restoring the permissions does not reopen that handle or let a prior
+response through. A fresh verified open starts held, with a new response
+stamp and no current maintenance check. A normal operator hold still
+supports the existing rights operations on safe storage; a failed storage
+scope must be resolved through the separate rights process, without
+opening the unsafe store. These are point-in-time checks and do not undo
+copies already made or attest Windows crash dumps or independent backups.
+
+The December 4 synthetic Windows run removed and restored SYSTEM inheritance
+on the disposable store directory, without giving another account access.
+It checked refusal of a prepared reply, reads, export and maintenance
+health, no new archive, no recovery on the old handle and a held reopen.
+After explicit release and a fresh tick, the original synthetic reading
+was still present. The focused tests also exercised rollback before
+commit and rejection of an unexpected rollback sidecar. Nothing installed
+and no ordinary Windows, cloud sync or backup setting was changed.
+
 ### Process-Level Diagnostics Rehearsal
 
 Source `d0eab1f` pins both the Node and PowerShell executable bytes for the

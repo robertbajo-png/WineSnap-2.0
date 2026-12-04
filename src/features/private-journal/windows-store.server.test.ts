@@ -33,6 +33,7 @@ function fixture() {
   let time = base;
   let noticeVersion = 1;
   let store: WindowsJournalStore;
+  let checkScope = () => {};
   const open = (initialize = false) =>
     openWindowsJournalStore({
       directory: root,
@@ -46,6 +47,10 @@ function fixture() {
         assert.equal(directory ? path : dirname(path), root);
         assert.equal(lstatSync(path).isDirectory(), directory);
       },
+      verifyStoreScope(directory) {
+        assert.equal(directory, root);
+        checkScope();
+      },
     });
   const instance = {
     root,
@@ -57,6 +62,9 @@ function fixture() {
     },
     advance(ms: number) {
       time += ms;
+    },
+    setScopeCheck(check: () => void) {
+      checkScope = check;
     },
     reopen(version = noticeVersion) {
       store.close();
@@ -141,6 +149,68 @@ function add(store: WindowsJournalStore, owner: string, reading: { at: string; v
 }
 
 describe.skipIf(process.platform !== "win32")("native Windows journal store", () => {
+  it("invalidates an already prepared reply and keeps a lost scope latched until held reopen", () => {
+    const f = fixture();
+    f.store.setHold(false);
+    health(f.store);
+    allow(f.store, f.owner, "readings");
+    const reading = add(f.store, f.owner, {
+      at: new Date(base - 1000).toISOString().replace(".000", ""),
+      value: "48.019",
+    });
+    const prepared = success(f.store, f.owner);
+    expect(prepared.state.readings).toEqual([reading]);
+    f.setScopeCheck(() => {
+      throw new Error("Synthetic scope loss");
+    });
+    expect(f.store.confirm(f.owner, prepared.stamp, prepared.expiresAt)).toBe(false);
+    f.setScopeCheck(() => {});
+    expect(() => f.store.command(f.owner, { action: "read" })).toThrow("store scope unavailable");
+    expect(() => f.store.beginMaintenance()).toThrow("store scope unavailable");
+    expect(() => f.store.holdErasure(f.owner)).toThrow("store scope unavailable");
+    f.reopen();
+    expect(success(f.store, f.owner).state.readings).toEqual([]);
+    expect(f.store.confirm(f.owner, prepared.stamp, prepared.expiresAt)).toBe(false);
+    f.store.setHold(false);
+    health(f.store);
+    expect(success(f.store, f.owner).state.readings).toEqual([reading]);
+  });
+
+  it("rolls back a private update if scope is lost after the write but before commit", () => {
+    const f = fixture();
+    f.store.setHold(false);
+    health(f.store);
+    const before = allow(f.store, f.owner, "goal");
+    let checks = 0;
+    f.setScopeCheck(() => {
+      if (++checks === 2) throw new Error("Synthetic late scope loss");
+    });
+    expect(() =>
+      f.store.command(f.owner, {
+        action: "setGoal",
+        revision: before.goalChoice.revision,
+        goal: { period: "meal", grams: "81.673" },
+      }),
+    ).toThrow("store scope unavailable");
+    expect(checks).toBe(2);
+    f.setScopeCheck(() => {});
+    f.reopen();
+    f.store.setHold(false);
+    health(f.store);
+    const after = success(f.store, f.owner).state;
+    expect(after.goalChoice.revision).toBe(before.goalChoice.revision);
+    expect(after.goal).toBeNull();
+  });
+
+  it("refuses an unexpected rollback sidecar in an already opened WAL store", () => {
+    const f = fixture();
+    const path = join(f.root, "journal-native.sqlite-journal");
+    writeFileSync(path, "synthetic sidecar", { flag: "wx" });
+    expect(() => f.store.command(f.owner, { action: "read" })).toThrow("store scope unavailable");
+    unlinkSync(path);
+    expect(() => f.store.command(f.owner, { action: "read" })).toThrow("store scope unavailable");
+  });
+
   it("starts held, keeps choices separate and reopens without automatic access", () => {
     const f = fixture();
     const initial = success(f.store, f.owner);

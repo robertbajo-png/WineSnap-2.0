@@ -145,12 +145,27 @@ function assertNativePath(path: string) {
     throw new Error("Native journal path was redirected");
 }
 
+function nativeIdentity(path: string, directory: boolean) {
+  assertNativePath(path);
+  const stat = lstatSync(path, { bigint: true });
+  if (!(directory ? stat.isDirectory() : stat.isFile()) || stat.ino === 0n)
+    throw new Error("Native journal file identity unavailable");
+  return { path, directory, device: stat.dev, inode: stat.ino };
+}
+
+function requireNativeIdentity(expected: ReturnType<typeof nativeIdentity>) {
+  const actual = nativeIdentity(expected.path, expected.directory);
+  if (actual.device !== expected.device || actual.inode !== expected.inode)
+    throw new Error("Native journal file identity changed");
+}
+
 export function openWindowsJournalStore({
   directory,
   installation,
   owner,
   key,
   verifyPath,
+  verifyStoreScope,
   initialize = false,
   now = Date.now,
   noticeVersion = journalConsentVersion,
@@ -159,14 +174,15 @@ export function openWindowsJournalStore({
   installation: string;
   owner: string;
   key: Uint8Array;
-  // The host adapter verifies ACLs and local backing; Node checks redirects independently.
+  // The host adapter verifies startup paths and then the open store's ACL and copy scope.
   verifyPath: (path: string, directory: boolean) => void;
+  verifyStoreScope: (directory: string) => void;
   initialize?: boolean;
   now?: () => number;
   // The host uses the compiled notice; synthetic fixtures can exercise a version change.
   noticeVersion?: number;
 }) {
-  if (process.platform !== "win32" || key.length !== 32)
+  if (process.platform !== "win32" || key.length !== 32 || typeof verifyStoreScope !== "function")
     throw new Error("Native Windows journal required");
   uuid.parse(installation);
   uuid.parse(owner);
@@ -178,21 +194,31 @@ export function openWindowsJournalStore({
   if (!/^[a-z]:\\/i.test(directory)) throw new Error("Absolute native journal directory required");
   const root = resolve(directory);
   const filename = join(root, "journal-native.sqlite");
-  assertNativePath(root);
+  const storeFiles = [filename, `${filename}-wal`, `${filename}-shm`];
+  const rollbackFile = `${filename}-journal`;
+  const rootIdentity = nativeIdentity(root, true);
   verifyPath(root, true);
   if (existsSync(filename) === initialize)
     throw new Error("Unexpected native journal initialization state");
-  for (const name of [filename, `${filename}-wal`, `${filename}-shm`, `${filename}-journal`]) {
+  const priorDatabase = initialize ? undefined : nativeIdentity(filename, false);
+  for (const name of [...storeFiles, rollbackFile]) {
     assertNativePath(name);
     if (existsSync(name)) {
       if (initialize) throw new Error("Native journal sidecar already exists");
       verifyPath(name, false);
     }
   }
+  const assertStartupIdentity = () => {
+    requireNativeIdentity(rootIdentity);
+    if (priorDatabase) requireNativeIdentity(priorDatabase);
+  };
+  assertStartupIdentity();
 
-  const secret = Buffer.from(key);
   const db = new DatabaseSync(filename);
+  const secret = Buffer.from(key);
   let closed = false;
+  let scopeLost = false;
+  let boundFiles: ReturnType<typeof nativeIdentity>[] = [];
   const clock = () => expires.parse(now());
   const aad = (slot: Slot) =>
     Buffer.from(`winesnap-native-journal:1:${installation}:${owner}:${slot}`);
@@ -237,10 +263,32 @@ export function openWindowsJournalStore({
     }
   }
 
-  function transaction<T>(work: () => T): T {
+  function assertOpenScope() {
+    if (closed || scopeLost) throw new Error("Native journal store scope unavailable");
+    const requireBoundPaths = () => {
+      requireNativeIdentity(rootIdentity);
+      for (const file of boundFiles) requireNativeIdentity(file);
+      if (lstatSync(rollbackFile, { throwIfNoEntry: false }))
+        throw new Error("Unexpected native journal sidecar");
+    };
+    try {
+      requireBoundPaths();
+      verifyStoreScope(root);
+      requireBoundPaths();
+    } catch {
+      // Do not let a transient recovery resume this handle or confirm an earlier reply.
+      scopeLost = true;
+      secret.fill(0);
+      throw new Error("Native journal store scope unavailable");
+    }
+  }
+
+  function transaction<T>(work: () => T, verify = assertOpenScope): T {
+    verify();
     db.exec("BEGIN IMMEDIATE");
     try {
       const result = work();
+      verify();
       db.exec("COMMIT");
       return result;
     } catch (error) {
@@ -295,8 +343,10 @@ export function openWindowsJournalStore({
         renew(control);
         write("control", control);
       }
-    });
-    for (const file of [filename, `${filename}-wal`, `${filename}-shm`]) verifyPath(file, false);
+    }, assertStartupIdentity);
+    for (const file of storeFiles) verifyPath(file, false);
+    boundFiles = storeFiles.map((file) => nativeIdentity(file, false));
+    assertOpenScope();
   } catch (error) {
     secret.fill(0);
     db.close();
@@ -410,6 +460,11 @@ export function openWindowsJournalStore({
     command,
     confirm(actor: string, stamp: string, until: string | null) {
       if (actor !== owner) return false;
+      try {
+        assertOpenScope();
+      } catch {
+        return false;
+      }
       const control = readControl();
       const at = clock();
       return (
@@ -487,7 +542,9 @@ export function openWindowsJournalStore({
       });
     },
     canRestore(actor: string) {
-      return actor === owner && restoreHeld(readControl());
+      if (actor !== owner) return false;
+      assertOpenScope();
+      return restoreHeld(readControl());
     },
     restore(actor: string, source: unknown, continuity: "verified-current-control" | "unknown") {
       if (actor !== owner || continuity !== "verified-current-control") return;
@@ -570,6 +627,7 @@ export function openWindowsJournalStore({
     },
     erasureState(actor: string) {
       if (actor !== owner) return;
+      assertOpenScope();
       return readControl().erasure ?? undefined;
     },
     purgeErasure(actor: string, id: string) {
