@@ -1200,6 +1200,13 @@ DEV-11 or real measurements.
   reading only after witness verification and fresh maintenance. This
   is separate from system crash capture, a real restart or copy-scope
   verification. No service or scheduled task was installed.
+- **The read-only witness inventory narrows the next storage decision:**
+  the [December 4 placement review](owned-private-journal.md#read-only-witness-placement)
+  found one reported fixed volume with a drive letter and none outside
+  Windows and the planned data locations. No exact data paths or witness
+  destination were provisioned or approved. Confirm an independently
+  verifiable restore scope for the witness and its key before any setup;
+  a separate directory or drive letter is not sufficient evidence.
 - **Version 6 paired with the dormant web in isolation:** the
   [new delivery rehearsal](owned-private-journal.md#witnessed-pair-dormant-delivery)
   refused witness settings before replacement and restored the exact
@@ -1382,7 +1389,8 @@ DEV-11 or real measurements.
   backup/sync scope, and verify recovery in an actual separately approved
   restart scenario rather than counting the simulated boot. Recheck the
   exact native directories after separately approved setup; ancestor
-  evidence cannot verify their permissions. Do not mount or reconfigure owned disks
+  evidence cannot verify their permissions. Use the read-only witness
+  placement review after a specific candidate is chosen. Do not mount or reconfigure owned disks
   or put journal contents into WSL for this design.
   Resolve the impact review, prove the installed export destination/rights process,
   approve the actual notice and obtain separate owner approval.

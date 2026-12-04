@@ -468,6 +468,14 @@ WER and File History observations do not verify the actual destinations,
 effective reporting or independent backup scope. Record those safeguards for
 the exact setup before approving real use.
 
+The [read-only witness placement review](owned-private-journal.md#read-only-witness-placement)
+found no reported fixed volume outside Windows and the planned journal
+locations. It selected no witness destination. Before provisioning, review
+an exact destination and its independently verifiable restore policy for
+both the witness and the separate key. Neither a split directory nor a
+different logical volume is evidence that a restore preserves current
+withdrawal and erasure state.
+
 The [copy boundary rehearsal](owned-private-journal.md#native-journal-copy-boundary)
 now refuses a registered Cloud Files root or an unknown status at the exact
 destinations. It verifies the ordinary WineSnap backup exclusions in source

@@ -1404,6 +1404,45 @@ before use. Keep the consent gates off while any of this is unknown. A dry
 run, a missing config or a root outside Cloud Files does not substitute for
 this review or the separate backup and restore required for dormant delivery.
 
+### Read-Only Witness Placement
+
+```powershell
+pwsh -NoProfile -File scripts/check-owned-native-journal-host.ps1 -RecoveryPlacementOnly
+```
+
+The probe compares the Windows volume and the planned store, key, vault and
+export locations with the fixed local volumes that Windows reports with drive
+letters. It does not list files on other volumes or print drive letters,
+volume IDs or the examined paths. A missing leaf provides only ancestor
+evidence. Duplicate or unresolved inventory stays unverified. These are
+[logical volumes](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/vdswmi/win32-volume),
+not an inventory of physical disks or all storage attached to the computer.
+
+Use the optional `-WitnessRoot` argument only to inspect a specifically
+proposed directory. The report refuses overlap with the planned data roots
+or a redirected path, and checks the exact root, `control` and `key`
+directories for ACL and sync evidence. It does not infer a candidate from
+an available volume. Even a different logical volume cannot attest that
+the backup and restore policy keeps the witness current and independent.
+Check this with the actual copy operator; [VSS backup selection](https://learn.microsoft.com/en-us/windows/win32/vss/overview-of-processing-a-backup-under-vss)
+and third-party copy rules are separate from logical placement.
+
+**December 4 result:** Windows reported one fixed local volume with a drive
+letter and none outside Windows and the planned data locations. All four
+planned data paths had ancestor evidence only. No witness destination was
+selected, and independent backup/sync coverage remains unverified. The
+disposable probes passed for separate logical IDs, shared volumes,
+missing directories, same-volume siblings, path overlap and redirects,
+and an ambiguous provider result. The report created no directories,
+opened no journal or backup and changed no Windows settings.
+
+**Next storage decision:** identify the actual independent recovery scope
+for the witness and its separate key before provisioning anything. A second
+drive letter is not enough. Document which data would be replaced by each
+approved restore path and verify that the witness cannot be reverted with
+it. If placement or copy scope is uncertain, keep both choices off. This
+review does not authorize an installed update or change the dormant pin.
+
 ### Native Journal Copy Boundary
 
 The ordinary owned backup excludes `winesnap_dev11_control`,

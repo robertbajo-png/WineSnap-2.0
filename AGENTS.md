@@ -222,6 +222,12 @@ journal before listening and kept the confirmed withdrawal on the
 current copy. Late witness ACL loss required a verified reopen. The
 test is not a real Windows reboot, independent-volume or installation
 check. See `docs/owned-private-journal.md#witness-bound-windows-test-package`.
+The separate December 4 read-only witness placement review found one
+reported fixed volume with a drive letter, no alternative outside the
+Windows/planned data volumes, and no selected witness destination. Review
+an exact destination and independent restore policy before any setup;
+different logical volumes alone are not backup-independence evidence.
+See `docs/owned-private-journal.md#read-only-witness-placement`.
 The `f74e8d0` protected fixture also decrypted and selectively restored a
 permitted reading from its sealed archive after losing the content slot.
 It verified the marked owner and witness, never started a listener, and

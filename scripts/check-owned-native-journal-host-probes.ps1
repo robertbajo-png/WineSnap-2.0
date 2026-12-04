@@ -55,6 +55,9 @@ $private = Join-Path $workspaceFixture 'private'
 $ordinary = Join-Path $workspaceFixture 'ordinary'
 $link = Join-Path $workspaceFixture 'redirected'
 $file = Join-Path $workspaceFixture 'not-a-folder'
+$witnessRoot = Join-Path $workspaceFixture 'witness'
+$witnessControl = Join-Path $witnessRoot 'control'
+$witnessKey = Join-Path $witnessRoot 'key'
 try {
   $null = New-OwnedJournalDirectory $private
   $null = [IO.Directory]::CreateDirectory($ordinary)
@@ -114,10 +117,66 @@ try {
   if ($output -match 'native-host-metadata-fixture-|not-a-folder|[A-Za-z]:\\|Volume\{') {
     throw 'Path or identifier escaped the report.'
   }
+
+  $systemMount = [IO.Path]::GetPathRoot([Environment]::SystemDirectory).TrimEnd('\')
+  $fixtureMount = [IO.Path]::GetPathRoot($workspaceFixture).TrimEnd('\')
+  $plannedMounts = @($systemMount, $fixtureMount | Select-Object -Unique)
+  $otherMount = @('Q:','X:','Y:','Z:' | Where-Object { $_ -notin $plannedMounts })[0]
+  $volumeRows = @(foreach ($mount in @($plannedMounts) + @($otherMount)) {
+    @{ DriveLetter=$mount; DriveType=3; DeviceID=('\\?\Volume{' + [guid]::NewGuid().ToString('D') + '}\') }
+  })
+  function Get-NativeJournalCandidatePaths {
+    [ordered]@{
+      store=$private; storeKey=(Join-Path $workspaceFixture 'future-key')
+      archiveVault=(Join-Path $workspaceFixture 'future-vault'); export=$ordinary
+    }
+  }
+  function Get-CimInstance($ClassName, $Filter, $Property, $OperationTimeoutSec) {
+    Assert-ProbeState $ClassName 'Win32_Volume' 'only local volume metadata requested'
+    Assert-ProbeState $Filter 'DriveType = 3 AND DriveLetter IS NOT NULL' 'fixed letter scope'
+    Assert-ProbeState ($Property -join ',') 'DriveType,DriveLetter,DeviceID' 'projected volume metadata'
+    Assert-ProbeState $OperationTimeoutSec 8 'bounded query'
+    return $volumeRows
+  }
+
+  $unselectedPlacement = Get-NativeJournalRecoveryPlacement
+  Assert-ProbeState $unselectedPlacement.fixedVolumesWithLetters.inventory 'observed' 'verified logical inventory'
+  Assert-ProbeState $unselectedPlacement.fixedVolumesWithLetters.count $volumeRows.Count 'bounded reported volume count'
+  Assert-ProbeState $unselectedPlacement.fixedVolumesWithLetters.outsideWindowsAndPlannedData 1 'a different reported volume is not approval'
+  Assert-ProbeState $unselectedPlacement.witness.selection 'not_selected' 'no destination inferred'
+  Assert-ProbeState $unselectedPlacement.plannedDirectories.archiveVault.observedScope 'existing_ancestor_only' 'planned data is not established'
+  $different = Compare-NativeRecoveryVolumes $volumeRows[-1].DeviceID @($volumeRows[0].DeviceID)
+  Assert-ProbeState $different 'different_from_planned_volumes' 'distinct logical volume comparison'
+
+  $missingWitness = Get-NativeJournalRecoveryPlacement $witnessRoot
+  Assert-ProbeState $missingWitness.witness.volumeRelation 'unverified' 'a missing witness is not on a verified volume'
+  if (Test-Path -LiteralPath $witnessRoot) { throw 'Placement report created a witness directory.' }
+  $null = New-OwnedJournalDirectory $witnessRoot
+  $null = New-OwnedJournalDirectory $witnessControl
+  $onlyControl = Get-NativeJournalRecoveryPlacement $witnessRoot
+  Assert-ProbeState $onlyControl.witness.volumeRelation 'unverified' 'the exact key destination is required'
+  Assert-ProbeState $onlyControl.witness.directories.key.observedScope 'existing_ancestor_only' 'missing key remains ancestor evidence'
+  $null = New-OwnedJournalDirectory $witnessKey
+  $shared = Get-NativeJournalRecoveryPlacement $witnessRoot
+  Assert-ProbeState $shared.witness.volumeRelation 'shares_planned_volume' 'siblings are not separate volumes'
+  Assert-ProbeState $shared.witness.directories.control.privateAcl 'private_inheritable_acl_observed' 'witness ACL checked'
+  Assert-ProbeState $shared.independentBackupAndSyncCoverage 'not_verified' 'copy policy is not implied by ACL or volume'
+  Assert-ProbeState $shared.journalActivationEvaluated $false 'not an activation decision'
+  foreach ($unsafe in @($workspaceFixture, $private, (Join-Path $private 'other'), $link)) {
+    $refused = Get-NativeJournalRecoveryPlacement $unsafe
+    Assert-ProbeState $refused.witness.selection 'refused_scope' 'overlap or redirect refused'
+    Assert-ProbeState $refused.witness.volumeRelation 'not_assessed' 'refusal is not placement evidence'
+  }
+  $volumeRows[-1].DeviceID = $volumeRows[0].DeviceID
+  $ambiguous = Get-NativeJournalRecoveryPlacement $witnessRoot
+  Assert-ProbeState $ambiguous.fixedVolumesWithLetters.inventory 'unverified' 'duplicate volume identity refused'
+  Assert-ProbeState $ambiguous.witness.volumeRelation 'unverified' 'ambiguous inventory cannot confirm a relation'
+  $redacted = @($shared, $unselectedPlacement, $ambiguous) | ConvertTo-Json -Depth 8 -Compress
+  if ($redacted -match 'native-host-metadata-fixture-|[A-Za-z]:\\|Volume\{') { throw 'Placement exposed a path or device identity.' }
 } finally {
   if (Test-Path -LiteralPath $link) { [IO.Directory]::Delete($link) }
   if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) }
-  foreach ($directory in @($ordinary, $private, $workspaceFixture)) {
+  foreach ($directory in @($witnessKey, $witnessControl, $witnessRoot, $ordinary, $private, $workspaceFixture)) {
     if ([IO.Directory]::Exists($directory)) { [IO.Directory]::Delete($directory) }
   }
 }

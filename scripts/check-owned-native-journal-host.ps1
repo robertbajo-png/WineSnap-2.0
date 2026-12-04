@@ -1,4 +1,9 @@
-param([switch]$EvidenceFunctionsOnly, [switch]$LocalDumpScopeOnly)
+param(
+  [switch]$EvidenceFunctionsOnly,
+  [switch]$LocalDumpScopeOnly,
+  [switch]$RecoveryPlacementOnly,
+  [string]$WitnessRoot
+)
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'The journal host check requires Windows.' }
@@ -88,6 +93,110 @@ function Get-NativeJournalDirectoryEvidence([string]$Path, [switch]$ExpectPrivat
   return $result
 }
 
+function Get-NativeJournalCandidatePaths {
+  $ownedRoot = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'WineSnapOwned'
+  $nativeRoot = Join-Path $ownedRoot 'private-journal-native'
+  return [ordered]@{
+    store = Join-Path $nativeRoot 'store'
+    storeKey = Join-Path $nativeRoot 'key'
+    archiveVault = Join-Path $nativeRoot 'vault'
+    export = Join-Path $ownedRoot 'private-journal-exports'
+  }
+}
+
+function Get-NativeLetteredFixedVolumeMap {
+  try {
+    $rows = @(Get-CimInstance -ClassName Win32_Volume -Filter 'DriveType = 3 AND DriveLetter IS NOT NULL' `
+      -Property DriveType, DriveLetter, DeviceID -OperationTimeoutSec 8)
+    if ($rows.Count -lt 1 -or $rows.Count -gt 26) { return }
+    $volumes = @{}
+    $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($row in $rows) {
+      $drive = [string]$row.DriveLetter
+      $id = Get-CanonicalVolumeDeviceId $row.DeviceID
+      if ($row.DriveType -ne 3 -or $drive -notmatch '^[a-z]:$' -or -not $id -or
+        $volumes.ContainsKey($drive) -or -not $ids.Add($id)) { return }
+      $volumes[$drive] = $id
+    }
+    $systemDrive = [IO.Path]::GetPathRoot([Environment]::SystemDirectory).TrimEnd('\')
+    if ($volumes.ContainsKey($systemDrive)) { return $volumes }
+  } catch {
+    # Provider failure is unknown, not an empty inventory.
+  }
+}
+
+function Get-NativePlacementVolumeId([string]$Path, $Evidence, [hashtable]$Volumes) {
+  if ($Volumes -and $Evidence.observedScope -in @('exact_directory','existing_ancestor_only')) {
+    return $Volumes[[IO.Path]::GetPathRoot($Path).TrimEnd('\')]
+  }
+}
+
+function Compare-NativeRecoveryVolumes([string]$Candidate, [string[]]$Planned) {
+  if (-not $Candidate -or -not $Planned.Count -or '' -in $Planned) { return 'unverified' }
+  if ($Candidate -in $Planned) { return 'shares_planned_volume' }
+  return 'different_from_planned_volumes'
+}
+
+function Get-NativeJournalRecoveryPlacement([string]$CandidateWitnessRoot) {
+  $volumes = Get-NativeLetteredFixedVolumeMap
+  $candidatePaths = Get-NativeJournalCandidatePaths
+  $systemDrive = [IO.Path]::GetPathRoot([Environment]::SystemDirectory).TrimEnd('\')
+  $plannedVolumes = @()
+  $planMapped = [bool]$volumes
+  if ($volumes) { $plannedVolumes += $volumes[$systemDrive] }
+  $planned = [ordered]@{}
+  foreach ($name in $candidatePaths.Keys) {
+    $path = $candidatePaths[$name]
+    $evidence = Get-NativeJournalDirectoryEvidence $path -ExpectPrivateAcl
+    $planned[$name] = $evidence
+    $id = Get-NativePlacementVolumeId $path $evidence $volumes
+    if ($id) { $plannedVolumes += $id } else { $planMapped = $false }
+  }
+
+  $witness = [ordered]@{ selection='not_selected'; volumeRelation='not_assessed' }
+  if ($CandidateWitnessRoot) {
+    try {
+      $root = [IO.Path]::TrimEndingDirectorySeparator((Assert-OwnedJournalPath $CandidateWitnessRoot))
+      if ($root -ieq [IO.Path]::GetPathRoot($root)) { throw 'Select a witness directory, not a drive root.' }
+      foreach ($path in $candidatePaths.Values) {
+        if ($path -ieq $root -or $path.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase) -or
+          $root.StartsWith($path + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Witness overlaps planned data.' }
+      }
+      $witness = [ordered]@{ selection='candidate_examined'; volumeRelation='unverified'; directories=[ordered]@{} }
+      $exactVolumeIds = @(foreach ($name in @('root','control','key')) {
+        $path = if ($name -eq 'root') { $root } else { Join-Path $root $name }
+        $evidence = Get-NativeJournalDirectoryEvidence $path -ExpectPrivateAcl
+        $witness.directories[$name] = $evidence
+        if ($evidence.observedScope -eq 'exact_directory') {
+          Get-NativePlacementVolumeId $path $evidence $volumes
+        }
+      })
+      if ($planMapped -and $exactVolumeIds.Count -eq 3 -and @($exactVolumeIds | Select-Object -Unique).Count -eq 1) {
+        $witness.volumeRelation = Compare-NativeRecoveryVolumes $exactVolumeIds[0] $plannedVolumes
+      }
+    } catch { $witness = [ordered]@{ selection='refused_scope'; volumeRelation='not_assessed' } }
+  }
+
+  return [ordered]@{
+    protocol='winesnap-native-journal-recovery-placement-v1'
+    readOnly=$true
+    fixedVolumesWithLetters=[ordered]@{
+      inventory=if ($volumes) { 'observed' } else { 'unverified' }
+      count=if ($volumes) { $volumes.Count }
+      outsideWindowsAndPlannedData=if ($planMapped) { @($volumes.Values | Where-Object { $_ -notin $plannedVolumes }).Count }
+    }
+    plannedDirectories=$planned
+    witness=$witness
+    independentBackupAndSyncCoverage='not_verified'
+    journalActivationEvaluated=$false
+  }
+}
+
+$modeCount = @($EvidenceFunctionsOnly,$LocalDumpScopeOnly,$RecoveryPlacementOnly).Where({ $_ }).Count
+if ($modeCount -gt 1 -or ($PSBoundParameters.ContainsKey('WitnessRoot') -and
+  (-not $RecoveryPlacementOnly -or [string]::IsNullOrWhiteSpace($WitnessRoot)))) {
+  throw 'Witness placement requires the separate read-only recovery placement mode.'
+}
 if ($EvidenceFunctionsOnly) { return }
 
 if ($LocalDumpScopeOnly) {
@@ -101,16 +210,17 @@ if ($LocalDumpScopeOnly) {
 }
 
 $snapshotInventory = Get-WindowsSnapshotEvidence
-$ownedRoot = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'WineSnapOwned'
-$nativeRoot = Join-Path $ownedRoot 'private-journal-native'
-$destinations = [ordered]@{
-  store = Get-NativeJournalDirectoryEvidence (Join-Path $nativeRoot 'store') -ExpectPrivateAcl
-  storeKey = Get-NativeJournalDirectoryEvidence (Join-Path $nativeRoot 'key') -ExpectPrivateAcl
-  archiveVault = Get-NativeJournalDirectoryEvidence (Join-Path $nativeRoot 'vault') -ExpectPrivateAcl
-  export = Get-NativeJournalDirectoryEvidence (Join-Path $ownedRoot 'private-journal-exports') -ExpectPrivateAcl
-  currentUserTemp = Get-NativeJournalDirectoryEvidence ([IO.Path]::GetTempPath())
-  currentUserWerDefault = Get-NativeJournalDirectoryEvidence (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'CrashDumps')
+if ($RecoveryPlacementOnly) {
+  Get-NativeJournalRecoveryPlacement $WitnessRoot | ConvertTo-Json -Depth 8 -Compress
+  return
 }
+$destinations = [ordered]@{}
+$candidatePaths = Get-NativeJournalCandidatePaths
+foreach ($name in $candidatePaths.Keys) {
+  $destinations[$name] = Get-NativeJournalDirectoryEvidence $candidatePaths[$name] -ExpectPrivateAcl
+}
+$destinations.currentUserTemp = Get-NativeJournalDirectoryEvidence ([IO.Path]::GetTempPath())
+$destinations.currentUserWerDefault = Get-NativeJournalDirectoryEvidence (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'CrashDumps')
 
 [ordered]@{
   protocol = 'winesnap-native-journal-host-preflight-v2'
