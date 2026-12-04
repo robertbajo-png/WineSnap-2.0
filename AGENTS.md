@@ -203,6 +203,12 @@ content loss. A one-use reference and the exact held revision are checked
 inside the restore transaction. Never derive proof merely from the restored
 store or treat the fixture as approval of a whole-host recovery. See
 `docs/owned-private-journal.md#recovery-bound-to-current-journal-control`.
+An ordinary release no longer unholds an existing reopened journal. The
+cold release needs independent current control, the exact held revision
+and a fresh checked tick afterward. A stale goal content slot does not
+gain access from a newer choice. The test fingerprint was captured before
+loss, not from the reopened file. No real verifier or installed change
+is approved. See `docs/owned-private-journal.md#cold-reopen-requires-current-control`.
 The WebView2 fixture verified a signed existing runtime, InPrivate profile,
 local deny proxy and private failure directory outside registered Cloud
 Files sync. It cleaned its profile after normal close and a deliberately

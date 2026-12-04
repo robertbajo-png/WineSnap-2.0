@@ -666,7 +666,9 @@ Before decrypting an archive, the native adapter now captures a one-use
 reference to the exact held store and its current control revision. The
 trusted operator must confirm its durable authority fingerprint before
 and after reading the archive. The fingerprint includes the bound owner,
-installation, notice, current choices and permits, not journal contents.
+installation, current choices with their accepted notices, and permits,
+not journal contents. The running notice version is checked separately
+for access and archive compatibility.
 A fingerprint derived from the possibly rolled-back store by itself is
 not proof that its authority is current.
 
@@ -729,6 +731,60 @@ preserved. Never release merely because a restored store opens or its
 maintenance succeeds. Independent evidence of current permits and the
 operator's reviewed recovery decision are required. No real backup,
 Windows restart, installed service or account was changed.
+
+#### Cold Reopen Requires Current Control
+
+An existing database now stays held even when a caller tries the ordinary
+in-process release and maintenance has succeeded. The owner-scoped cold
+release requires an independent current control check. It commits only
+if the still-held revision and durable fingerprint match the original
+request; reapplying a hold invalidates the request. Approved release
+discards any earlier maintenance result and starts a fresh check. Expiry,
+withdrawal and erasure remain available during the hold.
+
+On load, a saved goal must also carry the current goal revision. An older
+encrypted content slot or a legacy goal without a revision is not shown,
+exported or captured beneath a newer control state. A selective restore
+can recover a goal only with its current permit and revision. Accepting
+the control fingerprint after an app notice change does not renew either
+choice or permit restoration of an older-notice archive.
+
+The December 4 Windows tests copied back an older database after a
+synthetic withdrawal, swapped only the encrypted content slot beneath
+current control, and attempted release with late, missing and wrong-owner
+proof. The whole older database stayed held; the old goal was absent from
+read, export and capture even after verified release of the current
+control. The protected archive run recovered only current entries and
+needed checked maintenance after the verified cold release. Its expected
+fingerprint was kept outside the fixture database before the simulated
+loss. These tests do not supply current authority for a real installation
+or a recovery of the whole computer. Do not derive it from a restored
+file or another file restored along with it. The staged host does not
+offer an operator release or restore command for a reopened active store.
+Before a real-use review, the independent authority must account for
+withdrawal, deletion and expiry, including a failure between recording a
+control change and committing it in the journal. Missing, stale or
+uncertain proof must leave the store held.
+
+Package `c7fe7a315aadf2bb813e744762ea80943c1893cc` (manifest
+`3ac1ea7de1227ea3f932508f99aaf2edc801e24f7aa36df0eb730b68465e9959`)
+passed `check-isolated-native-host.mjs --verify-cold-release` with 42
+migrations. A clean process reopen returned a redacted journal after
+scheduled maintenance, denied export and rejected the ordinary fixture
+release without acknowledging it. Another reopen could still start an
+erasure, and the scheduled retry finished after exact dormant rollback.
+The temporary database and protected Windows fixtures were removed. The
+read-only check confirmed the installed app was still dormant and healthy,
+the tunnel paused, and the configured installer still pinned to `147bd28`.
+Typecheck, lint (two existing warnings), 2,498 tests, synthetic build,
+standalone runtime and client budget passed.
+
+The separate 42-migration browser run passed with fixture logins, mobile
+and desktop layouts, protected export, held withdrawal and account erasure.
+It reopened on a newer notice using evidence from before the restart,
+kept the earlier choice read-only and let its owner withdraw it. Both
+browser and database fixtures cleaned up; this did not run on a physical
+phone or against the installed journal.
 
 ### Native Account Erasure Entry and Retry
 
