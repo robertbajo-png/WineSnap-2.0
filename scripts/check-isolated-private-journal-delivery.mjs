@@ -14,12 +14,11 @@ import {
   rehearseNativeDormantCandidate,
 } from "./lib/owned-private-journal-delivery.mjs";
 import {
+  nativeDormantBuildLabel,
   nativeDormantLabel,
-  nativeDormantManifest,
   nativeDormantSourceLabel,
   nativeDormantStartup,
   nativeJournalUnboundQuery,
-  verifyStagedNativeJournal,
 } from "./lib/owned-native-journal-dormant.mjs";
 import { fileURLToPath } from "node:url";
 import {
@@ -27,12 +26,9 @@ import {
   ordinaryJournalExclusions,
 } from "./lib/owned-dev11-archive.mjs";
 import {
-  candidateBuildLabels,
-  candidateManifest,
   candidateMode,
-  candidateWebRevision,
+  isolatedNativeDormantPair,
   journalCandidateStartup,
-  verifyJournalCandidateBundle,
 } from "./lib/private-journal-dormant-candidate.mjs";
 
 assert.equal(process.platform, "win32");
@@ -48,13 +44,13 @@ assert.ok(
     ].includes(mode),
 );
 const archiveOnly = mode === "--ordinary-recovery-only";
-const trial = mode === candidateMode;
-const nativeDormant = mode === "--native-dormant" || trial;
+const pair = isolatedNativeDormantPair(mode);
+const nativeDormant = Boolean(pair);
 const refresh = mode === "--protected-export" || nativeDormant;
 const base = refresh ? journalExportPriorWebImage : journalPriorWebImage;
 const transition = journalDeliveryTransition(base, nativeDormant);
 const { priorLabel, mayCreateSchema } = transition;
-const webRevision = trial ? candidateWebRevision : transition.webRevision;
+const webRevision = pair?.revision ?? transition.webRevision;
 const report = {
   checkedAt: new Date().toISOString(),
   synthetic: true,
@@ -72,12 +68,11 @@ const backend = isolatedPlanningBackend(report, {
   privateJournal: true,
 });
 const root = new URL("../", import.meta.url);
-const checkPackage = (marker) =>
-  (trial ? verifyJournalCandidateBundle : verifyStagedNativeJournal)(fileURLToPath(root), marker);
+const checkPackage = (marker) => pair.verify(fileURLToPath(root), marker);
 const startup = (web, verifyPackage) =>
-  (trial && web.Config.Labels[nativeDormantLabel] !== undefined
-    ? journalCandidateStartup
-    : nativeDormantStartup)(web, verifyPackage);
+  pair && web.Config.Labels[nativeDormantLabel] !== undefined
+    ? journalCandidateStartup(web, verifyPackage, pair.labels)
+    : nativeDormantStartup(web, verifyPackage);
 const sql = backend.journalFixtureSql;
 const stage = (phase) => {
   report.phase = phase;
@@ -100,11 +95,7 @@ async function rehearse() {
   await backend.boot();
   assert.equal(report.isolatedMigrationsApplied, 42);
   stage("verify_image_ids_and_baseline");
-  const fixture = backend.journalDeliveryFixture(
-    base,
-    nativeDormant,
-    trial ? webRevision : undefined,
-  );
+  const fixture = backend.journalDeliveryFixture(base, nativeDormant, pair?.revision);
   report.appSource = webRevision;
   report.refreshOfDormantInstallation = refresh;
   const sources = [];
@@ -183,17 +174,14 @@ async function rehearse() {
     assert.equal(web.Config.Labels[journalLabelKey], label);
     assert.equal(
       web.Config.Labels[nativeDormantLabel],
-      nativeDormant && id === candidate
-        ? trial
-          ? candidateManifest
-          : nativeDormantManifest
-        : undefined,
+      pair && id === candidate ? pair.labels[nativeDormantLabel] : undefined,
     );
     assert.equal(
       web.Config.Labels[nativeDormantSourceLabel],
       nativeDormant && id === candidate ? webRevision : undefined,
     );
     assert.equal(web.Config.Labels["winesnap.meal-photo"], mealPhotoWebLabel);
+    assert.equal(web.Config.Labels[nativeDormantBuildLabel], undefined);
     assert.equal(web.HostConfig.NetworkMode, "none");
     assert.ok(!web.Config.Env.some((entry) => entry.startsWith("WINESNAP_OWNED_DEV11_")));
     if (label === journalDeliveryLabel) await fixture.verifyGuardedRuntime(id);
@@ -243,7 +231,9 @@ async function rehearse() {
         if (mode === "source_mismatch_before_switch")
           return { ...labels, [nativeDormantSourceLabel]: "a".repeat(40) };
         if (mode === "manifest_mismatch_before_switch")
-          return { ...labels, [nativeDormantLabel]: nativeDormantManifest };
+          return { ...labels, [nativeDormantLabel]: "b".repeat(64) };
+        if (mode === "owned_label_on_rehearsal")
+          return { ...labels, [nativeDormantBuildLabel]: "owned" };
         return labels;
       },
       async retain(id) {
@@ -285,8 +275,8 @@ async function rehearse() {
         recovery = state;
       },
     };
-    return trial && mode !== "approved_selection"
-      ? rehearseNativeDormantCandidate(options, candidateBuildLabels)
+    return pair && !["owned_selection", "owned_label_on_rehearsal"].includes(mode)
+      ? rehearseNativeDormantCandidate(options, pair.labels)
       : deliverDormantJournal(options);
   };
 
@@ -330,17 +320,16 @@ async function rehearse() {
   }
 
   if (nativeDormant) {
-    if (trial) {
-      stage("approved_delivery_guard_refuses_the_rehearsal_pair");
-      await assert.rejects(runner("approved_selection"), /build labels do not match/);
-      stage("reject_a_mixed_manifest_before_web_switch");
-      await assert.rejects(runner("manifest_mismatch_before_switch"), /build labels do not match/);
-      assert.equal((await fixture.readWeb()).Id, originalId);
-      assert.equal(retained, undefined);
-      assert.equal(applied, 0);
-      report.approvedDeliveryGuardRefusedCandidate = true;
-      report.mixedManifestRefusedBeforeSwitch = true;
-    }
+    const labels = await fixture.readCandidateLabels(candidate);
+    assert.equal(labels[nativeDormantLabel], pair.labels[nativeDormantLabel]);
+    assert.equal(labels[nativeDormantSourceLabel], webRevision);
+    stage("installer_guard_refuses_rehearsal_with_matching_source_and_manifest");
+    await assert.rejects(runner("owned_selection"), /refuses rehearsal images/);
+    await assert.rejects(runner("owned_label_on_rehearsal"), /refuses rehearsal images/);
+    report.installerGuardRefusedRehearsalWithMatchingPair = true;
+    stage("reject_a_mixed_manifest_before_web_switch");
+    await assert.rejects(runner("manifest_mismatch_before_switch"), /build labels do not match/);
+    report.mixedManifestRefusedBeforeSwitch = true;
     stage("refuse_mismatched_candidate_before_web_switch");
     await assert.rejects(runner("source_mismatch_before_switch"), /build labels do not match/);
     assert.equal((await fixture.readWeb()).Id, originalId);

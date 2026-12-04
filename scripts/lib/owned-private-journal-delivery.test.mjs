@@ -16,6 +16,7 @@ import {
   requireJournalRecovery,
 } from "./owned-private-journal-delivery.mjs";
 import {
+  nativeDormantBuildLabel,
   nativeDormantBuildLabels,
   nativeDormantLabel,
   nativeDormantManifest,
@@ -29,6 +30,9 @@ import { ownedWebBuildFlags } from "./owned-web-build.mjs";
 import {
   candidateBuildLabels,
   candidateManifest,
+  candidateMode,
+  candidateWebRevision,
+  isolatedNativeDormantPair,
   journalCandidateStartup,
 } from "./private-journal-dormant-candidate.mjs";
 
@@ -272,6 +276,9 @@ describe("dormant journal delivery safety", () => {
     web.Config.Env.push("WINESNAP_OWNED_DEV11_ENABLED=true");
     await expect(nativeDormantStartup(web, verify)).rejects.toThrow("activation settings");
     web.Config.Env.pop();
+    web.Config.Env.push("vite_private_journal_enabled");
+    await expect(nativeDormantStartup(web, verify)).rejects.toThrow("activation settings");
+    web.Config.Env.pop();
     web.Config.Env.push("VITE_OWNED_NATIVE_ERASURE_ENABLED=true");
     await expect(nativeDormantStartup(web, verify)).rejects.toThrow("activation settings");
     web.Config.Labels[nativeDormantLabel] = "unknown";
@@ -279,7 +286,9 @@ describe("dormant journal delivery safety", () => {
     expect(verify).toHaveBeenCalledTimes(2);
   });
 
-  it("only verifies the candidate with the isolated review checks, never with the approved pin", async () => {
+  it("refuses the synthetic image even when it shares the installer source and manifest", async () => {
+    expect(nativeDormantWebRevision).toBe(candidateWebRevision);
+    expect(nativeDormantManifest).toBe(candidateManifest);
     const web = {
       Config: {
         Labels: { [journalLabelKey]: journalDeliveryLabel, ...candidateBuildLabels },
@@ -287,14 +296,46 @@ describe("dormant journal delivery safety", () => {
       },
     };
     const verify = vi.fn(async () => {});
-    expect(() => requireNativeDormantBuildLabels(web.Config.Labels)).toThrow("reviewed pair");
-    await expect(nativeDormantStartup(web, verify)).rejects.toThrow("Unreviewed");
+    expect(() => requireNativeDormantBuildLabels(web.Config.Labels)).toThrow(
+      "refuses rehearsal images",
+    );
+    await expect(nativeDormantStartup(web, verify)).rejects.toThrow("refuses rehearsal images");
     expect(verify).not.toHaveBeenCalled();
     expect(await journalCandidateStartup(web, verify)).toBe("bundle_verified_dormant");
     expect(verify).toHaveBeenCalledExactlyOnceWith(candidateManifest);
     web.Config.Env[0] = "VITE_PRIVATE_JOURNAL_ENABLED=true";
     expect(() => journalCandidateStartup(web, verify)).toThrow("activation settings");
     expect(verify).toHaveBeenCalledOnce();
+  });
+
+  it("rehearses the installer pin without assigning it the owned-build label", () => {
+    const staged = isolatedNativeDormantPair(candidateMode);
+    const selected = isolatedNativeDormantPair("--native-dormant");
+    expect(selected.revision).toBe(nativeDormantWebRevision);
+    expect(selected.labels).toEqual(staged.labels);
+    expect(selected.labels[nativeDormantBuildLabel]).toBeUndefined();
+    expect(selected.verify).not.toBe(staged.verify);
+  });
+
+  it.each([undefined, "synthetic"])("requires the owned-build label, got %s", async (mark) => {
+    const labels = { ...nativeDormantBuildLabels, [journalLabelKey]: journalDeliveryLabel };
+    if (mark === undefined) delete labels[nativeDormantBuildLabel];
+    else labels[nativeDormantBuildLabel] = mark;
+    const verify = vi.fn();
+    expect(() => requireNativeDormantBuildLabels(labels)).toThrow("reviewed pair");
+    await expect(
+      nativeDormantStartup({ Config: { Labels: labels, Env: [] } }, verify),
+    ).rejects.toThrow("web build does not match the reviewed pair");
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "winesnap.rehearsal",
+    "winesnap.rehearsal-source",
+    "WineSnap.Rehearsal-native-candidate",
+  ])("refuses rehearsal label %s even with every owned build label present", (key) => {
+    const labels = { ...nativeDormantBuildLabels, [key]: "" };
+    expect(() => requireNativeDormantBuildLabels(labels)).toThrow("refuses rehearsal images");
   });
 
   it.each([{ NetworkMode: "bridge" }, { PortBindings: { "3000/tcp": [{ HostPort: "5212" }] } }])(
@@ -348,12 +389,21 @@ describe("dormant journal delivery safety", () => {
   it.each([
     ["v1", "de217f00033d168c61ec89c0db4491a989620e44c72bc293f80e30e46b8b4e72"],
     ["v4", "e8c71af61cecdcf2a193f6cc9d0785a5c29e20c5f6b7c96ba2a525e0810d5ad2"],
+    [
+      "v5",
+      "e5f551e7ed255987f5505d8d8e02c7ec0b1956bb40a31290b80f276c2a2ca2eb",
+      "2793a3db8c0909e02e8c72aceb97c466fbf2ae11",
+    ],
   ])(
     "verifies the historical dormant pair (%s) without selecting it for refresh",
-    async (_, historical) => {
+    async (_, historical, source) => {
       const web = {
         Config: {
-          Labels: { [journalLabelKey]: journalDeliveryLabel, [nativeDormantLabel]: historical },
+          Labels: {
+            [journalLabelKey]: journalDeliveryLabel,
+            [nativeDormantLabel]: historical,
+            ...(source ? { [nativeDormantSourceLabel]: source } : {}),
+          },
           Env: ["VITE_PRIVATE_JOURNAL_ENABLED=false"],
         },
       };
@@ -368,58 +418,75 @@ describe("dormant journal delivery safety", () => {
     },
   );
 
-  it("reboots the precise dormant baseline with its label on refresh failure without running DDL", async () => {
-    const previous = {
-      Id: "1".repeat(64),
-      Image: journalExportPriorWebImage,
-      State: { Running: true },
-      Config: { Labels: { [journalLabelKey]: journalDeliveryLabel } },
-    };
-    const candidate = "sha256:" + "3".repeat(64);
-    const apply = vi.fn(),
-      tagWeb = vi.fn(),
-      recovery = vi.fn();
-    let web = previous;
-    const startWeb = vi.fn(async (Image, label) => {
-      web = {
-        ...previous,
-        Id: (Image === candidate ? "2" : "4").repeat(64),
-        Image,
-        Config: { Labels: { [journalLabelKey]: label } },
+  it.each([
+    { nativeDormant: false, tamper: false },
+    { nativeDormant: true, tamper: false },
+    { nativeDormant: true, tamper: true },
+  ])(
+    "restores the exact baseline on refresh failure ($nativeDormant, $tamper)",
+    async ({ nativeDormant, tamper }) => {
+      const previous = {
+        Id: "1".repeat(64),
+        Image: journalExportPriorWebImage,
+        State: { Running: true },
+        Config: { Labels: { [journalLabelKey]: journalDeliveryLabel } },
       };
-    });
-    const verifyWeb = vi.fn(async (image) => {
-      if (image === candidate) throw new Error("injected refresh failure");
-    });
-    await expect(
-      deliverDormantJournal({
-        previous,
-        guard: async () => ({ schema: "dormant" }),
-        build: async () => candidate,
-        retain: vi.fn(),
-        apply,
-        assess: async () => ({ schema: "dormant" }),
-        verifyBackend: vi.fn(),
-        readWeb: async () => web,
-        removeWeb: async () => {
-          web = undefined;
-        },
-        startWeb,
-        verifyWeb,
-        tagWeb,
-        recovery,
-        stage: vi.fn(),
-      }),
-    ).rejects.toThrow("injected refresh failure");
-    expect(startWeb.mock.calls).toEqual([
-      [candidate, journalDeliveryLabel],
-      [previous.Image, journalDeliveryLabel],
-    ]);
-    expect(verifyWeb).toHaveBeenLastCalledWith(previous.Image, journalDeliveryLabel);
-    expect(tagWeb).toHaveBeenCalledWith(previous.Image);
-    expect(recovery).toHaveBeenCalledWith("exact_web_fallback_verified");
-    expect(apply).not.toHaveBeenCalled();
-  });
+      const candidate = "sha256:" + "3".repeat(64);
+      const apply = vi.fn(),
+        tagWeb = vi.fn(),
+        recovery = vi.fn();
+      const dormant = async () => ({ schema: "dormant", nativeUnbound: true });
+      let web = previous;
+      const startWeb = vi.fn(async (Image, label) => {
+        web = {
+          ...previous,
+          Id: (Image === candidate ? "2" : "4").repeat(64),
+          Image,
+          Config: {
+            Labels: {
+              [journalLabelKey]: label,
+              ...(Image === candidate && nativeDormant ? nativeDormantBuildLabels : {}),
+              ...(Image === candidate && tamper ? { "winesnap.rehearsal": "dev11" } : {}),
+            },
+            Env: ["VITE_PRIVATE_JOURNAL_ENABLED=false"],
+          },
+        };
+      });
+      const verifyWeb = vi.fn(async (image) => {
+        if (image === candidate) throw new Error("injected refresh failure");
+      });
+      await expect(
+        deliverDormantJournal({
+          previous,
+          nativeDormant,
+          guard: dormant,
+          build: async () => candidate,
+          readCandidateLabels: async () => nativeDormantBuildLabels,
+          retain: vi.fn(),
+          apply,
+          assess: dormant,
+          verifyBackend: vi.fn(),
+          readWeb: async () => web,
+          removeWeb: async () => {
+            web = undefined;
+          },
+          startWeb,
+          verifyWeb,
+          tagWeb,
+          recovery,
+          stage: vi.fn(),
+        }),
+      ).rejects.toThrow(tamper ? "refuses rehearsal images" : "injected refresh failure");
+      expect(startWeb.mock.calls).toEqual([
+        [candidate, journalDeliveryLabel],
+        [previous.Image, journalDeliveryLabel],
+      ]);
+      expect(verifyWeb).toHaveBeenLastCalledWith(previous.Image, journalDeliveryLabel);
+      expect(tagWeb).toHaveBeenCalledWith(previous.Image);
+      expect(recovery).toHaveBeenCalledWith("exact_web_fallback_verified");
+      expect(apply).not.toHaveBeenCalled();
+    },
+  );
 
   it("never removes a foreign web container during a failed replacement", async () => {
     const previous = {

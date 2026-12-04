@@ -743,7 +743,7 @@ installed launcher or a restore of the whole computer.
 ### Guarded Dormant Delivery and Startup
 
 The dedicated `PrivateJournalUpdate` native-dormant option pairs the
-exact staged manifest with a web refresh from the same source `2793a3d`. It only
+exact staged manifest with a web refresh from the same source `69a73dc`. It only
 accepts the known prior image `e08facb38737`, a clean reviewed checkout
 and a freshly restored encrypted ordinary backup tied to the same image
 and installation. The public tunnel must be paused. The legacy journal
@@ -752,9 +752,10 @@ exist. This refresh performs no DDL, starts no native host or task, and
 leaves both private features off. It cannot replace an active native
 journal or remove an existing fence.
 
-The candidate web image carries the manifest digest and reviewed web
-revision, not credentials or an activation flag. The guard checks both
-labels on the exact built image before switching the web container. It
+The candidate web image carries the manifest digest, reviewed web revision
+and owned-build label, not credentials or an activation flag. The guard
+checks those labels on the exact built image before switching the web
+container. It rejects rehearsal labels even when everything else matches. It
 checks the started container again before accepting the change. Normal
 Resume and Verify reject the latest package marker without its exact web
 revision and a source label without its package marker. Verifier mode
@@ -766,7 +767,7 @@ the version-4 native pairing remain verifiable by their own historical
 manifests; neither is selected for a new refresh. A recognized image
 checks its own digest, not a fallback package.
 
-The updated synthetic web image `0407b3ae6164` was built from exact source
+The earlier synthetic web image `0407b3ae6164` was built from exact source
 `2793a3d` with the journal off and paired with the seven-payload Windows
 package `2793a3d` (version-5 manifest SHA-256
 `e5f551e7ed255987f5505d8d8e02c7ec0b1956bb40a31290b80f276c2a2ca2eb`).
@@ -817,8 +818,8 @@ node scripts/build-isolated-private-journal-web.mjs --native-dormant-candidate
 node scripts/check-isolated-private-journal-delivery.mjs --native-dormant-candidate
 ```
 
-In the 42-migration fixture, the approved delivery guard rejected the new
-pair. The rehearsal-only guard accepts just its networkless, unmounted
+In the original 42-migration fixture, the previous `2793a3d` installer pin
+rejected the new pair. The rehearsal-only guard accepts just its networkless, unmounted
 test containers without published ports. It also rejected mixed manifests
 and sources before switching. A wrong source after startup and a forced
 web failure both returned to the exact previous image, with an ordinary
@@ -828,11 +829,32 @@ Both ingress modes denied private routes. The separate restore reproduced
 79 ordinary relations and verified ordinary account erasure. All
 disposable resources were removed.
 
-The existing `2793a3d` installer pin and retained baseline are unchanged.
-Only a separate owner-approved maintenance window, reviewed versions
-and a fresh exact backup with isolated restore can authorize a real
-dormant refresh. Even that refresh does not enroll or activate either
-private choice.
+### Pinned Dormant Installer Candidate
+
+**December 4:** the guarded installer now selects `69a73dc` and the
+matching seven-file manifest above. It must build a new owned image from
+that Git revision in the approved window. `2793a3d` remains a historical
+verification pin, not a selection for a new refresh. The installed
+`e08facb38737` baseline did not change.
+
+The separate `--native-dormant` rehearsal used the configured installer
+source and package while running the exact networkless test image.
+The real delivery guard rejected that image before retaining or switching
+the previous container, even when the probe supplied the `owned` build
+label along with the matching source and manifest. The same replacement
+mechanism, scoped to the isolated fixture, passed exact fallback after
+source drift and injected failure, preserving a newer ordinary write.
+It applied no DDL, started no native host, denied private routes in both
+ingress modes and restored 79 ordinary relations. The fixture was removed.
+
+**Next operator decision:** separately approve a maintenance window for
+the dormant web refresh only. Before switching, take a fresh encrypted
+ordinary backup tied to the exact running image and verify its isolated
+restore. When approved, `-NativeDormantJournal` selects the native pairing
+under `PrivateJournalUpdate`; `-ExpectedPrivateJournalRevision` names the
+clean reviewed installer checkout, not the web pin above. The synthetic
+image, existing backups and prior approvals cannot be substituted. No
+task, bridge, tunnel or real-use opt-in is part of that window.
 
 ### Read-Only DEV-11 Delivery Review
 
@@ -844,7 +866,8 @@ node scripts/check-owned-dev11-readiness.mjs
 
 It checks that the rehearsed source is in a clean checkout, the exact
 synthetic image still has its reviewed labels and digest, and the staged
-seven-file package still matches its manifest. It also checks the running
+seven-file package still matches its manifest. It compares the configured
+installer source and manifest with the rehearsed pair. It also checks the running
 owned web image and dormant settings, loopback health, the recorded tunnel
 controls and that the named connector is not running. It does not read
 account rows, journal data, dumps or backup files. It emits no secrets,
@@ -860,9 +883,8 @@ not verify volume protection for the observed paths; reported paging,
 a configured small system dump and no observed LocalDumps overrides do
 not establish what an actual crash or independent copy would capture.
 
-- **Dormant refresh:** review a new installer pairing for the rehearsed
-  source. The installer remains pinned to `2793a3d`; do not install the
-  synthetic image. In a separately approved maintenance window, take
+- **Dormant refresh:** use the reviewed installer pairing in the preceding
+  section; do not install the synthetic image. In a separately approved maintenance window, take
   and restore the fresh encrypted ordinary backup of the exact current
   installation before switching only the web image. Retain the exact old
   image for fallback, and check ordinary health and private-route denial.

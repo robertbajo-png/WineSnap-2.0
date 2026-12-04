@@ -153,7 +153,7 @@ empty, the 32-bit one absent, and no exact image keys for this candidate.
 The isolated staged refusal and normal archive/export/rollback passed;
 this is not proof of suppressed effective collection or authorization to
 change Windows. See `docs/owned-private-journal.md#localdumps-start-check`.
-The current dormant web image and staged version-5 package use the same
+The earlier dormant web rehearsal and staged version-5 package used the same
 source `2793a3d`. The updated guard requires the exact web source beside
 the package digest before and after the switch. Simulated source drift
 was refused before replacement and triggered exact isolated rollback
@@ -217,7 +217,7 @@ and installation. The isolated test denied ended sessions at admission
 and at read/export confirmation while an independent owner session
 still worked. No older RPC fallback or ordinary Auth change is in
 scope. The staged `69a73dc` host also passed the session check and
-exact isolated dormant rollback; the approved install pin is unchanged.
+exact isolated dormant rollback before the later installer-pin review.
 See `docs/owned-private-journal.md#server-check-for-ended-journal-sessions`.
 The pinned host also restored an earlier ordinary snapshot in a
 networkless clone after actual fixture sign-out. The old Auth row returned,
@@ -225,18 +225,18 @@ but no private schemas or native binding did. The journal denied the
 restored scope and the delivery guard refused to treat the surviving
 SQL fence as an empty installation. See
 `docs/owned-private-journal.md#ordinary-recovery-with-an-older-auth-session`.
-The newer dormant pair from `69a73dc` has an exact isolated web,
-Windows manifest and rollback proof. Use `--native-dormant-candidate`
-only with the isolated builder and verifier. The approved updater
-still rejects this synthetic image and has not been repinned.
-See `docs/owned-private-journal.md#same-source-dormant-delivery-candidate`.
+The configured dormant installer pair now pins `69a73dc` and its staged
+manifest. Use `--native-dormant` or `--native-dormant-candidate` only with
+the isolated builder and verifier. The normal updater requires its owned
+build label and rejects any rehearsal label even on matching source and
+manifest. The isolated fallback, ordinary writes, filtered restore and
+cleanup passed. See `docs/owned-private-journal.md#pinned-dormant-installer-candidate`.
 Use `node scripts/check-owned-dev11-readiness.mjs` for a read-only review of
 that exact pair, the dormant baseline, loopback health, the paused tunnel
 and redacted Windows path metadata. Even a technical pass returns exit 2:
-the synthetic pair is not an installable image, the prior installer pin is
-unchanged and no separate approval, fresh backup/restore or real-use gate
-is satisfied by this report. See the December 4 delivery review in the
-same document.
+the synthetic image is not installable and no separate approval, fresh
+backup/restore or real-use gate is satisfied by this report. See the
+December 4 delivery review in the same document.
 The retirement rehearsal requires a matching group-exit event before
 sealing a receipt. A new process recovered the closed fixture; missing,
 copied and redirected states did not authorize deletion. A surviving viewer

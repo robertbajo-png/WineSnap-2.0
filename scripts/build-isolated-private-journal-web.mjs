@@ -9,13 +9,10 @@ import {
   journalExportPriorWebImage,
   journalPriorWebImage,
 } from "./lib/owned-private-journal-delivery.mjs";
-import { nativeDormantBuildLabels } from "./lib/owned-native-journal-dormant.mjs";
 import { ownedWebBuildFlags } from "./lib/owned-web-build.mjs";
 import {
-  candidateBuildLabels,
   candidateMode,
-  candidateWebRevision,
-  verifyJournalCandidateBundle,
+  isolatedNativeDormantPair,
 } from "./lib/private-journal-dormant-candidate.mjs";
 
 assert.equal(process.platform, "win32");
@@ -24,17 +21,17 @@ assert.ok(
   process.argv.length <= 3 &&
     [undefined, "--protected-export", "--native-dormant", candidateMode].includes(mode),
 );
-const candidate = mode === candidateMode;
-const nativeDormant = mode === "--native-dormant" || candidate;
+const pair = isolatedNativeDormantPair(mode);
+const nativeDormant = Boolean(pair);
 const transition = journalDeliveryTransition(
   mode ? journalExportPriorWebImage : journalPriorWebImage,
   nativeDormant,
 );
-const webRevision = candidate ? candidateWebRevision : transition.webRevision;
-const labels = candidate ? candidateBuildLabels : nativeDormant ? nativeDormantBuildLabels : {};
+const webRevision = pair?.revision ?? transition.webRevision;
+const labels = pair?.labels ?? {};
 const root = await realpath(fileURLToPath(new URL("../", import.meta.url)));
 assert.ok(!/(?:^|[\\/])OneDrive[^\\/]*(?:[\\/]|$)/i.test(root));
-if (candidate) await verifyJournalCandidateBundle(root);
+if (pair) await pair.verify(root);
 const env = Object.fromEntries(
   [
     "PATH",

@@ -84,11 +84,13 @@ describe("read-only owned DEV-11 delivery review", () => {
       readOnly: true,
       installationAuthorized: false,
       activationAuthorized: false,
-      candidate: { rehearsalOnly: true, configuredInstallerRevision: nativeDormantWebRevision },
+      candidate: {
+        rehearsalImageIsNotInstallable: true,
+        configuredInstallerRevision: nativeDormantWebRevision,
+      },
       dormant: {
         technicalPreflightPassed: true,
         blockers: [
-          "reviewed_installer_pair_required",
           "separate_maintenance_approval_required",
           "fresh_exact_backup_and_isolated_restore_required",
         ],
@@ -133,7 +135,7 @@ describe("read-only owned DEV-11 delivery review", () => {
     [
       "rehearsal source label",
       (input) => {
-        input.image.labels[nativeDormantSourceLabel] = nativeDormantWebRevision;
+        input.image.labels[nativeDormantSourceLabel] = "f".repeat(40);
       },
       "exactRehearsalImageAvailable",
     ],

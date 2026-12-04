@@ -8,7 +8,9 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { ownedScope } from "./lib/owned-backend.mjs";
 import {
+  nativeDormantBuildLabel,
   nativeDormantLabel,
+  nativeDormantManifest,
   nativeDormantSourceLabel,
   nativeDormantWebRevision,
 } from "./lib/owned-native-journal-dormant.mjs";
@@ -97,6 +99,9 @@ export function assessOwnedDev11Readiness({
     exactRehearsalImageAvailable:
       image?.id === rehearsalImage &&
       Object.entries(rehearsalLabels).every(([key, value]) => image.labels?.[key] === value),
+    configuredInstallerPairMatches:
+      nativeDormantWebRevision === candidateWebRevision &&
+      nativeDormantManifest === candidateManifest,
     stagedNativePackageVerified: packageVerified === true,
     exactInstalledWebDormant:
       web?.name === "/winesnap-owned-web" &&
@@ -132,15 +137,15 @@ export function assessOwnedDev11Readiness({
       revision: candidateWebRevision,
       manifest: candidateManifest,
       rehearsalImage,
-      rehearsalOnly: true,
+      rehearsalImageIsNotInstallable: true,
       configuredInstallerRevision: nativeDormantWebRevision,
+      configuredInstallerManifest: nativeDormantManifest,
     },
     technical,
     dormant: {
       technicalPreflightPassed: blockers.length === 0,
       blockers: [
         ...blockers,
-        "reviewed_installer_pair_required",
         "separate_maintenance_approval_required",
         "fresh_exact_backup_and_isolated_restore_required",
       ],
@@ -187,7 +192,7 @@ for (const key of ["vite_private_journal_enabled", "vite_owned_native_erasure_en
 // Project only named labels and a sentinel for unexpected settings, never raw environment values.
 const webFormat = `{"name":{{json .Name}},"image":{{json .Image}},"scope":${field("winesnap.scope")},
   "running":{{json .State.Running}},"journal":${field(journalLabelKey)},
-  "pairLabels":"{{range $label, $_ := .Config.Labels}}{{if or (eq $label "${nativeDormantLabel}") (eq $label "${nativeDormantSourceLabel}")}}x{{end}}{{end}}",
+  "pairLabels":"{{range $label, $_ := .Config.Labels}}{{if or (eq $label "${nativeDormantLabel}") (eq $label "${nativeDormantSourceLabel}") (eq $label "${nativeDormantBuildLabel}")}}x{{end}}{{end}}",
   "activationFlags":"{{if not .Config.Env}}x{{end}}{{range .Config.Env}}{{$setting := split . "="}}{{$key := lower (index $setting 0)}}{{if or ${unexpectedFlags.join(" ")}}}x{{end}}{{end}}"}`;
 const imageFormat = `{"id":{{json .Id}},"labels":{${Object.keys(rehearsalLabels)
   .map((key) => `${JSON.stringify(key)}:${field(key)}`)

@@ -4,19 +4,29 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-export const nativeDormantWebRevision = "2793a3db8c0909e02e8c72aceb97c466fbf2ae11";
+export const nativeDormantWebRevision = "69a73dc9175d1e2362fc2366d63459f8c434c141";
 export const nativeDormantPackageRevision = nativeDormantWebRevision;
 export const nativeDormantManifest =
-  "e5f551e7ed255987f5505d8d8e02c7ec0b1956bb40a31290b80f276c2a2ca2eb";
+  "8c9dbe948253c42251907d9f888040e9e16b2c0a2e2e7fc5941c42ffa8e11303";
 export const nativeDormantLabel = "winesnap.native-journal-stage";
 export const nativeDormantSourceLabel = "winesnap.native-journal-web-source";
+export const nativeDormantBuildLabel = "winesnap.native-journal-build";
+export const nativeDormantRehearsalLabel = "winesnap.rehearsal-native-candidate";
 export const nativeDormantBuildLabels = Object.freeze({
   [nativeDormantLabel]: nativeDormantManifest,
   [nativeDormantSourceLabel]: nativeDormantWebRevision,
+  [nativeDormantBuildLabel]: "owned",
 });
 const dormantPins = new Map([
-  [nativeDormantManifest, { revision: nativeDormantPackageRevision, files: 7 }],
+  [
+    nativeDormantManifest,
+    { revision: nativeDormantPackageRevision, files: 7, paired: true, owned: true },
+  ],
   // The earlier reviewed pairings remain verifiable, but no new refresh selects them.
+  [
+    "e5f551e7ed255987f5505d8d8e02c7ec0b1956bb40a31290b80f276c2a2ca2eb",
+    { revision: "2793a3db8c0909e02e8c72aceb97c466fbf2ae11", files: 7, paired: true },
+  ],
   [
     "e8c71af61cecdcf2a193f6cc9d0785a5c29e20c5f6b7c96ba2a525e0810d5ad2",
     { revision: "83344dcf3d47b092323f8a946e16d22d1b88eb69", files: 7 },
@@ -42,7 +52,15 @@ SELECT to_regnamespace('winesnap_native_erasure') IS NULL
 ROLLBACK;`;
 
 export function requireNativeDormantBuildLabels(labels) {
+  requireNoRehearsalLabels(labels);
   requireExactNativeDormantBuildLabels(labels, nativeDormantBuildLabels);
+}
+
+function requireNoRehearsalLabels(labels) {
+  assert.ok(
+    !Object.keys(labels ?? {}).some((key) => /^winesnap\.rehearsal(?:-|$)/i.test(key)),
+    "Native dormant delivery refuses rehearsal images",
+  );
 }
 
 export function requireExactNativeDormantBuildLabels(labels, expected) {
@@ -73,13 +91,25 @@ export function nativeDormantWebMarker(web) {
   const source = labels?.[nativeDormantSourceLabel];
   if (marker === undefined) {
     assert.equal(source, undefined, "Native dormant web source has no package marker");
+    assert.equal(
+      labels?.[nativeDormantBuildLabel],
+      undefined,
+      "Native dormant build has no package marker",
+    );
     return;
   }
-  assert.ok(dormantPins.has(marker), "Unreviewed native journal package marker");
+  requireNoRehearsalLabels(labels);
+  const pin = dormantPins.get(marker);
+  assert.ok(pin, "Unreviewed native journal package marker");
   assert.equal(
     source,
-    marker === nativeDormantManifest ? nativeDormantWebRevision : undefined,
+    pin.paired ? pin.revision : undefined,
     "Native dormant web source does not match the reviewed pair",
+  );
+  assert.equal(
+    labels[nativeDormantBuildLabel],
+    pin.owned ? "owned" : undefined,
+    "Native dormant web build does not match the reviewed pair",
   );
   assertNativeDormantRuntime(web);
   return marker;
@@ -91,11 +121,12 @@ function assertNativeDormantRuntime(web) {
   assert.ok(Array.isArray(env));
   assert.ok(
     env.every((setting) => {
+      if (typeof setting !== "string") return false;
       const equals = setting.indexOf("=");
-      const key = setting.slice(0, equals).toUpperCase();
+      const key = (equals < 0 ? setting : setting.slice(0, equals)).toUpperCase();
       if (/^(WINESNAP_OWNED_DEV11_|WINESNAP_NATIVE_HOST_)/.test(key)) return false;
       if (["VITE_PRIVATE_JOURNAL_ENABLED", "VITE_OWNED_NATIVE_ERASURE_ENABLED"].includes(key))
-        return setting.slice(equals + 1) === "false";
+        return equals >= 0 && setting.slice(equals + 1) === "false";
       return true;
     }),
     "Dormant native journal cannot accept activation settings",

@@ -7,8 +7,10 @@ import {
 } from "./owned-meal-photo-delivery.mjs";
 import {
   exactNativeDormantWebMarker,
+  nativeDormantBuildLabel,
   nativeDormantLabel,
   nativeDormantManifest,
+  nativeDormantRehearsalLabel,
   nativeDormantSourceLabel,
   nativeDormantWebMarker,
   nativeDormantWebRevision,
@@ -201,6 +203,8 @@ export function deliverDormantJournal(options) {
 }
 
 export function rehearseNativeDormantCandidate(options, labels) {
+  assert.equal(labels[nativeDormantRehearsalLabel], "true");
+  assert.equal(labels[nativeDormantBuildLabel], undefined);
   const run = options.previous.Config.Labels["winesnap.planning-check"];
   assert.match(run, /^[a-f0-9]{16}$/);
   const requireIsolatedWeb = (web) => {
@@ -264,6 +268,7 @@ async function replaceDormantJournal(
     web.Config.Labels[journalLabelKey] === priorLabel &&
     web.Config.Labels[nativeDormantLabel] === undefined &&
     web.Config.Labels[nativeDormantSourceLabel] === undefined &&
+    web.Config.Labels[nativeDormantBuildLabel] === undefined &&
     web.State.Running === true;
   const exactPrevious = async () =>
     assert.ok(unchanged(await readWeb()), "Previous web container changed");
