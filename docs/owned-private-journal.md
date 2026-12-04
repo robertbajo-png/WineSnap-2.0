@@ -1716,7 +1716,7 @@ its Node diagnostic settings and supported `LocalDumps` scopes. It
 counts registry values without reading them. The machine key must be
 absent or empty and the exact Node and PowerShell image keys absent in
 both [registry views](https://learn.microsoft.com/en-us/windows/win32/winprog64/accessing-an-alternate-registry-view).
-The existing launcher and PowerShell worker checks are unchanged.
+The [archive worker](#archive-worker-diagnostic-recheck) is checked separately.
 
 A failed or unknown readback latches the current Node process closed to
 private operations. The host checks before the initial frame, around
@@ -1744,6 +1744,49 @@ process reopened held with no readings exposed. All temporary database
 and Windows fixtures were removed. The installed app stayed dormant and
 the tunnel paused. Typecheck, lint (two existing warnings), 2,510 tests,
 synthetic build, standalone runtime and client budget passed.
+
+### Archive Worker Diagnostic Recheck
+
+The PowerShell archive worker now rereads its current
+[WER flags](https://learn.microsoft.com/en-us/windows/win32/api/werapi/nf-werapi-wergetflags)
+and both supported
+[LocalDumps scopes](https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps)
+at the request and response boundaries, before decrypting vault material,
+and before publishing a new sealed archive. A failed or unknown result
+latches the worker closed. It does not publish a completed maintenance
+report or a restore reply from that process. The ordinary vault adapter
+does not acquire a new diagnostic policy.
+
+`node --import tsx scripts/check-isolated-native-archive.ts` ran the
+same worker with an injected unknown readback in a disposable copy of
+the helper. The capture frame was refused after reading its pipe line
+but before parsing it; no sealed file or completion was published. A
+valid sealed restore reached the final send boundary and emitted no
+plaintext frame. Normal protected capture, expiry, held and selective
+recovery against current permits, withdrawal, and cleanup also passed.
+The separate ordinary vault self-test kept its existing behavior.
+
+The seven-file version 6 package from `020f490` was staged without
+installing it, then tested against 42 disposable migrations:
+
+```powershell
+node scripts/check-isolated-native-host.mjs 020f490ac1c4e7ce59e98c0a8fed49c9849151cd af2c907df2f8fd32bf832cb8aa34cb40b915e447b099b1190c0b0184a1dbc89b --verify-packaged-recovery
+```
+
+Normal scheduled capture and protected export passed using the exact
+package. One-shot recovery restored a still-permitted value without
+starting a listener or releasing the hold. It refused older control and
+pending erasure and did not restore a withdrawn reading. The simulated
+dormant rollback preserved the erasure fence and an ordinary write.
+All Windows fixtures and the disposable backend were removed. Typecheck,
+lint (two existing warnings), 2,510 tests, synthetic build, standalone
+runtime and client budget passed.
+
+The checks are point-in-time. A line or decrypted data can already be in
+process memory when a check fails. The rehearsal changed no Windows
+setting, did not crash the system, and did not verify effective crash,
+paging or independent-copy protection. Both installed choices remain off
+and the `147bd28` dormant delivery pair was not re-pinned.
 
 ### WebView2 Protected Profile Rehearsal
 

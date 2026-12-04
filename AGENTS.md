@@ -176,6 +176,15 @@ process reopened held. The 42-migration test cleaned up after normal
 archive/export and the injected failure. It changed no Windows settings
 and is not an effective crash-capture or independent copy verification.
 See `docs/owned-private-journal.md#runtime-diagnostic-recheck`.
+The private archive worker now rechecks and latches on unknown diagnostics
+at its handoffs. The disposable vault run refused capture before parsing
+the frame and stopped a prepared restore reply. Normal expiry, selective
+recovery and the ordinary vault self-test passed. The staged `020f490`
+package passed one-shot selective recovery and dormant rollback with 42
+disposable migrations and cleanup. This does not verify
+memory erasure, crash capture or independent copy policies; the installed
+app and dormant pin are unchanged.
+See `docs/owned-private-journal.md#archive-worker-diagnostic-recheck`.
 The earlier dormant web rehearsal and staged version-5 package used the same
 source `2793a3d`. The updated guard requires the exact web source beside
 the package digest before and after the switch. Simulated source drift
