@@ -517,6 +517,14 @@ or copy protection. Before real use, review the exact viewer and notices,
 its session and rights flow, and the intended folder and recovery policies.
 The fixture notice and synthetic credentials cannot be reused for enrollment.
 
+The [one-way portion rehearsal](owned-private-journal.md#one-way-recipe-portion-handoff)
+confirms that only the estimated amount per portion enters the native
+comparison, without returning the private goal or result to the recipe
+view. Do not persist the estimate with journal measurements, assume zero
+for missing data, compare a single portion to a daily goal, or infer
+ketosis. The real launcher must preserve this review boundary and bind
+the handoff to the current authorized viewer before any installed use.
+
 The [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
 adds a verified retry after an observed group exit, including an exit of
 the launcher while the viewer survives. If the viewer or Windows stops

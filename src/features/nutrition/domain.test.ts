@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   availableCarbs,
   compareLimit,
+  confirmedCarbsPerPortion,
   emptyBinding,
   estimateRecipe,
   recipeSubstitutionDraft,
@@ -163,6 +164,28 @@ describe("portion, quantity and precision", () => {
     r.ingredients = r.ingredients.slice(0, 1);
     r.ingredients[0].amount = 0;
     expect(estimateRecipe(r, {}, 2).total).toMatchObject({ carbs: 0, energyKcal: 0 });
+  });
+  it("hands off only a complete confirmed estimate per portion", () => {
+    const r = recipe();
+    const [first, second] = r.ingredients;
+    const rows = { [first.id]: binding(), [second.id]: binding({ grams: 50 }) };
+    expect(confirmedCarbsPerPortion(estimateRecipe(r, rows, 6))).toBe(7.5);
+    expect(confirmedCarbsPerPortion(estimateRecipe(r, { [first.id]: binding() }, 6))).toBeNull();
+    const unconfirmed = { ...rows, [second.id]: binding({ confirmed: false }) };
+    expect(confirmedCarbsPerPortion(estimateRecipe(r, unconfirmed, 6))).toBeNull();
+    const missingFiber = {
+      ...rows,
+      [second.id]: binding({ reference: { ...reference, convention: "US", fiber: null } }),
+    };
+    expect(confirmedCarbsPerPortion(estimateRecipe(r, missingFiber, 6))).toBeNull();
+    second.amount = 0;
+    expect(estimateRecipe(r, rows, 6).perServing.carbs).toBe(5);
+    expect(confirmedCarbsPerPortion(estimateRecipe(r, rows, 6))).toBeNull();
+    second.amount = 50;
+    const zero = Object.fromEntries(
+      r.ingredients.map((i) => [i.id, binding({ reference: { ...reference, carbs: 0 } })]),
+    );
+    expect(confirmedCarbsPerPortion(estimateRecipe(r, zero, 6))).toBe(0);
   });
   it("uses full precision at the user's voluntary recipe threshold", () => {
     expect(compareLimit(10.001, 10)).toBe("above");

@@ -54,7 +54,7 @@ function New-FormsTab($Tabs, [string]$Title) {
   return $panel
 }
 
-function New-FormsJournal {
+function New-FormsJournal($PortionEstimate) {
   $form = [Windows.Forms.Form]::new()
   $form.Text = 'WineSnap - Privata uppgifter (test)'
   $form.ShowInTaskbar = $false; $form.Opacity = 0
@@ -66,7 +66,7 @@ function New-FormsJournal {
   $goal = New-FormsTab $tabs 'Måltidsmål'
   $measure = New-FormsTab $tabs 'Mätningar'
   $rights = New-FormsTab $tabs 'Mina uppgifter'
-  $g = @{ form=$form; tabs=$tabs; paused=$true; entries=@(); lastStatus=0 }
+  $g = @{ form=$form; tabs=$tabs; paused=$true; entries=@(); lastStatus=0; portionEstimate=$PortionEstimate }
   $null = Add-FormsLabel $goal 'Bara ditt nuvarande mål sparas. Det säger inte vad du faktiskt har ätit.'
   $g.goalStatus = Add-FormsLabel $goal 'Av'
   $g.goalAccept = Add-FormsChoice $goal 'Jag är vuxen och vill spara mitt eget frivilliga mål.'
@@ -80,6 +80,7 @@ function New-FormsJournal {
   }
   $g.goalDelete = Add-FormsButton $goal 'Radera mål' { Submit-FormsAction 'journal' @{ action='deleteGoal'; revision=$ui.state.goalChoice.revision } }
   $g.goalDisable = Add-FormsButton $goal 'Stäng av och radera målet' { Set-FormsChoice 'goal' $false }
+  $g.comparison = Add-FormsLabel $goal ''
 
   $null = Add-FormsLabel $measure 'Mätningen sparas med metod och tid i högst 90 dagar. Inga medicinska slutsatser dras.'
   $g.readingsStatus = Add-FormsLabel $measure 'Av'
@@ -179,6 +180,7 @@ function Clear-FormsJournal {
   $ui.state = $null; $ui.deadline = $null; $ui.paused = $true
   $ui.goalAccept.Checked = $false; $ui.readingsAccept.Checked = $false; $ui.eraseConfirm.Checked = $false
   $ui.grams.Clear(); $ui.period.SelectedIndex = 0
+  Update-FormsComparison
   $ui.goalStatus.Text = 'Inget mål visas'; $ui.readingsStatus.Text = 'Inga mätningar visas'
   $ui.status.Text = 'Inga privata uppgifter visas.'
   Update-FormsHistory
@@ -186,6 +188,29 @@ function Clear-FormsJournal {
 
 function Test-FormsExpiry {
   if ($ui.deadline -and [DateTimeOffset]::UtcNow -ge $ui.deadline) { Clear-FormsJournal }
+}
+
+function Update-FormsComparison {
+  $ui.comparison.Text = ''; $ui.comparisonVerdict = $null
+  $goal = $ui.state.goal
+  if ($ui.paused -or -not $goal -or -not $ui.state.goalChoice.enabled -or $ui.state.goalChoice.needsReview -or
+    -not $ui.deadline -or [DateTimeOffset]::UtcNow -ge $ui.deadline) { return }
+  if ($goal.period -ceq 'day') {
+    $ui.comparisonVerdict = 'daily-unverified'
+    $ui.comparison.Text = 'Ett dagsmål jämförs inte med en enskild receptportion.'
+    return
+  }
+  if ($null -eq $ui.portionEstimate) {
+    $ui.comparisonVerdict = 'incomplete'
+    $ui.comparison.Text = 'Komplett kolhydratunderlag per receptportion saknas.'
+    return
+  }
+  $grams = [double]$ui.portionEstimate
+  $within = $grams -le [double]::Parse($goal.grams, $formsCulture)
+  $ui.comparisonVerdict = if ($within) { 'within' } else { 'above' }
+  $relation = if ($within) { 'inom' } else { 'över' }
+  $estimate = $grams.ToString('0.###', [Globalization.CultureInfo]::GetCultureInfo('sv-SE'))
+  $ui.comparison.Text = "Uppskattat $estimate g per receptportion, $relation ditt måltidsmål."
 }
 
 function Restore-FormsView($Reply) {
@@ -205,6 +230,7 @@ function Restore-FormsView($Reply) {
     $ui.period.SelectedIndex = if ($ui.state.goal.period -ceq 'meal') { 0 } else { 1 }
   }
   $ui.status.Text = if ($ui.paused) { 'Privata uppgifter är tillfälligt dolda.' } else { 'Aktuellt läge hämtat.' }
+  Update-FormsComparison
   Update-FormsHistory
   if ($ui.deadline) { $ui.timer.Start() }
 }

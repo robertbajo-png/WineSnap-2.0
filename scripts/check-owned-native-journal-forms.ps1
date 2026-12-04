@@ -104,11 +104,20 @@ public static class WineSnapFormsFixtureWindow {
   Assert-FormsCheck ($line -and $line.Length -le 5400)
   $auth = ConvertFrom-Json -InputObject $line -Depth 3 -AsHashtable
   $line = $null
-  Assert-FormsCheck ($auth.Count -eq 6 -and $auth.protocol -ceq 'winesnap-native-forms-fixture-v1' -and
-    $auth.step -cin @('owner','peer','held') -and $auth.run -cmatch '^[a-f0-9]{16}$' -and
-    $auth.proof -cmatch '^[a-f0-9]{64}$' -and ($auth.port -is [int] -or $auth.port -is [long]) -and
+  Assert-FormsCheck ($auth.Count -eq 7 -and $auth.ContainsKey('portionEstimate') -and
+    $auth.protocol -ceq 'winesnap-native-forms-fixture-v2' -and
+    $auth.step -is [string] -and $auth.step -cin @('owner','peer','without_estimate','held') -and
+    $auth.run -is [string] -and $auth.run -cmatch '^[a-f0-9]{16}$' -and
+    $auth.proof -is [string] -and $auth.proof -cmatch '^[a-f0-9]{64}$' -and
+    ($auth.port -is [int] -or $auth.port -is [long]) -and
     $auth.port -ge 20000 -and $auth.port -le 65535 -and
+    $auth.token -is [string] -and
     $auth.token -cmatch '^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$')
+  $portion = $auth.portionEstimate
+  if ($null -ne $portion) {
+    Assert-FormsCheck (($portion -is [int] -or $portion -is [long] -or $portion -is [double] -or $portion -is [decimal]) -and
+      [double]::IsFinite([double]$portion) -and $portion -ge 0)
+  }
   $payload = $auth.token.Split('.')[1].Replace('-', '+').Replace('_', '/')
   $payload += '=' * ((4 - $payload.Length % 4) % 4)
   $identity = ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload))) -Depth 5 -AsHashtable
@@ -126,7 +135,7 @@ public static class WineSnapFormsFixtureWindow {
   $http.MaxResponseContentBufferSize = 256KB
   $report.phase = 'build_forms'
   . (Join-Path $PSScriptRoot 'lib/owned-native-journal-forms.ps1')
-  $ui = New-FormsJournal
+  $ui = New-FormsJournal $portion
   Clear-FormsJournal
   $report.phase = 'verify_forms_process'
   Confirm-FormsProcess

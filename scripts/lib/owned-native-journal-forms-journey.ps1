@@ -17,15 +17,23 @@ function Invoke-FormsJournalJourney([string]$Step) {
   Read-FormsFixtureState
   if ($Step -ceq 'peer') {
     Assert-FormsCheck ($ui.lastStatus -eq 401 -and -not $ui.state -and -not $ui.export.Enabled -and
-      -not $ui.goalEnable.Enabled -and -not $ui.readingAdd.Enabled -and -not $ui.history.Items.Count -and -not $ui.grams.Text)
+      -not $ui.goalEnable.Enabled -and -not $ui.readingAdd.Enabled -and -not $ui.history.Items.Count -and -not $ui.grams.Text -and
+      -not $ui.comparison.Text -and -not $ui.comparisonVerdict)
     $report.peerDenied = $true
     return
   }
   Assert-FormsCheck ($ui.lastStatus -eq 200)
+  if ($Step -ceq 'without_estimate') {
+    Assert-FormsCheck (-not $ui.paused -and $ui.state.goalChoice.enabled -and $ui.state.goal.period -ceq 'meal' -and
+      $ui.comparisonVerdict -ceq 'incomplete' -and $ui.comparison.Text -cnotmatch '\d')
+    $report.missingPortionDidNotCompare = $true
+    return
+  }
   if ($Step -ceq 'held') {
     $report.phase = 'held_rights'
     Assert-FormsCheck ($ui.paused -and $ui.state.goalChoice.enabled -and $ui.state.readingsChoice.enabled -and
-      -not $ui.export.Enabled -and -not $ui.grams.Text -and -not $ui.history.Items.Count)
+      -not $ui.export.Enabled -and -not $ui.grams.Text -and -not $ui.history.Items.Count -and
+      -not $ui.comparison.Text -and -not $ui.comparisonVerdict)
     $ui.tabs.SelectedIndex = 1
     $ui.readingsDisable.PerformClick()
     Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.paused -and -not $ui.state.readingsChoice.enabled -and $ui.state.goalChoice.enabled)
@@ -33,6 +41,7 @@ function Invoke-FormsJournalJourney([string]$Step) {
     $ui.goalDisable.PerformClick()
     Assert-FormsCheck ($ui.lastStatus -eq 200 -and -not $ui.state.goalChoice.enabled -and -not $ui.state.readings.Count)
     $report.withdrawalWhileHeld = $true
+    $report.comparisonHiddenWhileHeld = $true
     $ui.tabs.SelectedIndex = 2
     $ui.erase.PerformClick()
     Assert-FormsCheck (-not $ui.erasureQueued)
@@ -44,7 +53,7 @@ function Invoke-FormsJournalJourney([string]$Step) {
   }
 
   $report.phase = 'independent_choices'
-  Assert-FormsCheck (-not $ui.state.goalChoice.enabled -and -not $ui.state.readingsChoice.enabled)
+  Assert-FormsCheck (-not $ui.state.goalChoice.enabled -and -not $ui.state.readingsChoice.enabled -and -not $ui.comparison.Text)
   $ui.tabs.SelectedIndex = 0
   Assert-FormsCheck (-not $ui.goalEnable.Enabled)
   $ui.goalEnable.PerformClick()
@@ -55,6 +64,19 @@ function Invoke-FormsJournalJourney([string]$Step) {
   $ui.grams.Text = '43,125'
   $ui.goalSave.PerformClick()
   Assert-FormsCheck ($ui.state.goal.grams -ceq '43.125' -and $ui.state.goal.period -ceq 'meal')
+  $report.phase = 'portion_comparison'
+  Assert-FormsCheck ($ui.comparisonVerdict -ceq 'within' -and $ui.comparison.Text -cmatch '43,125')
+  $ui.grams.Text = '43,124'
+  $ui.goalSave.PerformClick()
+  Assert-FormsCheck ($ui.comparisonVerdict -ceq 'above')
+  $ui.period.SelectedIndex = 1
+  $ui.grams.Text = '43,125'
+  $ui.goalSave.PerformClick()
+  Assert-FormsCheck ($ui.state.goal.period -ceq 'day' -and $ui.comparisonVerdict -ceq 'daily-unverified' -and $ui.comparison.Text -cnotmatch '\d')
+  $ui.period.SelectedIndex = 0
+  $ui.goalSave.PerformClick()
+  Assert-FormsCheck ($ui.state.goal.period -ceq 'meal' -and $ui.comparisonVerdict -ceq 'within')
+  $report.portionComparisonPassed = $true
   $ui.tabs.SelectedIndex = 1
   Assert-FormsCheck (-not $ui.readingsEnable.Enabled)
   $ui.readingsAccept.Checked = $true
@@ -106,7 +128,8 @@ function Invoke-FormsJournalJourney([string]$Step) {
   $report.compactAndWideControlsFit = $true
   $ui.deadline = [DateTimeOffset]::UtcNow.AddSeconds(-1)
   Test-FormsExpiry
-  Assert-FormsCheck (-not $ui.state -and -not $ui.grams.Text -and -not $ui.history.Items.Count -and -not $ui.export.Enabled)
+  Assert-FormsCheck (-not $ui.state -and -not $ui.grams.Text -and -not $ui.history.Items.Count -and -not $ui.export.Enabled -and
+    -not $ui.comparison.Text -and -not $ui.comparisonVerdict)
   $report.expiryClearedView = $true
   Read-FormsFixtureState
   Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.state.readings.Count -eq 3)

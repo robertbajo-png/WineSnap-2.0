@@ -1178,8 +1178,16 @@ DEV-11 or real measurements.
   export, expiry redaction, peer denial, held withdrawal, restart/erasure
   and cleanup passed with 42 disposable migrations. The runtime evidence
   did not qualify actual dumps, system copies, the final viewer or a
-  real-use notice. No viewer was installed. Recipe comparison remains
-  in the existing Kitchen; any switch still needs that integration and review.
+  real-use notice. No viewer was installed.
+- **An isolated one-way recipe comparison passed:** the
+  [browser-to-Windows rehearsal](owned-private-journal.md#one-way-recipe-portion-handoff)
+  selected an owner-scoped saved recipe at 390 px and passed only a
+  confirmed per-portion estimate to the test viewer. Changing the recipe,
+  missing input or lack of confirmation prevented handoff. The viewer
+  compared the exact estimate against a current meal goal, not a daily
+  goal. Hold, expiry and peer denial hid the result. The ordinary export
+  contained the recipes but no private goal or comparison. No installed
+  launcher was wired and no real data or mobile device was used.
 - **Deferred test-profile retirement passed:** the [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
   recovered the exact protected profile in a new process after a matched
   WebView2 shutdown and a sealed receipt. It held an unverified profile,

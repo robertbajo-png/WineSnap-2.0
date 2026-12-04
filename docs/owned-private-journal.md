@@ -1290,13 +1290,40 @@ The ordinary worker waited for the native purge before deleting Auth;
 the common archive, restart and cleanup checks passed. The entire run used
 synthetic Auth and measurements. It is not physical mobile acceptance.
 
-The test form is not an installed viewer or an adopted notice. The recipe
-estimate comparison still belongs to the existing Kitchen workflow; it
-was not moved into this prototype. Before substituting the native viewer
-for the web experience, preserve that separation, review the final notice
-and rights flow, verify the installed executable and destinations, and
-resolve Windows dump, backup and restart evidence. Do not copy tokens or
-real values into this test runner, or install it under the dormant update.
+The test form is not an installed viewer or an adopted notice. Before
+substituting it for the web experience, review the final notice and rights
+flow, verify the installed executable and destinations, and resolve Windows
+dump, backup and restart evidence. Do not copy tokens or real values into
+this test runner, or install it under the dormant update.
+
+### One-Way Recipe Portion Handoff
+
+The `--forms` rehearsal now loads two saved recipe versions as their fixture
+owner. A peer could not retrieve the selected version. At 390 px the actual
+Nutrition page used its existing reference, food form and weighed-quantity
+controls. Missing US fiber and an unconfirmed edit both blocked the action.
+Changing recipes cleared the old inputs. Only the explicit **Jämför privat**
+action sent a single numeric estimate for the newly confirmed portion to
+the isolated test launcher. The browser only received ordinary test
+recipes; it closed before the Windows viewer opened. The test build stayed
+in memory and its allowed page assets were fulfilled locally.
+
+The launch packet's recipe payload is one number, or null when the
+underlying portion is incomplete. It does not carry a recipe ID, name,
+ingredients or bindings. The Windows form compares it only with a fresh,
+enabled per-meal goal. Equal and above-goal values were distinguished
+without rounding the comparison. A daily goal was not compared; an
+incomplete portion gave no verdict. Hold, expiry and peer denial hid the
+comparison. Reading history stays separate and no health conclusion is
+drawn from the estimate. The journal export kept its original fields and
+the ordinary profile export retained the recipes without a goal, portion
+estimate or comparison result. Test reports carried outcome checks only.
+
+The Nutrition action needs an explicitly supplied launch callback. The
+test supplies it through Playwright; ordinary WineSnap supplies none.
+No installed opener, release setting, network route or live account was
+changed. This verifies the synthetic direction and boundary, not a
+reviewed native session launch or physical mobile behavior.
 
 ### Native Journal Journey in WebView2
 

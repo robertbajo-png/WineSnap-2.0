@@ -6,8 +6,11 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { versionSchema } from "../../src/features/kitchen/domain.ts";
+import { confirmedCarbsPerPortion, estimateRecipe } from "../../src/features/nutrition/domain.ts";
 import { openDev11Loopback, privateJournalViewerHeader } from "./owned-dev11-loopback.mjs";
 import { privateJournalExportName } from "./owned-private-journal-export.mjs";
+import { createPlanningDatabaseFixture } from "./planning-database-browser.mjs";
 import { openPrivateJournalFormsScratch } from "./private-journal-export-fixture.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -48,7 +51,7 @@ async function runForms(input, temp, runtimeDigest, report) {
   child.stdin.on("error", () => {});
   const completion = once(child, "close");
   child.stdin.end(
-    JSON.stringify({ protocol: "winesnap-native-forms-fixture-v1", ...input }) + "\n",
+    JSON.stringify({ protocol: "winesnap-native-forms-fixture-v2", ...input }) + "\n",
   );
   const [code] = await completion;
   assert.ok(bytes > 0 && bytes <= 8192, "Viewer fixture report unavailable");
@@ -74,15 +77,117 @@ async function runForms(input, temp, runtimeDigest, report) {
   ])
     assert.equal(result[key], true);
   assert.equal(result.realUseQualified, false);
+  for (const key of ["portionEstimate", "comparisonVerdict", "goal", "readings"])
+    assert.ok(!Object.hasOwn(result, key));
   if (result.detachedSystemConsoleHelperObserved === true)
     report.formsDetachedSystemConsoleHelperObserved = true;
   return result;
 }
 
+async function prepareRecipePortion({ backend, owner, peer, report }) {
+  const fixture = await createPlanningDatabaseFixture({
+    backend,
+    base: pageOrigin,
+    origin: "http://127.0.0.1:54323",
+    key: "sb_publishable_runtime_check_not_a_real_key",
+    report,
+    pantry: true,
+    preparedAccounts: [owner, peer],
+  });
+  const selected = await fixture.recipe(owner, "Syntetisk receptportion");
+  const alternate = await fixture.recipe(owner, "Syntetiskt alternativ", undefined, {
+    name: "Syntetisk ingrediens",
+    amount: 300,
+  });
+  const path = (id) => "/kitchen_recipe_versions?id=eq." + id + "&select=*";
+  async function readVersion(record) {
+    const saved = await fixture.rest(owner, path(record.id));
+    assert.equal(saved.status, 200);
+    const rows = await saved.json();
+    assert.equal(rows.length, 1);
+    const version = versionSchema.parse(rows[0]);
+    assert.equal(version.id, record.id);
+    assert.equal(version.revision, record.revision);
+    assert.equal(version.user_id, owner.id);
+    return version;
+  }
+  const version = await readVersion(selected);
+  const otherVersion = await readVersion(alternate);
+  const denied = await fixture.rest(peer, path(selected.id));
+  assert.equal(denied.status, 200);
+  assert.deepEqual(await denied.json(), []);
+  const document = version.document;
+  const estimate = estimateRecipe(
+    document,
+    {
+      [document.ingredients[0].id]: {
+        reference: {
+          id: "synthetic-only",
+          name: "Syntetiskt underlag",
+          form: "as_sold",
+          convention: "US",
+          carbs: 48.125,
+          fiber: 5,
+          protein: null,
+          fat: null,
+          energyKcal: null,
+          source: { kind: "label", label: "Syntetisk etikett" },
+        },
+        grams: document.ingredients[0].amount,
+        weighedForm: "as_sold",
+        confirmed: true,
+      },
+    },
+    document.servings,
+  );
+  const expectedPortion = confirmedCarbsPerPortion(estimate);
+  const missingPortion = confirmedCarbsPerPortion(estimateRecipe(document, {}, document.servings));
+  assert.equal(expectedPortion, 43.125);
+  assert.equal(missingPortion, null);
+  report.formsRecipeOwnerAndPortionVerified = true;
+  const { selectFixturePortion } = await import("./private-journal-portion-browser.mjs");
+  const portionEstimate = await selectFixturePortion([version, otherVersion]);
+  assert.equal(portionEstimate, expectedPortion);
+  report.formsRecipeSelectionAndScalarHandoffVerified = true;
+  return {
+    portionEstimate,
+    missingPortion,
+    async verifyOrdinaryExport() {
+      const response = await fixture.exportAccount(owner, (key) =>
+        key === "KITCHEN_CORE_ENABLED" ? "true" : undefined,
+      );
+      assert.equal(response.status, 200);
+      const exported = await response.json();
+      assert.equal(exported.account.id, owner.id);
+      assert.deepEqual(
+        exported.tables.kitchen_recipe_versions.map(({ id }) => id).sort(),
+        [selected.id, alternate.id].sort(),
+      );
+      const pending = [exported];
+      while (pending.length) {
+        const value = pending.pop();
+        assert.ok(
+          ![43.125, "43.125", "43,125"].includes(value),
+          "Private value in ordinary export",
+        );
+        if (!value || typeof value !== "object") continue;
+        for (const [key, nested] of Object.entries(value)) {
+          assert.doesNotMatch(
+            key,
+            /^(?:winesnap_dev11_.*|winesnap_native_erasure.*|readings?|goal|readingsChoice|goalChoice|portionEstimate|comparisonVerdict)$/i,
+          );
+          pending.push(nested);
+        }
+      }
+    },
+  };
+}
+
 export async function verifyPrivateJournalForms({
+  backend,
   fixtureRun,
-  ownerToken,
-  peerToken,
+  owner,
+  peer,
   proof,
   runtime,
   eraseAccount,
@@ -93,13 +198,14 @@ export async function verifyPrivateJournalForms({
 }) {
   assert.equal(process.platform, "win32");
   assert.match(fixtureRun, /^[a-f0-9]{16}$/);
+  const recipe = await prepareRecipePortion({ backend, owner, peer, report });
   const scratch = await openPrivateJournalFormsScratch(join(root, "dist"));
   try {
     const runtimeDigest = createHash("sha256")
       .update(await readFile(pwsh))
       .digest("hex");
     let previousProof;
-    async function run(step, token) {
+    async function run(step, token, portionEstimate = recipe.portionEstimate) {
       const currentProof = randomBytes(32).toString("hex");
       const bridge = await openDev11Loopback({
         proof,
@@ -131,7 +237,7 @@ export async function verifyPrivateJournalForms({
         report.formsStep = step;
         console.log(`DEV11 Windows Forms ${step}`);
         return await runForms(
-          { port, proof: currentProof, step, run: fixtureRun, token },
+          { port, proof: currentProof, step, run: fixtureRun, token, portionEstimate },
           scratch.directory,
           runtimeDigest,
           report,
@@ -145,7 +251,7 @@ export async function verifyPrivateJournalForms({
       }
     }
 
-    const owner = await run("owner", ownerToken);
+    const ownerView = await run("owner", owner.token);
     for (const key of [
       "independentChoices",
       "invalidReadingDenied",
@@ -154,10 +260,12 @@ export async function verifyPrivateJournalForms({
       "compactAndWideControlsFit",
       "expiryClearedView",
       "exportReceiptOnly",
+      "portionComparisonPassed",
     ])
-      assert.equal(owner[key], true);
-    assert.match(owner.exportReceipt, privateJournalExportName);
-    const exported = await exports.read(owner.exportReceipt, { priorFile: priorExport });
+      assert.equal(ownerView[key], true);
+    assert.match(ownerView.exportReceipt, privateJournalExportName);
+    const exported = await exports.read(ownerView.exportReceipt, { priorFile: priorExport });
+    assert.deepEqual(Object.keys(exported).sort(), ["goal", "readings", "version"]);
     assert.equal(exported.version, 1);
     assert.deepEqual(exported.goal, { grams: "43.125", period: "meal" });
     assert.deepEqual(
@@ -170,12 +278,17 @@ export async function verifyPrivateJournalForms({
     );
     assert.ok(exported.readings.every(({ reading }) => Number.isFinite(Date.parse(reading.at))));
     report.formsOwnerJourneyAndProtectedExport = true;
-    assert.equal((await run("peer", peerToken)).peerDenied, true);
+    assert.equal((await run("peer", peer.token)).peerDenied, true);
     report.formsPeerDenied = true;
+    const unavailable = await run("without_estimate", owner.token, recipe.missingPortion);
+    assert.equal(unavailable.missingPortionDidNotCompare, true);
+    await recipe.verifyOrdinaryExport();
+    report.formsPortionComparisonStayedPrivate = true;
     hold();
-    const held = await run("held", ownerToken);
+    const held = await run("held", owner.token);
     assert.equal(held.withdrawalWhileHeld, true);
     assert.equal(held.erasureReceiptConfirmed, true);
+    assert.equal(held.comparisonHiddenWhileHeld, true);
     report.formsHeldWithdrawalAndErasureQueued = true;
     report.formsViewerProofRotated = true;
     report.formsVerifiedWerOwnProcessWithoutObservedChildRenderer = true;

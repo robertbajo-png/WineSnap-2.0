@@ -526,9 +526,10 @@ try {
     await tick();
     if (forms) {
       await verifyPrivateJournalForms({
+        backend,
         fixtureRun,
-        ownerToken: token,
-        peerToken,
+        owner: { ...owner, token },
+        peer: { ...peer, token: peerToken },
         proof,
         runtime,
         eraseAccount,

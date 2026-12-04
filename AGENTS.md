@@ -189,8 +189,10 @@ cleans up after verified normal shutdown. The observed renderers did not
 match the host's WER restriction; the test viewer is not qualified for real
 measurements. The standalone WinForms candidate exercises the same journal
 with synthetic data and native controls in the verified WER-restricted
-process. It does not install a viewer, move recipe comparison, or prove
-actual crash and backup protections. See `docs/owned-private-journal.md#native-windows-forms-candidate`.
+process. Its one-way recipe sequel forwards only a verified per-portion
+estimate; neither goal nor result returns to the ordinary view or export.
+These tests do not install a launcher or prove actual crash and backup
+protections. See `docs/owned-private-journal.md#one-way-recipe-portion-handoff`.
 The retirement rehearsal requires a matching group-exit event before
 sealing a receipt. A new process recovered the closed fixture; missing,
 copied and redirected states did not authorize deletion. A surviving viewer

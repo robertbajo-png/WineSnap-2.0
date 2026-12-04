@@ -6,6 +6,7 @@ import { compareMealGoal, type MealGoal } from "../private-journal/domain";
 import { referenceAttribution, referenceFoods, referenceLicense, suggestedSwap } from "./catalog";
 import {
   compareLimit,
+  confirmedCarbsPerPortion,
   energyMaxKcal,
   emptyBinding,
   estimateRecipe,
@@ -65,6 +66,7 @@ type NutritionPageProps = {
   initialServings?: number;
   onAdapt?: (version: RecipeVersion, prompt: string) => void;
   onDraft?: (version: RecipeVersion, draft: RecipeDocument) => void;
+  onPrivatePortion?: (gramsPerPortion: number) => void;
 };
 export function NutritionPage(props: NutritionPageProps) {
   const epoch = useResetEpoch();
@@ -76,6 +78,7 @@ function NutritionView({
   initialServings,
   onAdapt,
   onDraft,
+  onPrivatePortion,
 }: NutritionPageProps) {
   const [chosen, setChosen] = useState(initial?.id ?? "");
   const choices =
@@ -90,7 +93,11 @@ function NutritionView({
         <>
           <label className="nutrition-field">
             Recept
-            <select value={selected.id} onChange={(e) => setChosen(e.target.value)}>
+            <select
+              aria-label="Recept"
+              value={selected.id}
+              onChange={(e) => setChosen(e.target.value)}
+            >
               {choices.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.document.title} · version {v.revision}
@@ -104,6 +111,7 @@ function NutritionView({
             initialServings={initial?.id === selected.id ? initialServings : undefined}
             onAdapt={onAdapt ? (prompt) => onAdapt(selected, prompt) : undefined}
             onDraft={onDraft ? (draft) => onDraft(selected, draft) : undefined}
+            onPrivatePortion={onPrivatePortion}
           />
         </>
       )}
@@ -116,6 +124,7 @@ type CalculationProps = {
   recipeServings?: number;
   onAdapt?: (prompt: string) => void;
   onDraft?: (draft: RecipeDocument) => void;
+  onPrivatePortion?: (gramsPerPortion: number) => void;
   personalMealGoal?: MealGoal;
 };
 
@@ -180,6 +189,7 @@ function NutritionCalculation({
   recipeServings,
   onAdapt,
   onDraft,
+  onPrivatePortion,
   personalMealGoal,
 }: CalculationProps) {
   const [bindings, setBindings] = useState<Bindings>({}),
@@ -202,11 +212,13 @@ function NutritionCalculation({
   };
   const result = estimateRecipe(document, bindings, servings),
     target = compareLimit(result.perServing.carbs, limit);
+  const confirmedPortion =
+    personalMealGoal || onPrivatePortion ? confirmedCarbsPerPortion(result) : null;
   const personal =
     personalMealGoal &&
     compareMealGoal(personalMealGoal, {
-      carbsPerServing: result.perServing.carbs,
-      allAmountsKnown: document.ingredients.every((ingredient) => ingredient.amount > 0),
+      carbsPerServing: confirmedPortion,
+      allAmountsKnown: confirmedPortion !== null,
     });
   const ingredient = compare ? document.ingredients.find((i) => i.id === swapId) : undefined;
   const draft = ingredient && recipeSubstitutionDraft(document, ingredient.id, replacement);
@@ -272,6 +284,18 @@ function NutritionCalculation({
         )}
         {personal === "above" && (
           <p>Receptets uppskattning per portion är över ditt angivna måltidsmål.</p>
+        )}
+        {onPrivatePortion && !personalMealGoal && (
+          <button
+            type="button"
+            className="k-secondary"
+            disabled={confirmedPortion === null}
+            onClick={() => {
+              if (confirmedPortion !== null) onPrivatePortion(confirmedPortion);
+            }}
+          >
+            <Scale size={18} aria-hidden /> Jämför privat
+          </button>
         )}
       </section>
       {!personalMealGoal && (

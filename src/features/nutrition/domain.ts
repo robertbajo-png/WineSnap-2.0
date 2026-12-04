@@ -143,6 +143,19 @@ export function estimateRecipe(document: RecipeDocument, bindings: Bindings, ser
     complete: perServing.carbs !== null,
   };
 }
+
+export function confirmedCarbsPerPortion(estimate: ReturnType<typeof estimateRecipe>) {
+  const grams = estimate.perServing.carbs;
+  return estimate.complete &&
+    grams !== null &&
+    Number.isFinite(grams) &&
+    grams >= 0 &&
+    estimate.rows.length > 0 &&
+    estimate.rows.every(({ ingredient }) => ingredient.amount > 0)
+    ? grams
+    : null;
+}
+
 export function recipeSubstitutionDraft(
   document: RecipeDocument,
   ingredientId: string,
