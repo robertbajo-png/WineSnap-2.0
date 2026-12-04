@@ -26,23 +26,36 @@ export async function openAndroidMirror(port, capture) {
 :root{color-scheme:dark;font:14px system-ui;background:#171719;color:#f7f5f2}
 *{box-sizing:border-box}body{margin:0;display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh}
 header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid #3e3a40}
-main{min-height:0;display:grid;place-items:center;padding:8px}img{display:block;max-height:100%;max-width:100%;width:auto;height:auto;object-fit:contain}
-img:not([src]){visibility:hidden}#state{color:#cbbcb6;text-align:right}strong{font-size:15px}
+main{min-height:0;min-width:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:8px;overflow:hidden}
+canvas{display:block;max-height:100%;max-width:100%;width:auto;height:auto;object-fit:contain}canvas[hidden]{display:none}
+header strong,#state{white-space:nowrap}#state{color:#cbbcb6;text-align:right}strong{font-size:15px}
+@media(max-width:310px){header{flex-direction:column;align-items:flex-start;gap:4px}}
 </style>
 <header><strong>WineSnap · Android</strong><span id="state" role="status">Ansluter</span></header>
-<main><img id="screen" alt="WineSnap i Android-emulatorn"></main>
+<main><canvas id="screen" role="img" aria-label="WineSnap i Android-emulatorn" hidden></canvas></main>
 <script nonce="${nonce}">
 const screen=document.querySelector('#screen'), state=document.querySelector('#state');
-let previous;
+const context=screen.getContext('2d',{alpha:false});
+let hasFrame=false;
 async function refresh(){
   try{
     if(document.visibilityState==='hidden')return;
-    const response=await fetch('/screen.png',{cache:'no-store',headers:{'X-WineSnap-Mirror':'frame'}});
+    const response=await fetch('/screen.png',{cache:'no-store',headers:{'X-WineSnap-Mirror':'frame'},signal:AbortSignal.timeout(7000)});
     if(!response.ok)throw Error();
-    const image=URL.createObjectURL(await response.blob());
-    screen.src=image; if(previous)URL.revokeObjectURL(previous);previous=image;
+    const bitmap=await createImageBitmap(await response.blob());
+    try{
+      // Pin the canvas to the first good frame so later captures cannot resize the view.
+      if(!hasFrame){screen.width=bitmap.width;screen.height=bitmap.height;}
+      const scale=Math.min(screen.width/bitmap.width,screen.height/bitmap.height);
+      const width=bitmap.width*scale,height=bitmap.height*scale;
+      if(width!==screen.width||height!==screen.height){
+        context.fillStyle='#171719';context.fillRect(0,0,screen.width,screen.height);
+      }
+      context.drawImage(bitmap,(screen.width-width)/2,(screen.height-height)/2,width,height);
+      hasFrame=true;screen.hidden=false;
+    }finally{bitmap.close();}
     state.textContent='Live · skrivskyddad';
-  }catch{screen.removeAttribute('src');state.textContent='Ingen bild';}
+  }catch{state.textContent=hasFrame?'Ansluter igen':'Ingen bild';}
   finally{setTimeout(refresh,850);}
 }
 refresh();
@@ -60,7 +73,7 @@ refresh();
     if (req.url === "/") {
       res.setHeader(
         "Content-Security-Policy",
-        `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'`,
+        `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'`,
       );
       return res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(html);
     }

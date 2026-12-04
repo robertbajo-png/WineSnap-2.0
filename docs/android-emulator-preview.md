@@ -38,6 +38,11 @@ Android emulator window to interact. The
 not the Android notification shade or other apps. The server binds to
 loopback and does not cache or store the live frames.
 
+The viewer fits the first complete frame to the panel and keeps that
+display size as new frames arrive, including after a resolution change.
+During a failed refresh it retains the last complete frame and shows a
+reconnecting status. Changing the panel size still resizes the view.
+
 The demo has no Android internet permission. It reuses the same pinned
 compiled web and allowlisted ADB relay as the boundary check below. It runs
 for up to 30 minutes or until the demo WebView closes, then verifies and

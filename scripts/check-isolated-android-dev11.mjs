@@ -196,7 +196,15 @@ try {
     await adb("shell", "dumpsys", "package", pkg),
     /android\.permission\.INTERNET/,
   );
-  assert.match(await adb("shell", "am", "start", "-W", "-n", pkg + "/" + activity), /Status: ok/);
+  stage("start_temporary_webview");
+  assert.match(
+    await run(
+      adbPath,
+      ["-s", serial, "shell", "am", "start", "-W", "-n", pkg + "/" + activity],
+      45000,
+    ),
+    /Status: ok/,
+  );
 
   stage("connect_only_to_probe_webview");
   const { _android } = await import(
