@@ -17,6 +17,7 @@ import {
   journalDeliveryLabel,
   journalExportPriorWebImage,
 } from "./lib/owned-private-journal-delivery.mjs";
+import { nativeJournalUnboundQuery } from "./lib/owned-native-journal-dormant.mjs";
 
 assert.equal(process.platform, "win32");
 const [revision, digest] = process.argv.slice(2);
@@ -621,22 +622,63 @@ try {
   if (scopedAccess === "windows_journal_session_access") {
     report.phase = "pinned_host_session_termination";
     const departing = await signIn(owner);
+    const { session_id: session } = JSON.parse(
+      Buffer.from(departing.split(".")[1], "base64url").toString("utf8"),
+    );
+    assert.match(session, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
     const admitted = await call(port, "journal", departing, { action: "read" });
     assert.equal(admitted.status, 200);
     await admitted.body?.cancel();
-    const ended = await backend.request("auth", "/logout?scope=local", {
-      method: "POST",
-      headers: { authorization: `Bearer ${departing}`, apikey: backend.anon },
+    await backend.checkJournalArchive(ordinaryJournalExclusions, async (list, ordinary) => {
+      assertOrdinaryJournalFree(list);
+      const ended = await backend.request("auth", "/logout?scope=local", {
+        method: "POST",
+        headers: { authorization: `Bearer ${departing}`, apikey: backend.anon },
+      });
+      assert.ok(ended.ok);
+      await ended.body?.cancel();
+      const denied = await call(port, "journal", departing, { action: "read" });
+      assert.equal(denied.status, 401);
+      assert.equal(await denied.text(), "");
+      assert.equal(
+        await sql(`SELECT EXISTS (SELECT 1 FROM auth.sessions WHERE id = '${session}');`),
+        "f",
+      );
+      report.pinnedHostRejectedTerminatedSession = true;
+
+      report.phase = "restore_snapshot_from_before_session_termination";
+      await baseline.verifyOlderOrdinarySnapshot(ordinary, async (restored) => {
+        const claims = JSON.stringify({
+          sub: owner.id,
+          role: "authenticated",
+          session_id: session,
+        });
+        assert.match(owner.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+        assert.equal(
+          await restored(`SELECT EXISTS (SELECT 1 FROM auth.sessions WHERE id = '${session}' AND user_id = '${owner.id}')
+            AND to_regnamespace('winesnap_native_erasure') IS NULL
+            AND to_regnamespace('winesnap_dev11_control') IS NULL
+            AND to_regnamespace('winesnap_dev11_data') IS NULL;`),
+          "t",
+        );
+        assert.equal(await restored("SELECT count(*) FROM winesnap_local.migrations;"), "42");
+        assert.equal(
+          await restored(`BEGIN READ ONLY;
+            SET LOCAL ROLE authenticated;
+            DO $$ BEGIN PERFORM set_config('request.jwt.claims', '${claims}', true); END $$;
+            SELECT public.windows_journal_session_access('${installation}');
+            ROLLBACK;`),
+          "unavailable",
+        );
+        assert.equal(await restored(nativeJournalUnboundQuery), "f");
+        assert.equal(await restored(`SELECT public.privacy_account_active('${owner.id}');`), "t");
+      });
+      report.restoredEarlierAuthSessionCouldNotOpenNativeJournal = true;
+      report.restoredPartialFenceNotMistakenForEmptyInstallation = true;
     });
-    assert.ok(ended.ok);
-    await ended.body?.cancel();
-    const denied = await call(port, "journal", departing, { action: "read" });
-    assert.equal(denied.status, 401);
-    assert.equal(await denied.text(), "");
     const unchanged = await read();
     assert.equal(unchanged.status, 200);
     assert.deepEqual((await unchanged.json()).state.readings[0].reading, reading);
-    report.pinnedHostRejectedTerminatedSession = true;
   }
 
   report.phase = "rollback_pending_erasure";

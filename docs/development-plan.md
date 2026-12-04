@@ -1222,6 +1222,13 @@ DEV-11 or real measurements.
   passed session denial and exact isolated dormant rollback with
   ordinary writes and erasure retry. No ordinary Auth settings,
   live data, installed runtime or approved dormant pin were changed.
+- **An earlier ordinary backup did not reauthorize the native journal:**
+  [the networkless recovery probe](owned-private-journal.md#ordinary-recovery-with-an-older-auth-session)
+  restored a synthetic session row from before actual sign-out, but
+  not the native binding or private schemas. Journal access remained
+  unavailable and the delivery guard detected the partial SQL fence.
+  Treat resumed native enrollment and ordinary Auth continuity as
+  separate decisions after any future approved recovery.
 - **Deferred test-profile retirement passed:** the [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
   recovered the exact protected profile in a new process after a matched
   WebView2 shutdown and a sealed receipt. It held an unverified profile,

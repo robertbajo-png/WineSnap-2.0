@@ -1121,6 +1121,39 @@ export function isolatedPlanningBackend(
     }
     await removeFixture(containers.find(({ service }) => service === "proxy-target"));
   }
+  async function loadOrdinaryJournalArchive(ordinary) {
+    assert.ok(privateJournal && networkId);
+    assert.ok(Buffer.isBuffer(ordinary) && ordinary.subarray(0, 5).toString() === "PGDMP");
+    const connection = ["-h", "/tmp", "-U", "postgres"];
+    assertOrdinaryJournalFree(
+      await output(["exec", "--interactive", names.db, "pg_restore", "--list"], ordinary),
+    );
+    const roles = await output([
+      "exec",
+      names.db,
+      "pg_dumpall",
+      ...connection,
+      "--roles-only",
+      "--no-role-passwords",
+    ]);
+    await startDatabase("restore", "none");
+    const instance = await inspect(["inspect", names.restore]);
+    assert.ok(sameLabels(instance.Config.Labels) && instance.HostConfig.NetworkMode === "none");
+    await sql(ownedRoleRestoreSql(roles), "restore");
+    await command(
+      [
+        "exec",
+        "--interactive",
+        names.restore,
+        "pg_restore",
+        ...connection,
+        "--exit-on-error",
+        "--single-transaction",
+        "--dbname=postgres",
+      ],
+      ordinary,
+    );
+  }
   async function restoreOrdinaryJournalArchive(owner) {
     assert.ok(privateJournal && networkId);
     assert.match(owner, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
@@ -1132,48 +1165,26 @@ export function isolatedPlanningBackend(
     await command(["stop", "--time", "5", ...writers.map(({ id }) => id)]);
     const manifest = await source("config/owned-windows/backup-manifest.sql");
     const before = validateOwnedManifest(JSON.parse(await sql(manifest)));
-    const connection = ["-h", "/tmp", "-U", "postgres"];
     const ordinary = await command([
       "exec",
       names.db,
       "pg_dump",
-      ...connection,
+      "-h",
+      "/tmp",
+      "-U",
+      "postgres",
       "--format=custom",
       ...ordinaryJournalExclusions,
       "postgres",
     ]);
     try {
-      assertOrdinaryJournalFree(
-        await output(["exec", "--interactive", names.db, "pg_restore", "--list"], ordinary),
-      );
-      const roles = await output([
-        "exec",
-        names.db,
-        "pg_dumpall",
-        ...connection,
-        "--roles-only",
-        "--no-role-passwords",
-      ]);
-      await startDatabase("restore", "none");
-      await sql(ownedRoleRestoreSql(roles), "restore");
-      await command(
-        [
-          "exec",
-          "--interactive",
-          names.restore,
-          "pg_restore",
-          ...connection,
-          "--exit-on-error",
-          "--single-transaction",
-          "--dbname=postgres",
-        ],
-        ordinary,
-      );
+      await loadOrdinaryJournalArchive(ordinary);
       assert.deepEqual(validateOwnedManifest(JSON.parse(await sql(manifest, "restore"))), before);
       assert.equal(
         await sql(
           `SELECT to_regnamespace('winesnap_dev11_control') IS NULL
         AND to_regnamespace('winesnap_dev11_data') IS NULL
+        AND to_regnamespace('winesnap_native_erasure') IS NULL
         AND to_regprocedure('winesnap_local.dev11_account_erasure()') IS NOT NULL;`,
           "restore",
         ),
@@ -1298,6 +1309,16 @@ export function isolatedPlanningBackend(
         },
         checkJournalIngress,
         restoreOrdinaryJournalArchive,
+        async verifyOlderOrdinarySnapshot(ordinary, verify) {
+          assert.ok(!containers.some(({ service }) => service === "restore"));
+          try {
+            await loadOrdinaryJournalArchive(ordinary);
+            await verify((query) => sql(query, "restore"));
+          } finally {
+            const restored = containers.find(({ service }) => service === "restore");
+            if (restored) await removeFixture(restored);
+          }
+        },
       };
     },
     async checkJournalArchive(dumpOptions, verify) {

@@ -1449,6 +1449,33 @@ server session continuity across a real recovery. Keep the new SQL
 and host together for an approved future review; an older RPC is
 not a fallback for the new host.
 
+### Ordinary Recovery With an Older Auth Session
+
+The pinned native host rehearsal took a filtered ordinary PostgreSQL
+snapshot while a disposable owner session was active. Actual GoTrue
+local sign-out removed that exact session from the source database and
+the compiled host denied it. Restoring the earlier snapshot into a
+separate networkless cluster restored the old Auth session row and the
+42-migration ledger, but neither a native binding nor either private
+journal data schema. With that restored caller's claim context the
+surviving journal function returned `unavailable`. The ordinary account
+was still active in the restored database.
+
+The read-only dormant-delivery guard recognized the SQL scaffolding
+left by the snapshot and refused to classify the restored database as
+an empty installation. Do not remove its guards or recreate a binding
+to make the preflight pass. An ordinary archive is not enrollment or
+authority to restore the native vault. Before a separately approved
+recovery can resume real use, require a freshly verified owner session
+and re-establish the reviewed installation and journal recovery state.
+This did not test ordinary JWT revocation in a recovered app, reconcile
+an actual recovered account, or change any installed service.
+
+A separate repeat of the existing guarded dormant web pairing restored
+79 ordinary relations and verified ordinary account erasure with all
+three private schemas absent. That pairing and its approved pin were
+not changed by the older-session test.
+
 ### Native Journal Journey in WebView2
 
 Run the app journey from the local repository:

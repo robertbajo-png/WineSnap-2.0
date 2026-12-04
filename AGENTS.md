@@ -219,6 +219,12 @@ still worked. No older RPC fallback or ordinary Auth change is in
 scope. The staged `69a73dc` host also passed the session check and
 exact isolated dormant rollback; the approved install pin is unchanged.
 See `docs/owned-private-journal.md#server-check-for-ended-journal-sessions`.
+The pinned host also restored an earlier ordinary snapshot in a
+networkless clone after actual fixture sign-out. The old Auth row returned,
+but no private schemas or native binding did. The journal denied the
+restored scope and the delivery guard refused to treat the surviving
+SQL fence as an empty installation. See
+`docs/owned-private-journal.md#ordinary-recovery-with-an-older-auth-session`.
 The retirement rehearsal requires a matching group-exit event before
 sealing a receipt. A new process recovered the closed fixture; missing,
 copied and redirected states did not authorize deletion. A surviving viewer
