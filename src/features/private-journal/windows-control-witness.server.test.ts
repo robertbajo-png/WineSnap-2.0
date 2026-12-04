@@ -258,6 +258,8 @@ describe.skipIf(process.platform !== "win32")("independent Windows journal witne
       ).toBe(403);
       const beforeWithdrawal = reopened.prepareArchiveRestore(owner);
       assert.ok(beforeWithdrawal);
+      expect(reopened.beginMaintenance()).toBeUndefined();
+      expect(reopened.confirm(owner, held.stamp, held.expiresAt)).toBe(true);
       const startEmpty = withdraw === "both opt-outs";
       const disableReadings = { action: "disable", feature: "readings", revision };
       const request = {
@@ -331,6 +333,27 @@ describe.skipIf(process.platform !== "win32")("independent Windows journal witne
         expect(ready.goalChoice.revision).not.toBe(updated.goalChoice.revision);
         expect(ready.readingsChoice.revision).not.toBe(updated.readingsChoice.revision);
       }
+    },
+  );
+
+  it.each(["prune", "publish"] as const)(
+    "retires a held tick if content disappears before %s",
+    (where) => {
+      const f = fixture();
+      const store = f.store(true, f.witness(true));
+      const started = store.beginMaintenance();
+      assert.ok(started);
+      if (where === "publish") expect(store.pruneMaintenance(started)).toBe(0);
+      changeFixtureContent(f.storeDirectory, (db) => {
+        db.exec("DELETE FROM journal WHERE slot = 'content'");
+      });
+      if (where === "prune") expect(store.pruneMaintenance(started)).toBeUndefined();
+      expect(store.passMaintenance(started)).toBe(false);
+      expect(store.prepareArchiveRestore(f.owner)).toBeDefined();
+      expect(store.command(f.owner, { action: "read" })).toMatchObject({
+        status: 200,
+        maintenancePaused: true,
+      });
     },
   );
 

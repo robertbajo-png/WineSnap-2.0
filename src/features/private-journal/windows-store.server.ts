@@ -375,6 +375,14 @@ export function openWindowsJournalStore({
     write("control", control);
   }
 
+  function deferMissingHeldContent(control: Control) {
+    if (!control.held || db.prepare("SELECT 1 FROM journal WHERE slot = 'content'").get())
+      return false;
+    // Let the vault sweep run without holding a journal lease needed by recovery.
+    if (control.attempt) writeHold(control, true);
+    return true;
+  }
+
   try {
     if (db.prepare("PRAGMA journal_mode = WAL").get()?.journal_mode !== "wal")
       throw new Error("Native transaction log unavailable");
@@ -611,8 +619,9 @@ export function openWindowsJournalStore({
     beginMaintenance() {
       return transaction(() => {
         const control = readControl();
+        if (control.erasure || deferMissingHeldContent(control)) return;
         const at = clock();
-        if (control.erasure || (control.attempt && control.attempt.at > at - attemptMs)) return;
+        if (control.attempt && control.attempt.at > at - attemptMs) return;
         control.attempt = { id: randomUUID(), at, pruned: false };
         control.checked = null;
         renew(control);
@@ -622,10 +631,11 @@ export function openWindowsJournalStore({
     },
     pruneMaintenance(id: string) {
       return transaction(() => {
-        const state = load();
+        const control = readControl();
         const at = clock();
-        const attempt = currentAttempt(state.control, id, at);
-        if (!attempt || attempt.pruned) return;
+        const attempt = currentAttempt(control, id, at);
+        if (!attempt || deferMissingHeldContent(control) || attempt.pruned) return;
+        const state = load(false, control);
         const removed = prune(state, at);
         attempt.pruned = true;
         save(state);
@@ -636,7 +646,12 @@ export function openWindowsJournalStore({
       return transaction(() => {
         const control = readControl();
         const at = clock();
-        if (!currentAttempt(control, id, at)?.pruned || !witnessAgrees(control)) return false;
+        if (
+          !currentAttempt(control, id, at)?.pruned ||
+          deferMissingHeldContent(control) ||
+          !witnessAgrees(control)
+        )
+          return false;
         control.attempt = null;
         control.checked = at;
         renew(control);

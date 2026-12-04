@@ -23,10 +23,15 @@ import { nativeJournalUnboundQuery } from "./lib/owned-native-journal-dormant.mj
 assert.equal(process.platform, "win32");
 const [revision, digest, mode] = process.argv.slice(2);
 const verifyRecovery = mode === "--verify-packaged-recovery";
+const verifyEmptyRestart = mode === "--verify-packaged-empty-restart";
 const verifyLifetime = mode === "--verify-packaged-lifetime";
 const verifyDiagnostics = mode === "--verify-packaged-diagnostics";
 const verifyWitness =
-  mode === "--verify-packaged-witness" || verifyRecovery || verifyLifetime || verifyDiagnostics;
+  mode === "--verify-packaged-witness" ||
+  verifyRecovery ||
+  verifyEmptyRestart ||
+  verifyLifetime ||
+  verifyDiagnostics;
 const verifyColdRelease = mode === "--verify-cold-release" || verifyWitness;
 const verifyAdmission = mode === "--verify-host-admission" || verifyColdRelease;
 assert.ok(
@@ -219,6 +224,29 @@ function launch(
     },
     reported: (event) => frames.some((item) => item.event === event),
   };
+}
+
+function addExpiredFixtureArchive(archiveVault, owner) {
+  assert.match(owner, /^[a-f0-9-]{36}$/);
+  native(
+    `
+    $old=[DateTimeOffset]::UtcNow.AddDays(-8)
+    $vault=Open-OwnedJournalVault $env:WSJ_PATH $env:WSJ_INSTALLATION -Native
+    $bytes=$null
+    try {
+      $snapshot=@{version=1; format='owned-windows-native'; installation=$env:WSJ_INSTALLATION
+        owner=$env:WSJ_OWNER; capturedAt=$old.UtcDateTime.ToString('o'); state=@{goal=$null; readings=@()}}
+      $bytes=[Text.Encoding]::UTF8.GetBytes(($snapshot | ConvertTo-Json -Compress -Depth 6))
+      $name=Get-OwnedJournalArchiveName ($old.ToUnixTimeMilliseconds())
+      Write-OwnedJournalCipher (Join-Path $vault.Archives $name) (Protect-OwnedJournalBytes $vault $bytes)
+    } finally {
+      if ($bytes) { [Array]::Clear($bytes,0,$bytes.Length) }
+      Close-OwnedJournalVault $vault
+    }
+  `,
+    archiveVault,
+    { WSJ_OWNER: owner },
+  );
 }
 
 async function signIn(account) {
@@ -1043,6 +1071,101 @@ async function rehearse() {
     }
   }
 
+  async function loseTestContent() {
+    const localFile = join(fixture, "store", "journal-native.sqlite");
+    assert.equal((await realpath(localFile)).toLowerCase(), localFile.toLowerCase());
+    assert.deepEqual(await readdir(dirname(localFile)), [basename(localFile)]);
+    const local = new DatabaseSync(localFile);
+    try {
+      assert.equal(local.prepare("DELETE FROM journal WHERE slot='content'").run().changes, 1);
+      assert.deepEqual(
+        local
+          .prepare("SELECT slot FROM journal")
+          .all()
+          .map(({ slot }) => slot),
+        ["control"],
+      );
+    } finally {
+      local.close();
+    }
+  }
+
+  if (verifyEmptyRestart) {
+    report.phase = "packaged_sweep_while_held_content_is_missing";
+    console.log("DEV11 " + report.phase);
+    assert.equal(await host.close(), 0);
+    host = undefined;
+    const archiveVault = join(fixture, "vault");
+    addExpiredFixtureArchive(archiveVault, owner.id);
+    assert.equal((await readdir(join(archiveVault, "archives"))).length, 2);
+    await loseTestContent();
+    host = launch({ ...options, initialize: false });
+    ({ port } = await host.next((message) => message.event === "ready"));
+    const expiry = await host.next((message) => message.event === "maintenance");
+    assert.equal(expiry.healthPublished, false);
+    assert.equal(expiry.archiveWritten, false);
+    assert.deepEqual(await readdir(join(archiveVault, "archives")), names);
+    report.packagedExpiredArchiveRemovedWithoutJournalHealth = true;
+
+    report.phase = "packaged_authorized_withdrawal_and_empty_restart";
+    console.log("DEV11 " + report.phase);
+    const denied = await call(port, "journal", other, { action: "read" });
+    assert.equal(denied.status, 401);
+    assert.equal(await denied.text(), "");
+    const held = await read();
+    assert.equal(held.status, 200);
+    const redacted = await held.json();
+    assert.equal(redacted.maintenancePaused, true);
+    assert.equal(redacted.state.readingsChoice.enabled, true);
+    assert.deepEqual(redacted.state.readings, []);
+    const withdrawn = await call(port, "journal", token, {
+      action: "disable",
+      feature: "readings",
+      revision: redacted.state.readingsChoice.revision,
+    });
+    assert.equal(withdrawn.status, 200);
+    const afterWithdrawal = await withdrawn.json();
+    assert.equal(afterWithdrawal.maintenancePaused, true);
+    assert.equal(afterWithdrawal.state.goalChoice.enabled, false);
+    assert.equal(afterWithdrawal.state.readingsChoice.enabled, false);
+    assert.deepEqual(afterWithdrawal.state.readings, []);
+    const blockedExport = await call(port, "export", token, {
+      action: "export",
+      goalRevision: afterWithdrawal.state.goalChoice.revision,
+      readingsRevision: afterWithdrawal.state.readingsChoice.revision,
+    });
+    assert.equal(blockedExport.status, 403);
+    assert.equal(await blockedExport.text(), "");
+    assert.deepEqual(await readdir(join(fixture, "exports")), [receipt.file]);
+    host.send("fixture-resume");
+    await host.next((message) => message.event === "fixture-resume");
+    await checkedMaintenance();
+    const restarted = await read();
+    assert.equal(restarted.status, 200);
+    const blank = await restarted.json();
+    assert.equal(blank.maintenancePaused, undefined);
+    assert.equal(blank.state.goalChoice.enabled, false);
+    assert.equal(blank.state.readingsChoice.enabled, false);
+    assert.notEqual(
+      blank.state.readingsChoice.revision,
+      afterWithdrawal.state.readingsChoice.revision,
+    );
+    assert.deepEqual(blank.state.readings, []);
+    const optedIn = await call(port, "journal", token, {
+      action: "enable",
+      feature: "readings",
+      revision: blank.state.readingsChoice.revision,
+      notice: 1,
+    });
+    assert.equal(optedIn.status, 200);
+    assert.equal((await optedIn.json()).state.readingsChoice.enabled, true);
+    assert.equal(await host.close(), 0);
+    host = undefined;
+    await restoreFromArchive(names[0], { goals: 0, readings: 0 });
+    report.packagedOwnerRestartedEmptyWithoutRevivingEarlierBackup = true;
+    return;
+  }
+
   if (scopedAccess === "windows_journal_session_access") {
     report.phase = "pinned_host_session_termination";
     const departing = await signIn(owner);
@@ -1130,22 +1253,7 @@ async function rehearse() {
       await restoreFromArchive(names[0], undefined, { initialize: true });
       report.packagedRestoreRefusedTraversalPeerAndInitialization = true;
       report.phase = "recover_missing_fixture_content_from_sealed_archive";
-      const localFile = join(fixture, "store", "journal-native.sqlite");
-      assert.equal((await realpath(localFile)).toLowerCase(), localFile.toLowerCase());
-      assert.deepEqual(await readdir(dirname(localFile)), [basename(localFile)]);
-      const local = new DatabaseSync(localFile);
-      try {
-        assert.equal(local.prepare("DELETE FROM journal WHERE slot='content'").run().changes, 1);
-        assert.deepEqual(
-          local
-            .prepare("SELECT slot FROM journal")
-            .all()
-            .map(({ slot }) => slot),
-          ["control"],
-        );
-      } finally {
-        local.close();
-      }
+      await loseTestContent();
       await restoreFromArchive(names[0], { goals: 0, readings: 1 });
       report.packagedRestoreRecoveredOnlyFixtureContentWithoutService = true;
       report.phase = "reopened_host_refuses_unsigned_release";
@@ -1371,25 +1479,7 @@ async function rehearse() {
       "t",
     );
     const archiveDir = join(fixture, "vault", "archives");
-    assert.match(owner.id, /^[a-f0-9-]{36}$/);
-    native(
-      `
-      $old=[DateTimeOffset]::UtcNow.AddDays(-8)
-      $vault=Open-OwnedJournalVault $env:WSJ_PATH $env:WSJ_INSTALLATION -Native
-      $bytes=$null
-      try {
-        $snapshot=@{version=1; format='owned-windows-native'; installation=$env:WSJ_INSTALLATION
-          owner='${owner.id}'; capturedAt=$old.UtcDateTime.ToString('o'); state=@{goal=$null; readings=@()}}
-        $bytes=[Text.Encoding]::UTF8.GetBytes(($snapshot | ConvertTo-Json -Compress -Depth 6))
-        $name=Get-OwnedJournalArchiveName ($old.ToUnixTimeMilliseconds())
-        Write-OwnedJournalCipher (Join-Path $vault.Archives $name) (Protect-OwnedJournalBytes $vault $bytes)
-      } finally {
-        if ($bytes) { [Array]::Clear($bytes,0,$bytes.Length) }
-        Close-OwnedJournalVault $vault
-      }
-    `,
-      join(fixture, "vault"),
-    );
+    addExpiredFixtureArchive(join(fixture, "vault"), owner.id);
     assert.equal((await readdir(archiveDir)).length, names.length + 1);
     host = launch({ ...options, initialize: false });
     const closedAccountPort = (await host.next((m) => m.event === "ready")).port;
