@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { lstat, readFile, readdir, realpath, rmdir, unlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { isolatedPlanningBackend } from "./lib/isolated-planning-backend.mjs";
@@ -21,7 +21,8 @@ import { nativeJournalUnboundQuery } from "./lib/owned-native-journal-dormant.mj
 
 assert.equal(process.platform, "win32");
 const [revision, digest, mode] = process.argv.slice(2);
-const verifyColdRelease = mode === "--verify-cold-release";
+const verifyWitness = mode === "--verify-packaged-witness";
+const verifyColdRelease = mode === "--verify-cold-release" || verifyWitness;
 const verifyAdmission = mode === "--verify-host-admission" || verifyColdRelease;
 assert.ok(
   (process.argv.length === 4 || (process.argv.length === 5 && verifyAdmission)) &&
@@ -36,6 +37,8 @@ const bundle = join(out, "dev11-native-host-package-" + revision);
 const id = randomUUID().replaceAll("-", "");
 const fixture = join(out, "dev11-native-host-fixture-" + id);
 const clone = join(out, "dev11-native-host-probe-" + id);
+const witnessPathFor = (control) => join(out, basename(control).replace("-fixture-", "-witness-"));
+const witnessFixture = witnessPathFor(fixture);
 const ps = join(
   homedir(),
   ".cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe",
@@ -71,7 +74,7 @@ const psEnv = Object.fromEntries(
     ),
   ),
 );
-function native(code, path) {
+function native(code, path, extra = {}) {
   execFileSync(
     ps,
     [
@@ -81,7 +84,7 @@ function native(code, path) {
       "$ErrorActionPreference='Stop'; . $env:WSJ_LIB; " + code,
     ],
     {
-      env: { ...psEnv, WSJ_LIB: lib, WSJ_PATH: path, WSJ_INSTALLATION: installation },
+      env: { ...psEnv, WSJ_LIB: lib, WSJ_PATH: path, WSJ_INSTALLATION: installation, ...extra },
       cwd: root,
       windowsHide: true,
       timeout: 15_000,
@@ -114,7 +117,11 @@ const verify = (path) =>
 
 function launch(
   options,
-  { selectedPowerShellDigest = powershellDigest, dotnetDiagnostics = "0" } = {},
+  {
+    selectedPowerShellDigest = powershellDigest,
+    dotnetDiagnostics = "0",
+    witnessRoot = verifyWitness ? witnessFixture : null,
+  } = {},
 ) {
   const child = spawn(
     ps,
@@ -122,6 +129,7 @@ function launch(
       ...argumentsFor(bundle),
       "-FixtureRoot",
       fixture,
+      ...(witnessRoot ? ["-FixtureWitnessRoot", witnessRoot] : []),
       "-NodePath",
       node,
       "-NodeSha256",
@@ -247,6 +255,17 @@ const packageFiles = [
 
 const hostGuardDirectories = ["store", "key", "key/archives", "vault", "vault/archives", "exports"];
 
+function cleanupWitnessFixture(control, otherFiles = []) {
+  return cleanup(witnessPathFor(control), (path, folder) =>
+    folder
+      ? path === "control" || path === "key"
+      : otherFiles.includes(path) ||
+        /^(session\.lock|control\/journal-witness\.sqlite(?:-wal|-shm|-journal)?|key\/(?:witness-key\.dpapi|pending-[a-f0-9]{32}\.sealed))$/.test(
+          path,
+        ),
+  );
+}
+
 function prepareHostGuardControl(control) {
   native(
     `$null=New-OwnedJournalDirectory $env:WSJ_PATH
@@ -255,12 +274,18 @@ function prepareHostGuardControl(control) {
     }`,
     control,
   );
+  if (verifyWitness)
+    native(
+      "$null=New-OwnedJournalDirectory $env:WSJ_PATH\n$null=New-OwnedJournalDirectory (Join-Path $env:WSJ_PATH 'control')\n$null=New-OwnedJournalDirectory (Join-Path $env:WSJ_PATH 'key')",
+      witnessPathFor(control),
+    );
 }
 
-function cleanupHostGuardControl(control, files) {
-  return cleanup(control, (path, isDir) =>
+async function cleanupHostGuardControl(control, files) {
+  await cleanup(control, (path, isDir) =>
     isDir ? hostGuardDirectories.includes(path) : files.includes(path),
   );
+  if (verifyWitness) await cleanupWitnessFixture(control, files);
 }
 
 function assertGuardLaunchRejected(control, manifest, extraEnv = {}) {
@@ -272,6 +297,7 @@ function assertGuardLaunchRejected(control, manifest, extraEnv = {}) {
           ...argumentsFor(clone, sha(manifest)),
           "-FixtureRoot",
           control,
+          ...(verifyWitness ? ["-FixtureWitnessRoot", witnessPathFor(control)] : []),
           "-NodePath",
           node,
           "-NodeSha256",
@@ -334,7 +360,7 @@ async function assertCopyScopeBeforeSession() {
     original +
     `
 function Get-NativeCloudFilesEvidence([string]$Path) {
-  if ([IO.Path]::GetFileName($Path) -ceq 'key') {
+  if ($Path -ieq (Join-Path $env:WINESNAP_FIXTURE_SYNC_ROOT 'key')) {
     [IO.File]::WriteAllText(
       (Join-Path ([IO.Path]::GetDirectoryName($Path)) 'copy-check-reached'),
       $env:WINESNAP_FIXTURE_SYNC_CLASS)
@@ -352,12 +378,20 @@ function Get-NativeCloudFilesEvidence([string]$Path) {
     prepareHostGuardControl(control);
     await writeFile(join(clone, file), script);
     await writeFile(join(clone, "manifest.json"), serialized);
-    for (const scope of ["inside_registered_root", "unknown"]) {
-      assertGuardLaunchRejected(control, serialized, { WINESNAP_FIXTURE_SYNC_CLASS: scope });
-      assert.equal(await readFile(join(control, "copy-check-reached"), "utf8"), scope);
-      await assert.rejects(() => lstat(join(control, "session.lock")), { code: "ENOENT" });
-      assert.deepEqual(await readdir(join(control, "store")), []);
+    const destinations = verifyWitness ? [control, witnessPathFor(control)] : [control];
+    for (const destination of destinations) {
+      for (const scope of ["inside_registered_root", "unknown"]) {
+        assertGuardLaunchRejected(control, serialized, {
+          WINESNAP_FIXTURE_SYNC_CLASS: scope,
+          WINESNAP_FIXTURE_SYNC_ROOT: destination,
+        });
+        assert.equal(await readFile(join(destination, "copy-check-reached"), "utf8"), scope);
+        for (const root of destinations)
+          await assert.rejects(() => lstat(join(root, "session.lock")), { code: "ENOENT" });
+        assert.deepEqual(await readdir(join(control, "store")), []);
+      }
     }
+    if (verifyWitness) report.unverifiedWitnessCopyScopeRefusedBeforeSession = true;
   } finally {
     await writeFile(join(clone, file), original);
     await writeFile(join(clone, "manifest.json"), await readFile(join(bundle, "manifest.json")));
@@ -417,6 +451,8 @@ function Get-NativeJournalLocalDumpView([bool]$Use64BitView, [string[]]$Images) 
 
 try {
   assert.equal(verify(bundle).verified, true);
+  const packageVersion = JSON.parse(await readFile(join(bundle, "manifest.json"), "utf8")).version;
+  assert.equal(packageVersion === 6, verifyWitness);
   const source = new Map([
     ["dev11-native-erasure.sql", "config/owned-windows/dev11-native-erasure.sql"],
     ["lib/owned-private-journal-vault.ps1", "scripts/lib/owned-private-journal-vault.ps1"],
@@ -547,6 +583,42 @@ try {
     intervalMs: 15_000,
     initialize: true,
   };
+  if (verifyWitness) {
+    native(
+      `
+      $null=New-OwnedJournalDirectory $env:WSJ_PATH
+      $null=New-OwnedJournalDirectory (Join-Path $env:WSJ_PATH 'control')
+      Initialize-OwnedJournalWitnessKey (Join-Path $env:WSJ_PATH 'key') $env:WSJ_INSTALLATION $env:WSJ_OWNER
+      `,
+      witnessFixture,
+      { WSJ_OWNER: owner.id },
+    );
+    report.phase = "require_exact_packaged_witness";
+    for (const witnessRoot of [null, fixture]) {
+      const refused = launch(options, { witnessRoot });
+      assert.equal(await refused.close(), 1);
+      assert.equal(refused.reported("ready"), false);
+      assert.deepEqual(await readdir(join(fixture, "store")), []);
+      assert.deepEqual(await readdir(join(witnessFixture, "control")), []);
+    }
+    report.missingOrUnpairedWitnessRefusedBeforeStoreOpened = true;
+    const keyFile = join(witnessFixture, "key", "witness-key.dpapi");
+    const rightKey = await readFile(keyFile);
+    const wrongKey = await readFile(join(fixture, "key", "anchor.dpapi"));
+    try {
+      await writeFile(keyFile, wrongKey);
+      const refused = launch(options);
+      assert.equal(await refused.close(), 1);
+      assert.equal(refused.reported("ready"), false);
+      assert.deepEqual(await readdir(join(fixture, "store")), []);
+      assert.deepEqual(await readdir(join(witnessFixture, "control")), []);
+    } finally {
+      await writeFile(keyFile, rightKey);
+      rightKey.fill(0);
+      wrongKey.fill(0);
+    }
+    report.ordinaryDpapiKeyCannotUnlockWitness = true;
+  }
   report.phase = "runtime_pins_and_diagnostics";
   for (const restrictions of [
     { selectedPowerShellDigest: "0".repeat(64) },
@@ -563,6 +635,7 @@ try {
     const refusedBeforeStore = async () => {
       assert.equal(await launch(options).close(), 1);
       assert.deepEqual(await readdir(join(fixture, "store")), []);
+      if (verifyWitness) assert.deepEqual(await readdir(join(witnessFixture, "control")), []);
       // The launcher leaves the lock file in place, but the next launch must acquire the handle.
       const lock = await lstat(join(fixture, "session.lock"));
       assert.ok(lock.isFile() && lock.size === 0);
@@ -769,6 +842,67 @@ try {
     assert.equal(host.reported("fixture-release"), false);
     report.reopenedHostRefusedReleaseWithoutIndependentControl = true;
     await reopen();
+    if (verifyWitness) {
+      report.phase = "verified_witness_release";
+      host.send("fixture-resume");
+      await host.next((m) => m.event === "fixture-resume");
+      const release = await read();
+      assert.equal(release.status, 200);
+      assert.equal((await release.json()).maintenancePaused, true);
+      await checkedMaintenance();
+      const verified = await read();
+      assert.equal(verified.status, 200);
+      const { state: current } = await verified.json();
+      assert.deepEqual(
+        current.readings.map((item) => item.reading),
+        [reading],
+      );
+      report.reopenedHostRequiredWitnessAndFreshMaintenance = true;
+
+      report.phase = "replay_before_witnessed_withdrawal";
+      const file = join(fixture, "store", "journal-native.sqlite");
+      const checkpoint = async () => {
+        assert.deepEqual(await readdir(dirname(file)), ["journal-native.sqlite"]);
+        return readFile(file);
+      };
+      assert.equal(await host.close(), 0);
+      const earlier = await checkpoint();
+      let withdrawn;
+      try {
+        await reopen();
+        await checkedMaintenance();
+        const withdrawal = await call(port, "journal", token, {
+          action: "disable",
+          feature: "readings",
+          revision: current.readingsChoice.revision,
+        });
+        assert.equal(withdrawal.status, 200);
+        const { state: off } = await withdrawal.json();
+        assert.equal(off.readingsChoice.enabled, false);
+        assert.deepEqual(off.readings, []);
+        assert.equal(await host.close(), 0);
+        withdrawn = await checkpoint();
+        const witnessFile = join(witnessFixture, "control", "journal-witness.sqlite");
+        const beforeReplay = sha(await readFile(witnessFile));
+        await writeFile(file, earlier);
+        const refused = launch({ ...options, initialize: false });
+        assert.equal(await refused.close(), 1);
+        assert.equal(refused.reported("ready"), false);
+        assert.equal(sha(await readFile(witnessFile)), beforeReplay);
+        await writeFile(file, withdrawn);
+        await reopen();
+        const response = await read();
+        assert.equal(response.status, 200);
+        const { maintenancePaused: paused, state: stillOff } = await response.json();
+        assert.equal(paused, true);
+        assert.equal(stillOff.readingsChoice.enabled, false);
+        assert.deepEqual(stillOff.readings, []);
+        report.witnessedWithdrawalSurvivedOlderJournalReplay = true;
+      } finally {
+        earlier.fill(0);
+        withdrawn?.fill(0);
+      }
+    }
   }
 
   report.phase = "rollback_pending_erasure";
@@ -916,6 +1050,10 @@ try {
             name,
           ),
     );
+    if (verifyWitness) {
+      await cleanupWitnessFixture(fixture);
+      report.witnessFixtureCleaned = true;
+    }
     report.windowsFixturesCleaned = true;
   } catch {
     report.windowsFixturesCleaned = false;

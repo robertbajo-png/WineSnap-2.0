@@ -524,6 +524,12 @@ export function openWindowsJournalStore({
 
   return {
     command,
+    verifyWitnessedHold(actor: string) {
+      if (actor !== owner || !witness) return false;
+      assertOpenScope();
+      const control = readControl();
+      return control.held && !control.attempt && witnessAgrees(control, true);
+    },
     confirm(actor: string, stamp: string, until: string | null) {
       if (actor !== owner) return false;
       try {

@@ -65,3 +65,11 @@ function Assert-OwnedNativeJournalStoreScope([string]$Directory) {
     $null = Assert-OwnedJournalPrivate (Join-Path $target $name) $false
   }
 }
+
+function Assert-OwnedNativeJournalWitnessScope([string]$Directory) {
+  $target = Assert-OwnedNativeJournalCopyDirectory $Directory
+  foreach ($name in @('journal-witness.sqlite', 'journal-witness.sqlite-wal', 'journal-witness.sqlite-shm')) {
+    $file = Join-Path $target $name
+    if (Test-Path -LiteralPath $file) { $null = Assert-OwnedJournalPrivate $file $false }
+  }
+}

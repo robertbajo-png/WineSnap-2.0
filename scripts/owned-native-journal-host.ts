@@ -12,6 +12,10 @@ import { z } from "zod";
 import { uuid } from "../src/features/private-journal/domain";
 import { createWindowsJournalArchive } from "../src/features/private-journal/windows-archive.server";
 import {
+  openWindowsControlWitness,
+  type WindowsControlWitness,
+} from "../src/features/private-journal/windows-control-witness.server";
+import {
   journalPowerShellEnvironment,
   nativeJournalLaunchRestricted,
 } from "../src/features/private-journal/windows-diagnostics.server";
@@ -62,6 +66,7 @@ const fromLauncher = (key: string) => {
 const reply = (data: object) => process.stdout.write(JSON.stringify(data) + "\n");
 let server: Server | undefined;
 let store: WindowsJournalStore | undefined;
+let witness: WindowsControlWitness | undefined;
 let stopMaintenance: (() => Promise<void>) | undefined;
 
 try {
@@ -79,11 +84,14 @@ try {
   )
     throw refuse();
   const root = fromLauncher("WINESNAP_NATIVE_HOST_FIXTURE_ROOT");
+  const witnessRoot = fromLauncher("WINESNAP_NATIVE_HOST_WITNESS_ROOT");
   const ps = fromLauncher("WINESNAP_NATIVE_HOST_POWERSHELL");
   const packageRoot = dirname(fileURLToPath(import.meta.url));
   if (
     !/^dev11-native-host-fixture-[a-f0-9]{32}$/.test(basename(root)) ||
-    dirname(root).toLowerCase() !== dirname(packageRoot).toLowerCase()
+    dirname(root).toLowerCase() !== dirname(packageRoot).toLowerCase() ||
+    dirname(witnessRoot).toLowerCase() !== dirname(root).toLowerCase() ||
+    basename(witnessRoot) !== basename(root).replace("-fixture-", "-witness-")
   )
     throw refuse();
   createRequire(import.meta.url)(join(packageRoot, "journal-wer.node"));
@@ -116,6 +124,8 @@ try {
     const vaultRoot = join(root, "vault");
     const keyRoot = join(root, "key");
     const exportRoot = join(root, "exports");
+    const witnessDirectory = join(witnessRoot, "control");
+    const witnessKeyRoot = join(witnessRoot, "key");
     const library = join(packageRoot, "lib", "owned-private-journal-vault.ps1");
     const werLibrary = join(packageRoot, "lib", "owned-native-journal-wer.ps1");
     const copyLibrary = join(packageRoot, "lib", "owned-native-journal-copy-scope.ps1");
@@ -139,6 +149,7 @@ try {
             WSJ_PATH: path,
             WSJ_FOLDER: folder ? "yes" : "no",
             WSJ_INSTALLATION: installation,
+            WSJ_OWNER: owner,
           },
           windowsHide: true,
           stdio: ["ignore", "pipe", "ignore"],
@@ -147,7 +158,11 @@ try {
         },
       );
     const verifyPath = (path: string, folder: boolean) => {
-      if (path !== directory && path !== exportRoot && (folder || dirname(path) !== directory))
+      if (
+        folder
+          ? ![directory, exportRoot, witnessDirectory].includes(path)
+          : ![directory, witnessDirectory].includes(dirname(path))
+      )
         throw refuse();
       native(
         "if ($env:WSJ_FOLDER -eq 'yes') { $null=Assert-OwnedNativeJournalCopyDirectory $env:WSJ_PATH } else { $null=Assert-OwnedJournalPrivate $env:WSJ_PATH $false }",
@@ -155,6 +170,34 @@ try {
         folder,
       );
     };
+    const witnessKey = native(
+      [
+        "if (-not [Console]::IsOutputRedirected) { exit 1 }",
+        "$null=Assert-OwnedNativeJournalCopyDirectory $env:WSJ_PATH",
+        "$key=Read-OwnedJournalWitnessKey $env:WSJ_PATH $env:WSJ_INSTALLATION $env:WSJ_OWNER",
+        "try { [Console]::OpenStandardOutput().Write($key,0,$key.Length) }",
+        "finally { [Array]::Clear($key,0,$key.Length) }",
+      ].join("\n"),
+      witnessKeyRoot,
+      true,
+    );
+    try {
+      witness = openWindowsControlWitness({
+        directory: witnessDirectory,
+        installation,
+        owner,
+        key: witnessKey,
+        verifyPath,
+        verifyWitnessScope(path) {
+          if (path !== witnessDirectory) return false;
+          native("Assert-OwnedNativeJournalWitnessScope $env:WSJ_PATH", path, true);
+          return true;
+        },
+        initialize: options.initialize,
+      });
+    } finally {
+      witnessKey.fill(0);
+    }
     const sealed = native(
       `
       if (-not [Console]::IsOutputRedirected) { exit 1 }
@@ -174,6 +217,7 @@ try {
         installation,
         key: sealed,
         verifyPath,
+        witness,
         verifyStoreScope(path) {
           if (path !== directory) throw refuse();
           native("Assert-OwnedNativeJournalStoreScope $env:WSJ_PATH", path, true);
@@ -188,6 +232,7 @@ try {
       !confirmed ||
       confirmed.state !== admission.state ||
       confirmed.operation !== admission.operation ||
+      !store.verifyWitnessedHold(owner) ||
       (admission.state === "erasing" && store.erasureState(owner)?.id !== admission.operation)
     )
       throw refuse();
@@ -251,6 +296,15 @@ try {
         if ((await commands.fixtureHostAdmission())?.state !== "active" || !store.setHold(false))
           throw refuse();
         reply({ event: "fixture-release" });
+      } else if (line === '{"action":"fixture-resume"}') {
+        if (
+          options.initialize ||
+          (await commands.fixtureHostAdmission())?.state !== "active" ||
+          !store.setHold(true) ||
+          !(await store.releaseColdHold(owner))
+        )
+          throw refuse();
+        reply({ event: "fixture-resume" });
       } else throw refuse();
     }
   } finally {
@@ -273,5 +327,6 @@ try {
   }
   await stopMaintenance?.();
   store?.close();
+  witness?.close();
   if (!process.exitCode) reply({ event: "stopped" });
 }

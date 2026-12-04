@@ -90,6 +90,34 @@ function Get-OwnedJournalBinding([string]$Installation, [switch]$Native) {
   return ,$script:JournalUtf8.GetBytes($prefix + $Installation)
 }
 
+function Get-OwnedJournalWitnessBinding([string]$Installation, [string]$Owner) {
+  $id = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+  if ($Installation -cnotmatch $id -or $Owner -cnotmatch $id) { throw 'Invalid witness key binding.' }
+  return ,$script:JournalUtf8.GetBytes('WineSnap:DEV-11:NativeControlWitness:v1:' + $Installation + ':' + $Owner)
+}
+
+function Initialize-OwnedJournalWitnessKey([string]$Root, [string]$Installation, [string]$Owner) {
+  $binding = Get-OwnedJournalWitnessBinding $Installation $Owner
+  $directory = New-OwnedJournalDirectory $Root
+  $key = [Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+  try {
+    $sealed = [Security.Cryptography.ProtectedData]::Protect($key, $binding, 'CurrentUser')
+    Write-OwnedJournalCipher (Join-Path $directory 'witness-key.dpapi') $sealed
+  } finally { [Array]::Clear($key, 0, $key.Length) }
+}
+
+function Read-OwnedJournalWitnessKey([string]$Root, [string]$Installation, [string]$Owner) {
+  $binding = Get-OwnedJournalWitnessBinding $Installation $Owner
+  $directory = Assert-OwnedJournalPrivate $Root $true
+  $sealed = Read-OwnedJournalFile (Join-Path $directory 'witness-key.dpapi') 4096
+  $key = [Security.Cryptography.ProtectedData]::Unprotect($sealed, $binding, 'CurrentUser')
+  if ($key.Length -ne 32) {
+    [Array]::Clear($key, 0, $key.Length)
+    throw 'Invalid witness key.'
+  }
+  return ,$key
+}
+
 function Write-OwnedJournalAnchor($Vault, [long]$Observed, [bool]$Replace) {
   $plain = [byte[]]::new(40)
   try {

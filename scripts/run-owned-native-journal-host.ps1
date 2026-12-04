@@ -3,6 +3,7 @@ param(
   [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ManifestSha256,
   [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Revision,
   [string]$FixtureRoot,
+  [string]$FixtureWitnessRoot,
   [string]$NodePath,
   [string]$NodeSha256,
   [string]$PowerShellSha256
@@ -41,6 +42,13 @@ function Check-Inventory([string]$Path,[string[]]$Names) {
   if (Compare-Object -CaseSensitive -ReferenceObject $Names -DifferenceObject $entries) { throw 'Unexpected native package item.' }
 }
 
+function Lock-HostSession([string]$Directory) {
+  $entry = Join-Path $Directory 'session.lock'
+  if ([IO.File]::Exists($entry)) { $null = Assert-OwnedJournalPrivate $entry $false }
+  $handles.Add([IO.File]::Open($entry,'OpenOrCreate','ReadWrite','None'))
+  $null = Assert-OwnedJournalPrivate $entry $false
+}
+
 try {
   $out = Assert-OwnedJournalPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist')
   $package = Assert-OwnedJournalPrivate $Bundle $true
@@ -54,7 +62,7 @@ try {
   if ($spec.Count -ne 3 -or $spec.revision -cne $Revision) { throw 'Native package manifest refused.' }
   $items = @('manifest.json','dev11-native-erasure.sql','host.mjs','lib','run-owned-native-journal-archive.ps1')
   $libs = @('owned-private-journal-vault.ps1')
-  $files = if ($spec.version -eq 5 -or ($spec.version -in @(3,4) -and -not $FixtureRoot)) {
+  $files = if ($spec.version -in @(5,6) -or ($spec.version -in @(3,4) -and -not $FixtureRoot)) {
     $items += 'journal-wer.node'
     $libs += @('owned-native-journal-copy-scope.ps1','owned-native-journal-wer.ps1')
     $copyCheckedFiles
@@ -75,6 +83,7 @@ try {
     $file = Lock-HostFile (Join-Path $package $item.path) 2MB
     if ((HostDigest $file) -cne $item.sha256) { throw 'Native package file changed.' }
   }
+  if ($FixtureWitnessRoot -and (-not $FixtureRoot -or $spec.version -ne 6)) { exit 1 }
   if (-not $FixtureRoot) {
     @{verified=$true; revision=$Revision; files=$files.Length; installed=$false} | ConvertTo-Json -Compress
     exit 0
@@ -84,6 +93,13 @@ try {
     $env:DOTNET_EnableDiagnostics -cne '0' -or $env:POWERSHELL_TELEMETRY_OPTOUT -cne '1') { exit 1 }
   $root = Assert-OwnedJournalPrivate $FixtureRoot $true
   if ([IO.Path]::GetDirectoryName($root) -ine $out -or [IO.Path]::GetFileName($root) -cnotmatch '^dev11-native-host-fixture-[a-f0-9]{32}$') { exit 1 }
+  $witness = $null
+  if ($spec.version -eq 6) {
+    if (-not $FixtureWitnessRoot) { exit 1 }
+    $witness = Assert-OwnedJournalPrivate $FixtureWitnessRoot $true
+    $expectedWitness = Join-Path $out ([IO.Path]::GetFileName($root) -creplace '-fixture-', '-witness-')
+    if ($witness -ine $expectedWitness) { exit 1 }
+  }
   $node = Lock-HostExecutable $NodePath 'node.exe' $NodeSha256
   $powershell = Lock-HostExecutable ([Environment]::ProcessPath) 'pwsh.exe' $PowerShellSha256
   . (Join-Path $package 'lib/owned-native-journal-wer.ps1')
@@ -92,10 +108,13 @@ try {
   foreach ($relative in @('.', 'store', 'key', 'key/archives', 'vault', 'vault/archives', 'exports')) {
     $null = Assert-OwnedNativeJournalCopyDirectory (Join-Path $root $relative)
   }
-  $entryLock = Join-Path $root 'session.lock'
-  if ([IO.File]::Exists($entryLock)) { $null = Assert-OwnedJournalPrivate $entryLock $false }
-  $handles.Add([IO.File]::Open($entryLock,'OpenOrCreate','ReadWrite','None'))
-  $null = Assert-OwnedJournalPrivate $entryLock $false
+  if ($witness) {
+    foreach ($relative in @('.', 'control', 'key')) {
+      $null = Assert-OwnedNativeJournalCopyDirectory (Join-Path $witness $relative)
+    }
+    Lock-HostSession $witness
+  }
+  Lock-HostSession $root
   $start = [Diagnostics.ProcessStartInfo]::new($node)
   $start.UseShellExecute = $false; $start.CreateNoWindow = $true
   $start.WorkingDirectory = $package
@@ -106,6 +125,7 @@ try {
     if ($value) { $start.Environment[$name] = $value }
   }
   $start.Environment['WINESNAP_NATIVE_HOST_FIXTURE_ROOT'] = $root
+  if ($witness) { $start.Environment['WINESNAP_NATIVE_HOST_WITNESS_ROOT'] = $witness }
   $start.Environment['WINESNAP_NATIVE_HOST_POWERSHELL'] = $powershell
   $start.ArgumentList.Add((Join-Path $package 'host.mjs'))
   $child = [Diagnostics.Process]::Start($start)
