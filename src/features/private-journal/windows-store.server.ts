@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
@@ -15,6 +15,13 @@ import {
   uuid,
   type JournalState,
 } from "./domain";
+import type { WindowsControlWitness } from "./windows-control-witness.server";
+import {
+  assertNativePath,
+  nativeIdentity,
+  overlappingNativeDirectories,
+  requireNativeIdentity,
+} from "./windows-store-path.server";
 
 const hour = 3_600_000;
 const holdMs = 75 * 60_000;
@@ -29,6 +36,7 @@ const choice = z.strictObject({
 });
 const controlSchema = z.strictObject({
   stamp: uuid,
+  witnessRevision: uuid.nullable().default(null),
   goal: choice,
   readings: choice,
   goalSaved: z.boolean(),
@@ -132,35 +140,6 @@ function summary({ control, content }: State, redact: boolean, version: number) 
   });
 }
 
-function assertNativePath(path: string) {
-  if (
-    !/^[a-z]:\\/i.test(path) ||
-    path.slice(2).includes(":") ||
-    /(?:^|\\)onedrive[^\\]*(?:\\|$)/i.test(path)
-  )
-    throw new Error("Native journal requires a local protected directory");
-  if (
-    existsSync(path) &&
-    (lstatSync(path).isSymbolicLink() ||
-      realpathSync.native(path).toLowerCase() !== path.toLowerCase())
-  )
-    throw new Error("Native journal path was redirected");
-}
-
-function nativeIdentity(path: string, directory: boolean) {
-  assertNativePath(path);
-  const stat = lstatSync(path, { bigint: true });
-  if (!(directory ? stat.isDirectory() : stat.isFile()) || stat.ino === 0n)
-    throw new Error("Native journal file identity unavailable");
-  return { path, directory, device: stat.dev, inode: stat.ino };
-}
-
-function requireNativeIdentity(expected: ReturnType<typeof nativeIdentity>) {
-  const actual = nativeIdentity(expected.path, expected.directory);
-  if (actual.device !== expected.device || actual.inode !== expected.inode)
-    throw new Error("Native journal file identity changed");
-}
-
 export function openWindowsJournalStore({
   directory,
   installation,
@@ -168,6 +147,7 @@ export function openWindowsJournalStore({
   key,
   verifyPath,
   verifyStoreScope,
+  witness,
   initialize = false,
   now = Date.now,
   noticeVersion = journalConsentVersion,
@@ -179,6 +159,16 @@ export function openWindowsJournalStore({
   // The host adapter verifies startup paths and then the open store's ACL and copy scope.
   verifyPath: (path: string, directory: boolean) => void;
   verifyStoreScope: (directory: string) => void;
+  witness?: Pick<
+    WindowsControlWitness,
+    | "directory"
+    | "installation"
+    | "owner"
+    | "isUnenrolled"
+    | "isCurrent"
+    | "prepare"
+    | "confirmCommitted"
+  >;
   initialize?: boolean;
   now?: () => number;
   // The host uses the compiled notice; synthetic fixtures can exercise a version change.
@@ -195,6 +185,15 @@ export function openWindowsJournalStore({
   ]);
   if (!/^[a-z]:\\/i.test(directory)) throw new Error("Absolute native journal directory required");
   const root = resolve(directory);
+  if (
+    witness &&
+    (witness.owner !== owner ||
+      witness.installation !== installation ||
+      overlappingNativeDirectories(root, witness.directory))
+  )
+    throw new Error("Native journal witness binding invalid");
+  if (initialize && witness && !witness.isUnenrolled())
+    throw new Error("Native journal witness already bound");
   const filename = join(root, "journal-native.sqlite");
   const storeFiles = [filename, `${filename}-wal`, `${filename}-shm`];
   const rollbackFile = `${filename}-journal`;
@@ -241,6 +240,7 @@ export function openWindowsJournalStore({
           control.readings,
           control.permits,
           control.erasure,
+          ...(control.witnessRevision ? [control.witnessRevision] : []),
         ]),
       )
       .digest("hex");
@@ -306,21 +306,53 @@ export function openWindowsJournalStore({
     }
   }
 
-  function transaction<T>(work: () => T, verify = assertOpenScope): T {
+  function transaction<T>(work: () => T, verify = assertOpenScope, creating = false): T {
     verify();
     db.exec("BEGIN IMMEDIATE");
     try {
+      const previous = witness && !creating ? controlAuthority(readControl()) : null;
       const result = work();
       verify();
+      let prepared: string | undefined;
+      if (witness) {
+        const next = readControl();
+        if (controlAuthority(next) !== previous) {
+          next.witnessRevision = randomUUID();
+          prepared = controlAuthority(next);
+          write("control", next);
+          // Invalidate the previous proof durably before any SQLite commit.
+          witness.prepare(previous, prepared);
+          verify();
+        }
+      }
       db.exec("COMMIT");
+      if (prepared && witness?.confirmCommitted(prepared) !== true)
+        throw new Error("Native journal continuity was not confirmed");
       return result;
     } catch (error) {
-      db.exec("ROLLBACK");
+      if (db.isTransaction) db.exec("ROLLBACK");
       throw error;
     }
   }
 
-  const readControl = () => controlSchema.parse(read("control"));
+  const readControl = () => {
+    const control = controlSchema.parse(read("control"));
+    if (Boolean(control.witnessRevision) !== Boolean(witness))
+      throw new Error("Native journal witness binding invalid");
+    return control;
+  };
+  function witnessAgrees(control: Control, settleCommitted = false) {
+    if (!witness) return true;
+    try {
+      const expected = controlAuthority(control);
+      return (
+        (settleCommitted ? witness.confirmCommitted(expected) : witness.isCurrent(expected)) ===
+        true
+      );
+    } catch {
+      return false;
+    }
+  }
   function load(recoverMissingContent = false, control = readControl()): State {
     const raw = read("content");
     const content = recoverMissingContent && raw === undefined ? empty() : contentSchema.parse(raw);
@@ -346,30 +378,35 @@ export function openWindowsJournalStore({
     if (db.prepare("PRAGMA journal_mode = WAL").get()?.journal_mode !== "wal")
       throw new Error("Native transaction log unavailable");
     db.exec("PRAGMA synchronous = FULL; PRAGMA temp_store = MEMORY; PRAGMA trusted_schema = OFF;");
-    transaction(() => {
-      if (initialize) {
-        db.exec(
-          "CREATE TABLE journal (slot TEXT PRIMARY KEY CHECK(slot IN ('control','content')), envelope BLOB NOT NULL) STRICT",
-        );
-        save({
-          control: {
-            stamp: randomUUID(),
-            goal: newChoice(),
-            readings: newChoice(),
-            goalSaved: false,
-            permits: [],
-            held: true,
-            checked: null,
-            attempt: null,
-            erasure: null,
-          },
-          content: empty(),
-        });
-      } else {
-        // A restart is not evidence that the prior access window is safe to resume.
-        writeHold(readControl(), true);
-      }
-    }, assertStartupIdentity);
+    transaction(
+      () => {
+        if (initialize) {
+          db.exec(
+            "CREATE TABLE journal (slot TEXT PRIMARY KEY CHECK(slot IN ('control','content')), envelope BLOB NOT NULL) STRICT",
+          );
+          save({
+            control: {
+              stamp: randomUUID(),
+              witnessRevision: witness ? randomUUID() : null,
+              goal: newChoice(),
+              readings: newChoice(),
+              goalSaved: false,
+              permits: [],
+              held: true,
+              checked: null,
+              attempt: null,
+              erasure: null,
+            },
+            content: empty(),
+          });
+        } else {
+          // A restart is not evidence that the prior access window is safe to resume.
+          writeHold(readControl(), true);
+        }
+      },
+      assertStartupIdentity,
+      initialize,
+    );
     for (const file of storeFiles) verifyPath(file, false);
     boundFiles = storeFiles.map((file) => nativeIdentity(file, false));
     assertOpenScope();
@@ -387,6 +424,7 @@ export function openWindowsJournalStore({
     return transaction<CommandResult>(() => {
       const state = load();
       const { control, content } = state;
+      if (!witnessAgrees(control)) throw new Error("Native journal continuity unavailable");
       if (control.erasure) return { status: 403 };
       const at = clock();
       const deadline = coldContinuityRequired ? null : expiry(control, at);
@@ -497,6 +535,7 @@ export function openWindowsJournalStore({
       const at = clock();
       return (
         !control.erasure &&
+        witnessAgrees(control) &&
         stamp === control.stamp &&
         (until === null ||
           (!coldContinuityRequired && expiry(control, at) !== null && Date.parse(until) > at))
@@ -505,22 +544,24 @@ export function openWindowsJournalStore({
     setHold(held: boolean) {
       return transaction(() => {
         const control = readControl();
-        if (control.erasure || (!held && coldContinuityRequired)) return false;
+        if (control.erasure || (!held && (coldContinuityRequired || !witnessAgrees(control))))
+          return false;
         if (held || control.held !== held) writeHold(control, held);
         return true;
       });
     },
     async releaseColdHold(
       actor: string,
-      verifyCurrentControl: (authorityDigest: string) => boolean | Promise<boolean>,
+      verifyCurrentControl?: (authorityDigest: string) => boolean | Promise<boolean>,
     ) {
-      if (actor !== owner || !coldContinuityRequired) return false;
+      if (actor !== owner || !coldContinuityRequired || (!verifyCurrentControl && !witness))
+        return false;
       assertOpenScope();
       const control = readControl();
       if (!restoreHeld(control)) return false;
       const authority = controlAuthority(control);
       try {
-        if ((await verifyCurrentControl(authority)) !== true) return false;
+        if (verifyCurrentControl && (await verifyCurrentControl(authority)) !== true) return false;
       } catch {
         return false;
       }
@@ -530,7 +571,8 @@ export function openWindowsJournalStore({
           !coldContinuityRequired ||
           !restoreHeld(current) ||
           current.stamp !== control.stamp ||
-          controlAuthority(current) !== authority
+          controlAuthority(current) !== authority ||
+          !witnessAgrees(current, true)
         )
           return false;
         writeHold(current, false);
@@ -567,7 +609,7 @@ export function openWindowsJournalStore({
       return transaction(() => {
         const control = readControl();
         const at = clock();
-        if (!currentAttempt(control, id, at)?.pruned) return false;
+        if (!currentAttempt(control, id, at)?.pruned || !witnessAgrees(control)) return false;
         control.attempt = null;
         control.checked = at;
         renew(control);
@@ -582,7 +624,7 @@ export function openWindowsJournalStore({
         const at = clock();
         if (!currentAttempt(control, attempt, at)?.pruned) return;
         // A held store can retire data, but cannot create a new copy of it.
-        if (control.held || coldContinuityRequired) return null;
+        if (control.held || coldContinuityRequired || !witnessAgrees(control)) return null;
         const state = load(false, control);
         if (prune(state, at)) save(state);
         return archiveSchema.parse({
@@ -600,7 +642,7 @@ export function openWindowsJournalStore({
       if (actor !== owner) return;
       assertOpenScope();
       const control = readControl();
-      if (!restoreHeld(control)) return;
+      if (!restoreHeld(control) || !witnessAgrees(control, true)) return;
       const anchor = Object.freeze({ stamp: control.stamp, authority: controlAuthority(control) });
       restoreAnchors.add(anchor);
       return anchor;
@@ -622,6 +664,7 @@ export function openWindowsJournalStore({
         const captured = Date.parse(archive.data.capturedAt);
         if (
           !restoreHeld(control) ||
+          !witnessAgrees(control) ||
           control.stamp !== anchor.stamp ||
           controlAuthority(control) !== anchor.authority ||
           captured > at ||
@@ -682,6 +725,7 @@ export function openWindowsJournalStore({
       if (actor !== owner) return;
       return transaction(() => {
         const control = readControl();
+        if (!witnessAgrees(control)) return;
         if (!control.erasure) {
           control.erasure = { id: randomUUID(), purged: false, acknowledged: false };
           control.held = true;
@@ -696,13 +740,14 @@ export function openWindowsJournalStore({
     erasureState(actor: string) {
       if (actor !== owner) return;
       assertOpenScope();
-      return readControl().erasure ?? undefined;
+      const control = readControl();
+      return control.erasure && witnessAgrees(control, true) ? control.erasure : undefined;
     },
     purgeErasure(actor: string, id: string) {
       if (actor !== owner) return false;
       return transaction(() => {
         const control = readControl();
-        if (control.erasure?.id !== id) return false;
+        if (control.erasure?.id !== id || !witnessAgrees(control)) return false;
         if (!control.erasure.purged) {
           control.erasure.purged = true;
           control.goal = newChoice();
@@ -720,7 +765,7 @@ export function openWindowsJournalStore({
       return transaction(() => {
         const control = readControl();
         const operation = control.erasure;
-        if (operation?.id !== id || !operation.purged) return false;
+        if (operation?.id !== id || !operation.purged || !witnessAgrees(control)) return false;
         if (!operation.acknowledged) {
           operation.acknowledged = true;
           write("control", control);

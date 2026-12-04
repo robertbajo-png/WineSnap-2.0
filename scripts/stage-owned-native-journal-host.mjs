@@ -60,10 +60,12 @@ const sources = [
     "handler.server",
     "notice",
     "windows-archive.server",
+    "windows-control-witness.server",
     "windows-diagnostics.server",
     "windows-erasure.server",
     "windows-runtime.server",
     "windows-scheduler.server",
+    "windows-store-path.server",
     "windows-store.server",
   ].map((name) => `src/features/private-journal/${name}.ts`),
 ];
