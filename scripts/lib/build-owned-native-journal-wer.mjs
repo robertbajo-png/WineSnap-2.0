@@ -144,7 +144,8 @@ export async function buildPinnedJournalWer(source, directory) {
       "/LD",
       "/TP",
       "/DNAPI_VERSION=8",
-      "/D_WIN32_WINNT=0x0600",
+      "/D_WIN32_WINNT=0x0A00",
+      "/DNTDDI_VERSION=NTDDI_WIN10_RS2",
       "/I" + join(scratch, headerRoot),
       "/Fo" + join(scratch, "journal-wer.obj"),
       input,
@@ -157,6 +158,7 @@ export async function buildPinnedJournalWer(source, directory) {
       "/guard:cf",
       join(scratch, "node.lib"),
       "kernel32.lib",
+      "advapi32.lib",
     ],
     {
       ...env,

@@ -94,7 +94,10 @@ try {
     basename(witnessRoot) !== basename(root).replace("-fixture-", "-witness-")
   )
     throw refuse();
-  createRequire(import.meta.url)(join(packageRoot, "journal-wer.node"));
+  const nativeScope = createRequire(import.meta.url)(join(packageRoot, "journal-wer.node")) as {
+    verifyWitnessScope: (directory: string) => boolean;
+  };
+  if (typeof nativeScope.verifyWitnessScope !== "function") throw refuse();
   process.stdout.write("winesnap-native-wer-ready-v1\n");
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   try {
@@ -182,6 +185,7 @@ try {
       true,
     );
     try {
+      native("Assert-OwnedNativeJournalWitnessScope $env:WSJ_PATH", witnessDirectory, true);
       witness = openWindowsControlWitness({
         directory: witnessDirectory,
         installation,
@@ -189,9 +193,7 @@ try {
         key: witnessKey,
         verifyPath,
         verifyWitnessScope(path) {
-          if (path !== witnessDirectory) return false;
-          native("Assert-OwnedNativeJournalWitnessScope $env:WSJ_PATH", path, true);
-          return true;
+          return path === witnessDirectory && nativeScope.verifyWitnessScope(path) === true;
         },
         initialize: options.initialize,
       });

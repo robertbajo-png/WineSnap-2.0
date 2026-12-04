@@ -706,12 +706,14 @@ try {
   const fresh = await read();
   assert.equal(fresh.status, 200);
   const { state: before } = await fresh.json();
+  const enableStarted = Date.now();
   const enabled = await call(port, "journal", token, {
     action: "enable",
     feature: "readings",
     revision: before.readingsChoice.revision,
     notice: 1,
   });
+  if (verifyWitness) report.witnessedEnableMs = Date.now() - enableStarted;
   assert.equal(enabled.status, 200);
   const { state } = await enabled.json();
   // The recurring fixture tick holds reads and writes until its checked archive step completes.
@@ -916,6 +918,35 @@ try {
         earlier.fill(0);
         withdrawn?.fill(0);
       }
+      report.phase = "witness_scope_loss_while_open";
+      const setWitnessInheritance = (inherit) =>
+        native(
+          `
+          $item = Get-Item -LiteralPath (Assert-OwnedJournalPrivate $env:WSJ_PATH $true) -Force
+          $acl = Get-Acl -LiteralPath $item.FullName
+          $system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+          $inheritable = [Security.AccessControl.FileSystemAccessRule]::new($system, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+          $direct = [Security.AccessControl.FileSystemAccessRule]::new($system, 'FullControl', 'Allow')
+          ${inherit ? "$acl.RemoveAccessRuleSpecific($direct); $acl.AddAccessRule($inheritable)" : "$acl.RemoveAccessRuleSpecific($inheritable); $acl.AddAccessRule($direct)"}
+          [IO.FileSystemAclExtensions]::SetAccessControl($item, $acl)
+          `,
+          join(witnessFixture, "control"),
+        );
+      try {
+        setWitnessInheritance(false);
+        const denied = await read();
+        assert.equal(denied.status, 503);
+        assert.equal(await denied.text(), "");
+      } finally {
+        setWitnessInheritance(true);
+      }
+      assert.equal((await read()).status, 503);
+      assert.equal(await host.close(), 0);
+      await reopen();
+      const reverified = await read();
+      assert.equal(reverified.status, 200);
+      assert.equal((await reverified.json()).maintenancePaused, true);
+      report.lateWitnessScopeLossRefusedUntilVerifiedReopen = true;
     }
   }
 
