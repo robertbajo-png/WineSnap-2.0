@@ -249,6 +249,12 @@ Verified cold release can then create an empty encrypted slot without
 reading an archive. Fresh choices could not revive the older test
 archive. Do not equate this with proof of recovery after a whole-host
 restore or an approved native installation.
+The [held maintenance rehearsal](docs/owned-private-journal.md#held-maintenance-with-missing-content)
+passed with exact package `991c0fe`, real synthetic Auth and 42
+disposable migrations. Expired archive cleanup did not publish journal
+health or block withdrawal while content was missing. A fresh empty
+start required new maintenance; the old archive restored no values.
+No install, activation or pin change.
 Version 6 of the staged test package requires a paired witness and its
 own purpose-bound DPAPI key. The 42-migration rehearsal refused a replayed
 journal before listening and kept the confirmed withdrawal on the

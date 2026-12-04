@@ -901,6 +901,44 @@ standalone runtime and client budget passed. This does not qualify a
 real independent witness or a whole-host restore. The installed app
 stays dormant and the `020f490` installer selection is unchanged.
 
+#### Held Maintenance With Missing Content
+
+The Windows maintenance loop does not reserve a journal attempt while
+a held store has no content slot. If the slot disappears after beginning
+an attempt, pruning or final confirmation clears that attempt without
+recording a successful tick. It does not create a replacement slot or
+release the hold. Expired-file cleanup in the separate encrypted vault
+can still run. With an already held, missing slot, an ordinary
+maintenance retry does not change the stamp on a previously verified
+redacted read or reserve a lease that would prevent a restore.
+
+The Windows store tests reproduced the unwanted attempt and confirmed
+that a missing slot does not block a verified withdrawal or recovery.
+They also verified that content loss after pruning cannot publish
+maintenance health. The separate encrypted continuity exercise still
+passed both restart choices, renewed opt-in without restoring withdrawn
+values, interruption recovery and disposable cleanup.
+
+The exact seven-file version-6 package also passed the focused rehearsal
+with 42 disposable migrations:
+
+```powershell
+node scripts/check-isolated-native-host.mjs 991c0fe089419d372860ed56f39da824f403e162 6235aa4745eeb9db53484b1e9745583ba1eca124c9be9d50d112f99c7a97572b --verify-packaged-empty-restart
+```
+
+The actual scheduled worker removed an expired sealed test archive
+without writing another or publishing journal health while content was
+missing. With real synthetic GoTrue sessions, a peer received no
+journal response body and the owner could withdraw without exporting.
+The test host resumed empty, required fresh checked maintenance and
+left both choices off. After a new readings opt-in, one-shot recovery
+reopened no listener and recovered zero older values. The test cleaned
+up its witness, Windows files and disposable backend. Typecheck, lint
+(two existing warnings), 2,519 tests, synthetic build, standalone
+runtime and client budget passed. This does not qualify whole-host
+recovery or real-use authority. The installed app and the `020f490`
+dormant selection are unchanged.
+
 #### Witness-Bound Windows Test Package
 
 The version 6 test launcher requires the exact paired witness root,
