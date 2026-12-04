@@ -1192,6 +1192,14 @@ DEV-11 or real measurements.
   withdrawn reading, and replayed control and pending erasure were
   refused. This does not cover recovery of the host or shared backup
   scope, and it leaves the dormant installer pin unchanged.
+- **The staged host stops when its launcher is lost:** the
+  [packaged lifetime rehearsal](owned-private-journal.md#launcher-lifetime-for-the-packaged-fixture)
+  verified that the two blocked test processes exited when only their
+  launcher was terminated. A separate interrupted journal closed its
+  old listener, reopened held and exposed the same committed fixture
+  reading only after witness verification and fresh maintenance. This
+  is separate from system crash capture, a real restart or copy-scope
+  verification. No service or scheduled task was installed.
 - **Version 6 paired with the dormant web in isolation:** the
   [new delivery rehearsal](owned-private-journal.md#witnessed-pair-dormant-delivery)
   refused witness settings before replacement and restored the exact

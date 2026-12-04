@@ -229,6 +229,13 @@ left the store held. It refused an older control and pending erasure, and
 restored no entries after withdrawal. The 42-migration run cleaned up all
 fixtures. This is not a real-use operator command or independent Windows
 copy proof. See `docs/owned-private-journal.md#one-shot-recovery-in-the-packaged-fixture`.
+The `c55d329` fixture launcher now binds the protected host to the
+checkout's Windows job before private input. Terminating just the
+disposable launcher stopped both blocked stand-in processes. The real
+fixture lost its listener and reopened held, then returned its committed
+reading only after witness verification and a fresh checked tick. No
+installed launcher or task changed; this does not verify system crash or
+copy behavior. See `docs/owned-private-journal.md#launcher-lifetime-for-the-packaged-fixture`.
 The same-source version 6 dormant web and the unchanged `147bd28`
 installer-pair rehearsals passed the new pre-switch image and environment
 checks. A synthetic witness setting refused replacement; late activation

@@ -924,6 +924,45 @@ Typecheck, lint (two existing warnings), 2,510 tests, synthetic build,
 standalone runtime and client budget passed. No actual Windows restart,
 copy-scope approval or installed recovery was performed.
 
+#### Launcher Lifetime for the Packaged Fixture
+
+Before forwarding a private frame, the trusted checkout launcher assigns
+the staged host to the existing WineSnap Windows job-object helper. It
+loads the reviewed helper source without loading or installing an owned
+runtime helper DLL. The job is unnamed, non-inheritable and uses
+kill-on-close without breakaway. A failed assignment never forwards the
+private frame; the WER readback is still required. This is a process
+group, not a scheduled task. See Microsoft's [Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
+and [CreateJobObjectW](https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-createjobobjectw)
+documentation.
+
+Repeat against the version 6 staged source `c55d3292c96f99ec18d8f08d0fb8d9a47a1939bf`
+and its seven-file manifest in the disposable fixture:
+
+```powershell
+node scripts/check-isolated-native-host.mjs c55d3292c96f99ec18d8f08d0fb8d9a47a1939bf 70dfba23f77b94c82d9dec04630f26fc6a2643e9586e279629981201d22979d3 --verify-packaged-lifetime
+```
+
+The probe checks the two trusted checkout scripts against Git, then
+terminates only the disposable launcher. A separate stand-in uses two
+bounded blocked processes, so reacting to pipe EOF cannot account for
+their prompt exit. The real fixture uses a marked disposable owner and
+never connects to the installed journal or the old production app.
+This is not a test of system crash capture, paging, independent backup
+scope or a Windows restart.
+
+**December 4 result:** both blocked stand-in processes stopped within the
+five-second check after terminating only their launcher. In the 42-migration
+fixture, abruptly terminating the launcher with a committed synthetic
+reading closed the original listener. A new process opened held, showed
+no readings and denied export. Witnessed release still needed a fresh
+maintenance tick; after it, the same committed reading returned. The
+normal WER guard refused the unprotected test child before input. All
+temporary Windows and database fixtures were removed. The installed
+app stayed healthy and dormant, the tunnel paused, and the installer pin
+unchanged. Typecheck, lint (two existing warnings), 2,510 tests, synthetic
+build, standalone runtime and client budget passed.
+
 ### Native Account Erasure Entry and Retry
 
 In the isolated Windows browser build, the ordinary Profile deletion
