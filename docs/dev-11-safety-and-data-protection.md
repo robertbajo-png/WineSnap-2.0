@@ -375,6 +375,13 @@ use, confirm who receives those requests, at what private contact, and how
 the responsible person verifies identity, acknowledges receipt and follows
 up without collecting measurements or requiring a working journal login.
 
+The [native rights receipt rehearsal](owned-private-journal.md#native-rights-receipt-recovery)
+also recovered a queued receipt in an already open, authorized Windows
+viewer without repeating the erasure request. A status check confirms
+only what the database has received, not completion. An unavailable or
+ended session remains unconfirmed and still needs the private fallback
+described above. The test did not approve or fill in that contact.
+
 ## Windows-Only Design Decision
 
 **Source and synthetic testing approved December 3; no installation,

@@ -21,10 +21,10 @@ const identitySchema = z.object({
 });
 const loopback = /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/;
 const accessStatus = z.enum(["active", "erasing", "unbound", "unavailable"]);
-const deletion = z.strictObject({
-  action: z.literal("delete_account"),
-  confirm: z.literal("delete_account"),
-});
+const erasureCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("delete_account"), confirm: z.literal("delete_account") }),
+  z.strictObject({ action: z.literal("check_delete_account") }),
+]);
 
 async function boundedIdentityReply(response: Response) {
   if (
@@ -171,10 +171,11 @@ export function createWindowsAccountErasureHandler({
     if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
       return journalUnavailable(415);
     try {
-      if (!deletion.safeParse(await readJournalJson(request)).success)
-        return journalUnavailable(400);
+      const input = erasureCommand.safeParse(await readJournalJson(request));
+      if (!input.success) return journalUnavailable(400);
+      const checking = input.data.action === "check_delete_account";
       const user = await identity.user(token);
-      if (!user) return journalUnavailable(401);
+      if (!user || (checking && user.id !== owner)) return journalUnavailable(401);
       if (!recentSignIn(user.last_sign_in_at ?? undefined))
         return Response.json(
           { error: "reauthentication_required" },
@@ -187,6 +188,13 @@ export function createWindowsAccountErasureHandler({
         return new Response(null, { status: 204, headers: journalResponseHeaders });
       if (user.id !== owner || (disposition !== "active" && disposition !== "erasing"))
         return journalUnavailable(503);
+      if (checking) {
+        // The signed session's disposition reflects the durable SQL receipt, not local purge completion.
+        return Response.json(
+          { complete: false, queued: disposition === "erasing" },
+          { headers: journalResponseHeaders },
+        );
+      }
       const result =
         disposition === "erasing" ? await erasure.retry() : await erasure.request(user.id);
       // Only a durable ordinary receipt can be acknowledged as queued to the caller.

@@ -143,8 +143,8 @@ export async function openDev11Loopback({
         };
         const result = await submit();
         if (erasureRequest) {
-          if (![202, 204, 400, 401, 403, 404, 503].includes(result.status)) return end(503);
-          if (![202, 403].includes(result.status)) {
+          if (![200, 202, 204, 400, 401, 403, 404, 503].includes(result.status)) return end(503);
+          if (![200, 202, 403].includes(result.status)) {
             await result.body?.cancel();
             return end(result.status);
           }

@@ -370,11 +370,13 @@ try {
   });
   assert.equal(await commands.verifyBinding(), true);
   let queueAvailable = true;
+  let queueCalls = 0;
   let acknowledgement: "unavailable" | "response_lost" | "normal" = "unavailable";
   const erasure = createWindowsJournalErasure({
     owner: owner.id,
     currentStore: () => store,
     async queue(actor, operation) {
+      queueCalls++;
       assert.equal(store!.command(actor, { action: "read" }).status, 403);
       if (!queueAvailable) throw new Error("Synthetic receipt outage");
       return commands.queue(actor, operation);
@@ -490,8 +492,10 @@ try {
   assert.equal(await commands.verifyBinding(), false);
   assert.equal((await call("journal", token, { action: "read" })).status, 401);
   const deletionProbe = { action: "delete_account", confirm: "delete_account" };
+  const checkErasure = { action: "check_delete_account" };
   assert.equal((await call("account-erasure", token, deletionProbe)).status, 503);
   assert.equal((await call("account-erasure", peerToken, deletionProbe)).status, 503);
+  assert.equal((await call("account-erasure", token, checkErasure)).status, 503);
   assert.equal(store.erasureState(owner.id), undefined);
   await sql(`UPDATE winesnap_native_erasure.binding SET installation='${installation}';`);
   report.nativeInstallationBoundIdentity = true;
@@ -752,6 +756,9 @@ try {
     assert.equal(await denied.text(), "");
   }
   assert.ok([401, 503].includes((await call("account-erasure", signedOut, deletionProbe)).status));
+  const deniedStatus = await call("account-erasure", signedOut, checkErasure);
+  assert.ok([401, 503].includes(deniedStatus.status));
+  assert.equal(await deniedStatus.text(), "");
   assert.equal(store.erasureState(owner.id), undefined);
   report.signedOutUnexpiredSessionDeniedBeforeJournalUse = true;
 
@@ -807,12 +814,28 @@ try {
   assert.equal((await call("account-erasure", token, { ...deletion, owner: peer.id })).status, 400);
   assert.equal((await call("account-erasure", ordinaryToken, deletion)).status, 401);
   assert.equal((await call("account-erasure", peerToken, deletion)).status, 204);
+  const statusBefore = await call("account-erasure", token, checkErasure);
+  assert.equal(statusBefore.status, 200);
+  assert.match(statusBefore.headers.get("cache-control") ?? "", /no-store/);
+  assert.deepEqual(await statusBefore.json(), { complete: false, queued: false });
+  assert.equal((await call("account-erasure", peerToken, checkErasure)).status, 401);
+  assert.equal((await call("account-erasure", ordinaryToken, checkErasure)).status, 401);
+  assert.equal(
+    (await call("account-erasure", token, { ...checkErasure, owner: peer.id })).status,
+    400,
+  );
+  assert.equal(
+    (await call("account-erasure", token, checkErasure, "https://example.invalid")).status,
+    404,
+  );
+  assert.equal(queueCalls, 0);
   await sql(
     `UPDATE auth.users SET last_sign_in_at=now() - interval '20 minutes' WHERE id='${owner.id}';`,
   );
   const stale = await call("account-erasure", token, deletion);
   assert.equal(stale.status, 403);
   assert.deepEqual(await stale.json(), { error: "reauthentication_required" });
+  assert.equal((await call("account-erasure", token, checkErasure)).status, 403);
   await sql(`UPDATE auth.users SET last_sign_in_at=now() WHERE id='${owner.id}';`);
   assert.equal((await erasure.retry()).queued, false);
   assert.equal(store.erasureState(owner.id), undefined);
@@ -886,6 +909,12 @@ try {
     queueAvailable = false;
     assert.equal((await call("account-erasure", token, deletion)).status, 503);
     assert.equal(store.command(owner.id, { action: "read" }).status, 403);
+    const callsBefore = queueCalls;
+    const notQueued = await call("account-erasure", token, checkErasure);
+    assert.equal(notQueued.status, 200);
+    assert.deepEqual(await notQueued.json(), { complete: false, queued: false });
+    assert.equal(queueCalls, callsBefore);
+    report.unqueuedHoldHasNoConfirmedReceipt = true;
     assert.equal(await ordinaryMaintenance(), 0);
     store.close();
     store = open(owner.id, false);
@@ -911,6 +940,14 @@ try {
   assert.equal((await call("journal", token, { action: "read" })).status, 401);
   assert.equal(await sql(`SELECT public.privacy_account_active('${owner.id}');`), "f");
   assert.equal(await (await access(token)).json(), "erasing");
+  const callsBeforeStatus = queueCalls;
+  const queuedStatus = await call("account-erasure", token, checkErasure);
+  assert.equal(queuedStatus.status, 200);
+  assert.deepEqual(await queuedStatus.json(), { complete: false, queued: true });
+  assert.equal((await call("account-erasure", peerToken, checkErasure)).status, 401);
+  assert.equal(queueCalls, callsBeforeStatus);
+  assert.deepEqual(store.erasureState(owner.id), operation);
+  report.confirmedErasureStatusReadWithoutRetry = true;
   const repeated = await call("account-erasure", token, deletion);
   assert.equal(repeated.status, 202);
   assert.deepEqual(await repeated.json(), { complete: false, queued: true });
@@ -939,6 +976,9 @@ try {
   assert.equal(await ordinaryMaintenance(), 0);
   assert.equal(store.command(owner.id, { action: "read" }).status, 403);
   assert.equal((await call("journal", token, { action: "read" })).status, 401);
+  const deletedStatus = await call("account-erasure", token, checkErasure);
+  assert.ok([401, 503].includes(deletedStatus.status));
+  assert.equal(await deletedStatus.text(), "");
   report.erasureAndRestartPassed = true;
   report.phase = "complete";
   report.completed = true;

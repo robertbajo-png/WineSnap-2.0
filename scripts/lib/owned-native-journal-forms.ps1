@@ -67,6 +67,10 @@ function New-FormsJournal($PortionEstimate) {
   $measure = New-FormsTab $tabs 'Mätningar'
   $rights = New-FormsTab $tabs 'Mina uppgifter'
   $g = @{ form=$form; tabs=$tabs; paused=$true; entries=@(); lastStatus=0; portionEstimate=$PortionEstimate }
+  $statusBand = [Windows.Forms.Panel]::new(); $statusBand.Dock = 'Bottom'; $statusBand.Height = 66
+  $form.Controls.Add($statusBand)
+  $g.status = Add-FormsLabel $statusBand 'Inga privata uppgifter visas.'
+  $g.status.Location = [Drawing.Point]::new(12, 6)
   $null = Add-FormsLabel $goal 'Bara ditt nuvarande mål sparas. Det säger inte vad du faktiskt har ätit.'
   $g.goalStatus = Add-FormsLabel $goal 'Av'
   $g.goalAccept = Add-FormsChoice $goal 'Jag är vuxen och vill spara mitt eget frivilliga mål.'
@@ -103,7 +107,6 @@ function New-FormsJournal($PortionEstimate) {
 
   $null = Add-FormsLabel $rights 'Valen är separata och frivilliga. Mätningar sparas högst 90 dagar och är inte avsedda för medicinska beslut.'
   $null = Add-FormsLabel $rights 'En krypterad återställningskopia gäller högst sju dagar. En sparad export är en separat, okrypterad fil i den privata mappen.'
-  $g.status = Add-FormsLabel $rights 'Inga privata uppgifter visas.'
   $g.refresh = Add-FormsButton $rights 'Hämta aktuellt läge' { Submit-FormsAction 'journal' @{ action='read' } }
   $g.export = Add-FormsButton $rights 'Exportera privata uppgifter' {
     Submit-FormsAction 'export' @{ action='export'; goalRevision=$ui.state.goalChoice.revision; readingsRevision=$ui.state.readingsChoice.revision }
@@ -111,6 +114,9 @@ function New-FormsJournal($PortionEstimate) {
   $g.eraseConfirm = Add-FormsChoice $rights 'Jag vill radera kontot och dess privata uppgifter.'
   $g.erase = Add-FormsButton $rights 'Begär kontoradering' {
     if ($ui.eraseConfirm.Checked) { Submit-FormsAction 'account-erasure' @{ action='delete_account'; confirm='delete_account' } }
+  }
+  $g.checkErasure = Add-FormsButton $rights 'Kontrollera raderingsstatus' {
+    Submit-FormsAction 'account-erasure' @{ action='check_delete_account' }
   }
   $g.goalAccept.add_CheckedChanged({ Sync-FormsButtons })
   $g.readingsAccept.add_CheckedChanged({ Sync-FormsButtons })
@@ -177,6 +183,7 @@ function Update-FormsHistory {
 function Clear-FormsJournal {
   if (-not $ui) { return }
   $ui.state = $null; $ui.deadline = $null; $ui.paused = $true
+  $ui.exportReceipt = $null; $ui.erasureQueued = $false
   $ui.goalAccept.Checked = $false; $ui.readingsAccept.Checked = $false; $ui.eraseConfirm.Checked = $false
   $ui.grams.Clear(); $ui.period.SelectedIndex = 0
   Update-FormsComparison
@@ -193,7 +200,7 @@ function Test-FormsLauncher {
   $ui.timer.Stop()
   try {
     $ui.form.Hide()
-    $ui.portionEstimate = $null; $ui.exportReceipt = $null; $ui.erasureQueued = $false
+    $ui.portionEstimate = $null
     Clear-FormsJournal
     $ui.tabs.Enabled = $false
   } finally { $ui.form.Close() }
@@ -251,7 +258,7 @@ function Restore-FormsView($Reply) {
 function Submit-FormsAction([string]$Path, [hashtable]$Body) {
   if (-not (Test-FormsLauncher)) { return }
   Test-FormsExpiry
-  if ($Body.action -cne 'read' -and -not $ui.state) { return }
+  if ($Body.action -cnotin @('read','check_delete_account') -and -not $ui.state) { return }
   Clear-FormsJournal
   $ui.lastStatus = 0
   try {
@@ -262,16 +269,29 @@ function Submit-FormsAction([string]$Path, [hashtable]$Body) {
     if ($Path -ceq 'export' -and $result.status -eq 200 -and $result.body.Count -eq 1 -and
       $result.body.file -cmatch '^winesnap-journal-\d{8}-\d{6}-[a-f0-9]{32}\.json$') {
       $ui.exportReceipt = $result.body.file
-      $ui.status.Text = 'Export sparad i den privata mappen.'; return
+      $ui.status.Text = "Export sparad i den privata mappen:`n$($ui.exportReceipt)"; return
     }
-    if ($Path -ceq 'account-erasure' -and $result.status -eq 202 -and $result.body.queued -eq $true -and $result.body.complete -eq $false) {
-      $ui.erasureQueued = $true; $ui.status.Text = 'Radering begärd.'; return
+    if ($Path -ceq 'account-erasure' -and $result.body.Count -eq 2 -and
+      $result.body.complete -eq $false -and $result.body.queued -is [bool]) {
+      if (($Body.action -ceq 'delete_account' -and $result.status -eq 202 -and $result.body.queued) -or
+        ($Body.action -ceq 'check_delete_account' -and $result.status -eq 200)) {
+        $ui.erasureQueued = $result.body.queued
+        $ui.status.Text = if ($ui.erasureQueued) { 'Begäran är mottagen. Kontot är ännu inte bekräftat raderat.' }
+          else { 'Ingen raderingsbegäran är bekräftad.' }
+        return
+      }
     }
   } catch {
     if (-not (Test-FormsLauncher)) { return }
     Clear-FormsJournal
   }
-  $ui.status.Text = 'Privata uppgifter kunde inte hämtas.'
+  $ui.status.Text = switch -CaseSensitive ($Body.action) {
+    'read' { 'Privata uppgifter kunde inte hämtas.' }
+    'export' { 'Ingen ny export kunde bekräftas.' }
+    'delete_account' { 'Raderingsbegäran kunde inte bekräftas. Kontrollera raderingsstatus.' }
+    'check_delete_account' { 'Raderingsstatus kunde inte bekräftas.' }
+    default { 'Ändringen kunde inte bekräftas. Hämta aktuellt läge.' }
+  }
 }
 
 function Set-FormsChoice([string]$Feature, [bool]$Enable) {

@@ -1297,6 +1297,13 @@ DEV-11 or real measurements.
   removed only the recognized control. All fixtures were removed, the
   verifier does not request a reboot, and the actual restart window still
   needs separate approval and an observed result.
+- **An interrupted native rights request can be checked without replay:**
+  the [December 4 Windows form](owned-private-journal.md#native-rights-receipt-recovery)
+  distinguished a lost reply from confirmed withdrawal or a queued
+  request while the journal remained held. The same verified owner checked
+  the durable erasure status without submitting again; peer, mismatched
+  installation and ended-session checks were refused. No installed change
+  or private fallback contact was approved. The dormant pin is unchanged.
 - Next: keep both choices off. A dormant refresh has an isolated rollback
   proof, but still requires separate approval, a fresh ordinary backup
   and its exact isolated restore. Do not install a synthetic host or

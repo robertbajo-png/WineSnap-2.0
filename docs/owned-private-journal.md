@@ -1753,6 +1753,42 @@ See the
 for the remaining first-use decisions. No real data or installed app was
 used and no contact was published.
 
+### Native Rights Receipt Recovery
+
+The isolated Windows form now separates an unconfirmed withdrawal,
+export or erasure request from a successful read. It clears the old
+display and receipts before another action. Its status area stays visible
+on every tab. An export receipt names only the verified saved file.
+
+A separate local erasure status command checks the exact bound account,
+recent login and still-active Auth session. It reads the durable ordinary
+receipt disposition, not journal contents. It does not submit, purge or
+retry erasure, and never reports that deletion completed. A request can
+still be unconfirmed if the protected store held it before the database
+accepted it, if the identity check is unavailable or if the session has
+ended. The command does not try the ordinary account-deletion path.
+
+`node --import tsx scripts/check-isolated-native-journal.ts --forms`
+used the native controls and 42 disposable migrations. During a hold,
+the fixture dropped the replies after one actual synthetic withdrawal
+and one durable erasure submission. The owner read the confirmed choice
+and checked the queued request without submitting either mutation again.
+Journal values and export remained unavailable during the hold. A peer,
+a mismatched installation and a terminated session could not check the
+owner's status. The ordinary worker still waited for native purge
+acknowledgement; the test cleaned its files and database.
+
+A separate run without `--forms` verified the case where the local store
+held the account but the database did not receive the request. The status
+check returned no confirmed receipt and did not invoke the retry path.
+Only the separate maintenance retry later queued it after a verified
+reopen. An ended session remained unable to check status after deletion.
+
+This verifies reconciliation in an already open authorized native
+session, not recovery of a closed session or an approved private rights
+contact. The `147bd28` dormant installer pin is unchanged. No native
+viewer, erasure route, job or real-use notice was installed.
+
 ### Deferred WebView2 Profile Retirement
 
 ```powershell

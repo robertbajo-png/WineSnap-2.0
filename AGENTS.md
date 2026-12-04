@@ -228,6 +228,11 @@ disposable client continued as the peer without opening a journal.
 This client-side check did not verify installed wiring or server token
 validity. See
 `docs/owned-private-journal.md#auth-scoped-forms-revocation`.
+The native Forms interruption rehearsal recovered a lost withdrawal reply
+and checked the durable erasure receipt without resubmitting either action.
+Unknown or ended sessions are not proof of deletion. A private fallback
+contact and the installed rights process still need separate review;
+see `docs/owned-private-journal.md#native-rights-receipt-recovery`.
 The separate native session RPC now checks the exact trusted session
 and installation. The isolated test denied ended sessions at admission
 and at read/export confirmation while an independent owner session

@@ -415,11 +415,47 @@ export async function verifyPrivateJournalForms({
     report.formsStoppedAndClearedOnParentExit = true;
     await verifyFormsAccountScope({ backend, owner, peer, verifyViewer, post, show, report });
     hold();
-    const held = await run("held");
+    let withdrawalAttempts = 0;
+    let deletionAttempts = 0;
+    const dropped = new Set();
+    const recovering = await createPrivateJournalFormsSession({
+      authorize: () => verifyViewer(owner.token),
+      async post(path, body, signal) {
+        const withdrawal =
+          path === "journal" && body.action === "disable" && body.feature === "readings";
+        const deletion = path === "account-erasure" && body.action === "delete_account";
+        if (withdrawal) assert.equal(++withdrawalAttempts, 1);
+        if (deletion) assert.equal(++deletionAttempts, 1);
+        const response = await post(path, owner.token, body, signal);
+        if (withdrawal) {
+          assert.equal(response.status, 200);
+          const result = await response.json();
+          assert.equal(result.maintenancePaused, true);
+          assert.equal(result.state.readingsChoice.enabled, false);
+          dropped.add("withdrawal");
+        } else if (deletion) {
+          assert.equal(response.status, 202);
+          assert.deepEqual(await response.json(), { complete: false, queued: true });
+          dropped.add("deletion");
+        } else {
+          return response;
+        }
+        // The durable action succeeded. Only the authenticated viewer reply is lost.
+        throw new Error("Synthetic interrupted Forms reply");
+      },
+    });
+    assert.ok(recovering);
+    const held = await show("held", recovering);
+    assert.deepEqual([...dropped], ["withdrawal", "deletion"]);
+    assert.equal(withdrawalAttempts, 1);
+    assert.equal(deletionAttempts, 1);
     assert.equal(held.withdrawalWhileHeld, true);
     assert.equal(held.erasureReceiptConfirmed, true);
     assert.equal(held.comparisonHiddenWhileHeld, true);
+    assert.equal(held.withdrawalReconciledWithoutReplay, true);
+    assert.equal(held.erasureReconciledWithoutReplay, true);
     report.formsHeldWithdrawalAndErasureQueued = true;
+    report.formsLostRightsRepliesReconciledWithoutReplay = true;
     report.formsParentOnlyAuthenticationPassed = true;
     report.formsVerifiedWerOwnProcessWithoutObservedChildRenderer = true;
     report.isolatedFormsPassed = true;

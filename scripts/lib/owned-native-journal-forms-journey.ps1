@@ -56,18 +56,34 @@ function Invoke-FormsJournalJourney([string]$Step) {
       -not $ui.comparison.Text -and -not $ui.comparisonVerdict)
     $ui.tabs.SelectedIndex = 1
     $ui.readingsDisable.PerformClick()
+    Assert-FormsCheck ($ui.lastStatus -eq 503 -and -not $ui.state -and -not $ui.export.Enabled -and
+      -not $ui.readingsDisable.Enabled -and $ui.status.Visible -and $ui.tabs.SelectedIndex -eq 1 -and
+      $ui.status.Text -cmatch '^Ändringen kunde inte bekräftas')
+    Read-FormsFixtureState
     Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.paused -and -not $ui.state.readingsChoice.enabled -and $ui.state.goalChoice.enabled)
+    $report.withdrawalReconciledWithoutReplay = $true
     $ui.tabs.SelectedIndex = 0
     $ui.goalDisable.PerformClick()
     Assert-FormsCheck ($ui.lastStatus -eq 200 -and -not $ui.state.goalChoice.enabled -and -not $ui.state.readings.Count)
     $report.withdrawalWhileHeld = $true
     $report.comparisonHiddenWhileHeld = $true
     $ui.tabs.SelectedIndex = 2
+    $ui.checkErasure.PerformClick()
+    Assert-FormsCheck ($ui.lastStatus -eq 200 -and -not $ui.erasureQueued -and -not $ui.state -and
+      -not $ui.erase.Enabled -and $ui.status.Text -ceq 'Ingen raderingsbegäran är bekräftad.')
+    Read-FormsFixtureState
     $ui.erase.PerformClick()
     Assert-FormsCheck (-not $ui.erasureQueued)
     $ui.eraseConfirm.Checked = $true
     $ui.erase.PerformClick()
-    Assert-FormsCheck ($ui.lastStatus -eq 202 -and $ui.erasureQueued -and -not $ui.state -and -not $ui.export.Enabled)
+    Assert-FormsCheck ($ui.lastStatus -eq 503 -and -not $ui.erasureQueued -and -not $ui.state -and
+      -not $ui.erase.Enabled -and $ui.status.Text -cmatch '^Raderingsbegäran kunde inte bekräftas')
+    Read-FormsFixtureState
+    Assert-FormsCheck ($ui.lastStatus -eq 401 -and -not $ui.state -and -not $ui.export.Enabled)
+    $ui.checkErasure.PerformClick()
+    Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.erasureQueued -and -not $ui.state -and
+      -not $ui.export.Enabled -and $ui.status.Text -cmatch 'inte bekräftat raderat')
+    $report.erasureReconciledWithoutReplay = $true
     $report.erasureReceiptConfirmed = $true
     return
   }
@@ -143,7 +159,8 @@ function Invoke-FormsJournalJourney([string]$Step) {
     $ui.form.ClientSize = $size
     [Windows.Forms.Application]::DoEvents()
     Assert-FormsCheck ($ui.at.Right -le $ui.at.Parent.ClientSize.Width -and
-      $ui.history.Right -le $ui.history.Parent.ClientSize.Width)
+      $ui.history.Right -le $ui.history.Parent.ClientSize.Width -and
+      $ui.status.Parent.Top -ge $ui.tabs.Bottom -and $ui.status.Parent.ClientRectangle.Contains($ui.status.Bounds))
   }
   $report.compactAndWideControlsFit = $true
   $ui.deadline = [DateTimeOffset]::UtcNow.AddSeconds(-1)
@@ -154,7 +171,10 @@ function Invoke-FormsJournalJourney([string]$Step) {
   Read-FormsFixtureState
   Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.state.readings.Count -eq 3)
   $ui.export.PerformClick()
-  Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.exportReceipt -and -not $ui.state)
+  Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.exportReceipt -and -not $ui.state -and
+    $ui.status.Text.EndsWith($ui.exportReceipt) -and $ui.status.Parent.ClientRectangle.Contains($ui.status.Bounds))
   $report.exportReceipt = $ui.exportReceipt
   $report.exportReceiptOnly = $true
+  Read-FormsFixtureState
+  Assert-FormsCheck ($ui.lastStatus -eq 200 -and -not $ui.exportReceipt -and -not $ui.erasureQueued)
 }

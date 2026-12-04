@@ -95,11 +95,47 @@ describe("private Forms session", () => {
       body: { file },
     });
     await expect(session.respond(request(3))).resolves.toMatchObject({ status: 403, body: null });
-    await expect(session.respond(request(4, "account-erasure"))).resolves.toMatchObject({
-      status: 202,
-      body: { complete: false, queued: true },
-    });
+    await expect(
+      session.respond(request(4, "account-erasure", { action: "delete_account" })),
+    ).resolves.toMatchObject({ status: 202, body: { complete: false, queued: true } });
     session.close();
+  });
+
+  it("only accepts a bounded, non-final erasure status and keeps it distinct from submission", async () => {
+    const queued = { complete: false, queued: true };
+    const noReceipt = { complete: false, queued: false };
+    const post = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(noReceipt))
+      .mockResolvedValueOnce(Response.json(queued))
+      .mockResolvedValueOnce(Response.json({ complete: true, queued: true }))
+      .mockResolvedValueOnce(Response.json({ ...queued, user: "not a status field" }))
+      .mockResolvedValueOnce(Response.json(queued, { status: 202 }))
+      .mockResolvedValueOnce(Response.json(noReceipt, { status: 202 }));
+    const session = await send(post);
+    session.launch("held", null);
+    const status = (seq) => request(seq, "account-erasure", { action: "check_delete_account" });
+    await expect(session.respond(status(1))).resolves.toMatchObject({
+      status: 200,
+      body: noReceipt,
+    });
+    await expect(session.respond(status(2))).resolves.toMatchObject({ status: 200, body: queued });
+    for (const seq of [3, 4, 5])
+      await expect(session.respond(status(seq))).resolves.toMatchObject({
+        status: 503,
+        body: null,
+      });
+    const deletion = { action: "delete_account", confirm: "delete_account" };
+    await expect(session.respond(request(6, "account-erasure", deletion))).resolves.toMatchObject({
+      status: 503,
+      body: null,
+    });
+    expect(post).toHaveBeenNthCalledWith(
+      2,
+      "account-erasure",
+      status(2).body,
+      expect.any(AbortSignal),
+    );
   });
 
   it("suppresses late private replies on viewer exit or parent scope loss", async () => {

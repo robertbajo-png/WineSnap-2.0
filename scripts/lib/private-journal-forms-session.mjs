@@ -82,6 +82,8 @@ export async function createPrivateJournalFormsSession({ authorize, post, signal
         throw new Error("Invalid Forms request");
       }
       const { path, seq, body } = frame;
+      const checkingErasure = path === "account-erasure" && body.action === "check_delete_account";
+      const expectedStatus = path === "account-erasure" && !checkingErasure ? 202 : 200;
       next++;
       busy = true;
       const requestSignal = AbortSignal.any([
@@ -96,7 +98,7 @@ export async function createPrivateJournalFormsSession({ authorize, post, signal
           requestSignal.throwIfAborted();
         }
         const status = response.status;
-        if (status !== (path === "account-erasure" ? 202 : 200)) {
+        if (status !== expectedStatus) {
           await response.body?.cancel();
           requestSignal.throwIfAborted();
           return reply(emptyStatuses.has(status) ? status : 503);
@@ -110,7 +112,10 @@ export async function createPrivateJournalFormsSession({ authorize, post, signal
               typeof value.file !== "string" ||
               !privateJournalExportName.test(value.file))) ||
           (path === "account-erasure" &&
-            (Object.keys(value).length !== 2 || value.complete !== false || value.queued !== true))
+            (Object.keys(value).length !== 2 ||
+              value.complete !== false ||
+              typeof value.queued !== "boolean" ||
+              (!checkingErasure && !value.queued)))
         )
           return reply(503);
         return reply(status, value);
