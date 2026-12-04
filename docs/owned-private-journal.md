@@ -1432,6 +1432,16 @@ sign-out at the final export check withheld the receipt and cleaned up
 its pending file without publishing a new export. Already committed
 operations are not undone; an existing export remains a separate file.
 
+The separately staged seven-file Windows host from source
+`69a73dc9175d1e2362fc2366d63459f8c434c141` has manifest SHA-256
+`8c9dbe948253c42251907d9f888040e9e16b2c0a2e2e7fc5941c42ffa8e11303`.
+The pinned host also refused a terminated session without affecting a
+separate owner session. Its isolated rollback to the exact prior
+dormant web image preserved the erasure fence and ordinary writes.
+Scheduled erasure retry completed after reopening the exact package.
+The verification discarded the disposable Windows and Docker state
+and did not install the package or change the approved dormant pairing.
+
 The ordinary migration count, GoTrue settings and existing dormant
 web pairing are unchanged. This does not configure inactivity or
 single-session policies, qualify an installed launcher, or verify

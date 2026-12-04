@@ -1218,8 +1218,10 @@ DEV-11 or real measurements.
   admission and again before data release. The 42-migration probe rejected
   an unexpired token after actual sign-out, withheld a prepared read
   and prevented publication of a pending export. The owner's separate
-  session stayed active. No ordinary Auth settings, live data or
-  installed runtime were changed.
+  session stayed active. The staged Windows host from `69a73dc` also
+  passed session denial and exact isolated dormant rollback with
+  ordinary writes and erasure retry. No ordinary Auth settings,
+  live data, installed runtime or approved dormant pin were changed.
 - **Deferred test-profile retirement passed:** the [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
   recovered the exact protected profile in a new process after a matched
   WebView2 shutdown and a sealed receipt. It held an unverified profile,

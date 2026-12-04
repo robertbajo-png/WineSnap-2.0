@@ -216,7 +216,9 @@ The separate native session RPC now checks the exact trusted session
 and installation. The isolated test denied ended sessions at admission
 and at read/export confirmation while an independent owner session
 still worked. No older RPC fallback or ordinary Auth change is in
-scope. See `docs/owned-private-journal.md#server-check-for-ended-journal-sessions`.
+scope. The staged `69a73dc` host also passed the session check and
+exact isolated dormant rollback; the approved install pin is unchanged.
+See `docs/owned-private-journal.md#server-check-for-ended-journal-sessions`.
 The retirement rehearsal requires a matching group-exit event before
 sealing a receipt. A new process recovered the closed fixture; missing,
 copied and redirected states did not authorize deletion. A surviving viewer
