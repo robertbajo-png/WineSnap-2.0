@@ -194,7 +194,10 @@ The exact `3bd9a35` package also passed scheduled archive, held expiry,
 protected export and empty restart after withdrawal on 42 disposable
 migrations. A separate run restored a still-permitted reading, excluded
 the withdrawn reading and rejected an older control or pending erasure.
-Neither run changed the installed app or qualified real use.
+The [worker interruption](docs/owned-private-journal.md#interrupted-archive-worker)
+left only a sealed pending file, and the next maintenance removed it
+without an available store or a health signal. These checks did not change
+the installed app or qualify real use.
 The earlier dormant web rehearsal and staged version-5 package used the same
 source `2793a3d`. The updated guard requires the exact web source beside
 the package digest before and after the switch. Simulated source drift
@@ -372,7 +375,7 @@ isolated fallback, ordinary writes, filtered restore and cleanup passed
 with the current pair. The restored 79 ordinary relations exclude all
 three private schemas. No native code or task starts in this refresh.
 The `--release-candidate` probe repeated the dormant Android boundary
-successfully on the then-current `020f490` pair. It removed only its
+successfully on the current `3bd9a35` web image. It removed only its
 temporary APK and preserved WineSnap Test. No physical device or Android
 journal was tested.
 See `docs/owned-private-journal.md#pinned-dormant-installer-candidate`.

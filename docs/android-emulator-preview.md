@@ -107,3 +107,14 @@ exports and private-route denial passed, with no external requests or
 page errors. The test APK and backend were removed and WineSnap Test
 was unchanged. The findings still do not cover private entry, Android
 downloads or physical hardware.
+
+**December 4, current installer pair:** the `--release-candidate` probe
+passed on `3bd9a3571a48aa6dc5c6ed55037abeb937e4c10b` and
+`sha256:789aa5dfd029b82ea43134ff63caa2a8c8961d8893d1c258bade19a8298e39ab`.
+Kitchen and Profile fit the 411 CSS pixel WebView. Both synthetic accounts
+signed in and exported only their own ordinary data, with no journal fields.
+The three private endpoints stayed closed. All 42 migrations ran in the
+disposable backend. There were no external requests or page errors.
+The test APK and backend were removed and WineSnap Test was unchanged.
+This verifies the dormant boundary, not Android file saving, physical
+devices or private journal entry.

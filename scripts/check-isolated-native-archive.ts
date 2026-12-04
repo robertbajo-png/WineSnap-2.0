@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import {
@@ -15,10 +15,14 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { journalDays } from "../src/features/private-journal/domain";
-import { createWindowsJournalArchive } from "../src/features/private-journal/windows-archive.server";
+import {
+  createWindowsJournalArchive,
+  windowsJournalArchiveName,
+} from "../src/features/private-journal/windows-archive.server";
 import { journalPowerShellEnvironment } from "../src/features/private-journal/windows-diagnostics.server";
 import {
   openWindowsJournalStore,
@@ -53,6 +57,9 @@ const scopeReceipt = join(scopeRoot, "recheck.txt");
 const installation = randomUUID();
 const owner = randomUUID();
 const revision = randomUUID();
+const binding = { protocol: "winesnap-native-archive-v3", root: archiveRoot, installation };
+const pendingArchive = /^pending-[a-f0-9]{32}\.sealed$/;
+const probeGoal = { period: "meal", grams: "313.333" };
 const hour = 3_600_000;
 let now = Date.now() - hour;
 let store: WindowsJournalStore | undefined;
@@ -198,26 +205,29 @@ function Get-NativeJournalWerState([Diagnostics.Process]$Process) {
   );
 }
 
+function archiveProbeFrame() {
+  const bytes = Buffer.from(
+    JSON.stringify({
+      version: 1,
+      format: "owned-windows-native",
+      installation,
+      owner,
+      capturedAt: new Date().toISOString(),
+      state: { goal: probeGoal, readings: [] },
+    }),
+  );
+  try {
+    return { bytes: bytes.toString("base64") };
+  } finally {
+    bytes.fill(0);
+  }
+}
+
 async function archiveScopeProbe(step: "capture" | "restore", archive?: string) {
   assert.equal(archive === undefined, step === "capture");
-  const binding = { protocol: "winesnap-native-archive-v3", root: archiveRoot, installation };
   const frames = archive
     ? [{ ...binding, action: "read", archive }]
-    : [
-        { ...binding, action: "tick", prunedReadings: 0 },
-        {
-          bytes: Buffer.from(
-            JSON.stringify({
-              version: 1,
-              format: "owned-windows-native",
-              installation,
-              owner,
-              capturedAt: new Date().toISOString(),
-              state: { goal: { period: "meal", grams: "313.333" }, readings: [] },
-            }),
-          ).toString("base64"),
-        },
-      ];
+    : [{ ...binding, action: "tick", prunedReadings: 0 }, archiveProbeFrame()];
   const result = await new Promise<{ code: string | number | undefined; text: string }>(
     (resolve) => {
       const child = execFile(
@@ -239,6 +249,50 @@ async function archiveScopeProbe(step: "capture" | "restore", archive?: string) 
   assert.ok(result.text === (step === "capture" ? '{"request":"capture"}' : ""));
   assert.equal(await readFile(scopeReceipt, "utf8"), step);
   await removeFile(scopeReceipt);
+}
+
+async function interruptArchiveBeforePublication() {
+  const child = spawn(pwsh, ["-NoProfile", "-NonInteractive", "-File", worker], {
+    cwd: dirname(worker),
+    env: journalPowerShellEnvironment(),
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  child.on("error", () => {});
+  child.stdin.on("error", () => {});
+  const exited = new Promise((resolve) =>
+    child.once("close", (code, signal) => resolve({ code, signal })),
+  );
+  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+  const frames = lines[Symbol.asyncIterator]();
+  const receive = async () => {
+    const { done, value } = await frames.next();
+    assert.ok(!done && typeof value === "string" && value.length <= 4096);
+    return JSON.parse(value);
+  };
+  const send = (frame: object) => child.stdin.write(JSON.stringify(frame) + "\n");
+  const stop = setTimeout(() => child.kill("SIGTERM"), 20_000);
+  try {
+    send({ ...binding, action: "tick", prunedReadings: 0 });
+    assert.deepEqual(await receive(), { request: "capture" });
+    send(archiveProbeFrame());
+    const frame = await receive();
+    assert.deepEqual(Object.keys(frame).sort(), ["archive", "pending", "request"]);
+    assert.equal(frame.request, "publish");
+    assert.match(frame.archive, windowsJournalArchiveName);
+    assert.match(frame.pending, pendingArchive);
+    // Stop only this disposable worker while it waits for an approval that never comes.
+    assert.ok(child.kill("SIGKILL"));
+    assert.deepEqual(await exited, { code: null, signal: "SIGKILL" });
+    assert.deepEqual(await readdir(archiveDir), [frame.pending]);
+    const sealed = await readFile(join(archiveDir, frame.pending));
+    assert.ok(sealed.length > 28 && !sealed.includes(probeGoal.grams) && !sealed.includes(owner));
+  } finally {
+    clearTimeout(stop);
+    lines.close();
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await exited;
+  }
 }
 
 async function removeFile(path: string) {
@@ -275,7 +329,11 @@ async function cleanup() {
     assert.equal((await realpath(root)).toLowerCase(), root.toLowerCase());
     const archives = join(root, "archives");
     for (const name of await readdir(archives)) {
-      assert.match(name, /^(journal-\d{8}-\d{9}\.wsj|fixture-invalid\.sealed)$/);
+      assert.ok(
+        windowsJournalArchiveName.test(name) ||
+          pendingArchive.test(name) ||
+          name === "fixture-invalid.sealed",
+      );
       await removeFile(join(archives, name));
     }
     await rmdir(archives);
@@ -334,6 +392,15 @@ try {
   assert.deepEqual(await readdir(archiveDir), []);
   report.retiredArchiveWithoutStore = true;
 
+  report.phase = "retire_interrupted_capture_without_store";
+  await interruptArchiveBeforePublication();
+  const orphanSweep = await archives.tick();
+  assert.ok("pendingRemoved" in orphanSweep && orphanSweep.pendingRemoved === 1);
+  assert.equal(orphanSweep.healthPublished, false);
+  assert.equal(orphanSweep.archiveWritten, false);
+  assert.deepEqual(await readdir(archiveDir), []);
+  report.interruptedCaptureRetiredWithoutPublicationOrHealth = true;
+
   report.phase = "protected_capture";
   const legacyVault = createWindowsJournalArchive({
     powershell: pwsh,
@@ -372,7 +439,7 @@ try {
     ...boundStore,
     publishCapture(actor, attempt, snapshot, publish) {
       assert.deepEqual(
-        readdirSync(archiveDir).map((name) => /^pending-[a-f0-9]{32}\.sealed$/.test(name)),
+        readdirSync(archiveDir).map((name) => pendingArchive.test(name)),
         [true],
       );
       assert.equal(snapshot.state.readings.length, 1);

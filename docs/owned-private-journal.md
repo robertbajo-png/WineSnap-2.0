@@ -1285,7 +1285,8 @@ The installer must build an owned image from the reviewed Git revision
 in an approved window. The previous `020f490` pair and its `af2c907d`
 manifest remain verifiable for historical startup, but a new refresh must
 use the current pair. The [exact Android WebView boundary check](android-emulator-preview.md#dev-11-android-boundary-check)
-used `020f490`, not this new package; it did not use private journal values.
+also passed on `3bd9a35`. It verified the dormant web image, with no private
+journal values, not the Windows host binary or an activated Android journal.
 `--native-dormant-candidate` still rehearses the `147bd28` reference pair
 for reproducibility. `69a73dc` and `2793a3d` also remain historical. No
 rehearsal image is installable.
@@ -1945,6 +1946,19 @@ This is not retroactive deletion of an already authorized archive or
 an independent copy. Those remain subject to the recovery checks and
 expiry policy. No whole-host interruption or real witness placement
 was verified in this test, and no installed setting was changed.
+
+#### Interrupted Archive Worker
+
+The direct Windows archive check stopped only its own disposable worker
+after it staged a sealed file and asked the parent for publication. The
+parent supplied no approval. On exit only the sealed pending name was
+present: there was no final archive, and neither the fixture goal nor
+the owner marker was visible in the bytes. A new maintenance run, with
+no journal store available, removed the pending file without publishing
+health or reporting an archive. The withdrawal race, normal archive,
+selective restore and cleanup also passed in the same synthetic run.
+This verifies the worker interruption, not Windows reboot, crash capture
+or backup copies outside the journal vault.
 
 ### WebView2 Protected Profile Rehearsal
 
