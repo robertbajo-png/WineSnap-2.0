@@ -1200,6 +1200,13 @@ DEV-11 or real measurements.
   reading only after witness verification and fresh maintenance. This
   is separate from system crash capture, a real restart or copy-scope
   verification. No service or scheduled task was installed.
+- **Late diagnostic uncertainty stops private release:** the
+  [runtime readback rehearsal](owned-private-journal.md#runtime-diagnostic-recheck)
+  passed normal archive/export with the Windows checks. A simulated
+  failure during the last confirmation blocked a prepared export and
+  wrote no file. The same process stayed closed even after the simulation
+  ended; a verified fresh process reopened held. No registry change,
+  induced crash or installed capture and backup proof was performed.
 - **The read-only witness inventory narrows the next storage decision:**
   the [December 4 placement review](owned-private-journal.md#read-only-witness-placement)
   found one reported fixed volume with a drive letter and none outside

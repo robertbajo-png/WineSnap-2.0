@@ -165,6 +165,13 @@ empty, the 32-bit one absent, and no exact image keys for this candidate.
 The isolated staged refusal and normal archive/export/rollback passed;
 this is not proof of suppressed effective collection or authorization to
 change Windows. See `docs/owned-private-journal.md#localdumps-start-check`.
+Package `c8225e7` also checks the native process and both LocalDumps
+registry views at guarded operations. A simulated late failed readback
+withheld a prepared export and left the process closed; a verified new
+process reopened held. The 42-migration test cleaned up after normal
+archive/export and the injected failure. It changed no Windows settings
+and is not an effective crash-capture or independent copy verification.
+See `docs/owned-private-journal.md#runtime-diagnostic-recheck`.
 The earlier dormant web rehearsal and staged version-5 package used the same
 source `2793a3d`. The updated guard requires the exact web source beside
 the package digest before and after the switch. Simulated source drift

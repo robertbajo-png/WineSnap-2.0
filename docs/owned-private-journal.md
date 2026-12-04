@@ -1708,6 +1708,43 @@ does not authorize changing system settings or bypassing the private
 rights process. Those real-use questions and the separate restart window
 remain open. No Windows settings, installed host or account were changed.
 
+### Runtime Diagnostic Recheck
+
+The staged native Node process now rechecks its own
+[WER fault-reporting flags](https://learn.microsoft.com/en-us/windows/win32/api/werapi/nf-werapi-wergetflags),
+its Node diagnostic settings and supported `LocalDumps` scopes. It
+counts registry values without reading them. The machine key must be
+absent or empty and the exact Node and PowerShell image keys absent in
+both [registry views](https://learn.microsoft.com/en-us/windows/win32/winprog64/accessing-an-alternate-registry-view).
+The existing launcher and PowerShell worker checks are unchanged.
+
+A failed or unknown readback latches the current Node process closed to
+private operations. The host checks before the initial frame, around
+the private helpers, and when verifying the store and witness. Thus a
+prepared journal or export reply still has to pass the check at
+confirmation. Restoring settings does not unlock that process. These
+are checks at guarded operations, not continuous monitoring or proof
+that [system dumps or other captures](https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps)
+are effectively disabled. No crash, registry change or new installed
+setting is part of the rehearsal.
+
+Run against the version 6 staged source and its seven-file manifest:
+
+```powershell
+node scripts/check-isolated-native-host.mjs c8225e7eeabf3536da6c6dce947875f7208b625d dcf4c79c1078a30c97fb1b003b561e1d4a8455ae339dca4bc92b8f55c1597a61 --verify-packaged-diagnostics
+```
+
+**December 4 result:** the 42-migration fixture passed a normal scheduled
+archive and protected export with the actual readback checks. A disposable
+copy kept the same native addon and simulated an unverified result after
+preparing an export, just before the second identity check returned. It
+returned no export payload and created no file. Removing the simulation
+did not resume reads or export in the same process. A verified fresh
+process reopened held with no readings exposed. All temporary database
+and Windows fixtures were removed. The installed app stayed dormant and
+the tunnel paused. Typecheck, lint (two existing warnings), 2,510 tests,
+synthetic build, standalone runtime and client budget passed.
+
 ### WebView2 Protected Profile Rehearsal
 
 The [Windows-only fixture](../scripts/check-owned-native-journal-webview.ps1)

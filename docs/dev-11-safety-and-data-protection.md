@@ -497,6 +497,11 @@ PowerShell workers. The browser did not share that setting, and the
 check is not evidence that local dumps, independent diagnostics or
 copies are disabled.
 
+The [runtime diagnostic recheck](owned-private-journal.md#runtime-diagnostic-recheck)
+blocked a prepared fixture export on a simulated loss of diagnostic
+readback. Checks at the guarded operations and a held reopen do not
+qualify effective crash capture or independent copy behavior for real use.
+
 The [LocalDumps start check](owned-private-journal.md#localdumps-start-check)
 adds a refusal for configured or unknown registry scopes without reading
 value contents. An empty or absent machine key and no exact image keys
