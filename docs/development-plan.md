@@ -1122,8 +1122,11 @@ DEV-11 or real measurements.
   registered copy scope, and reject unsafe reads, archive capture or commit.
   The disposable Windows run changed the store's ACL and verified that
   restoring it did not reopen the old handle. Fresh verification starts
-  held. The isolated test did not change Windows settings, start a live
-  journal or verify actual crash and independent-copy behavior.
+  held. The separately staged `147bd28` fixture passed scheduled archive,
+  protected export, older-session restore refusal, dormant rollback with
+  ordinary writes, and erasure retry after reopening. The local installer
+  pin is unchanged. The tests did not change Windows settings, start a
+  live journal or verify actual crash and independent-copy behavior.
 - **Configured or unverified LocalDumps settings now stop startup:** the
   [new check](owned-private-journal.md#localdumps-start-check) examines both
   registry views for the specific process names without reading any value

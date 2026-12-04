@@ -160,7 +160,8 @@ function launch(
     }
   });
   child.stdin.write(JSON.stringify(options) + "\n");
-  const next = async (test) => {
+  const next = async (test, { fresh = false } = {}) => {
+    if (fresh) frames.length = 0;
     for (let count = 0; count < 400; count++) {
       const index = frames.findIndex(test);
       if (index >= 0) return frames.splice(0, index + 1).at(-1);
@@ -539,7 +540,7 @@ try {
     pin: backend.journalJobPin(installation),
     anonKey: backend.anon,
     authOrigin: `http://127.0.0.1:${relay.address().port}`,
-    intervalMs: 6500,
+    intervalMs: 15_000,
     initialize: true,
   };
   report.phase = "runtime_pins_and_diagnostics";
@@ -563,7 +564,9 @@ try {
   host = launch(options);
   const { port } = await host.next((message) => message.event === "ready");
   report.nativeHostStartedWithRestrictedLaunch = true;
-  await host.next((message) => message.event === "maintenance" && message.healthPublished);
+  const checkedMaintenance = ({ fresh = false } = {}) =>
+    host.next((message) => message.event === "maintenance" && message.healthPublished, { fresh });
+  await checkedMaintenance();
   const alreadyRunning = launch({ ...options, initialize: false });
   assert.equal(await alreadyRunning.close(), 1);
   report.duplicateHostRefused = true;
@@ -575,7 +578,7 @@ try {
   host.send("fixture-release");
   await host.next((m) => m.event === "fixture-release");
   assert.equal((await (await read()).json()).maintenancePaused, true);
-  await host.next((m) => m.event === "maintenance" && m.healthPublished);
+  await checkedMaintenance();
   const before = (await (await read()).json()).state;
   const enabled = await call(port, "journal", token, {
     action: "enable",
@@ -585,6 +588,8 @@ try {
   });
   assert.equal(enabled.status, 200);
   const { state } = await enabled.json();
+  // The recurring fixture tick holds reads and writes until its checked archive step completes.
+  await checkedMaintenance({ fresh: true });
   const reading = {
     method: "breath",
     unit: "ppm",
@@ -677,9 +682,24 @@ try {
       report.restoredEarlierAuthSessionCouldNotOpenNativeJournal = true;
       report.restoredPartialFenceNotMistakenForEmptyInstallation = true;
     });
-    const unchanged = await read();
-    assert.equal(unchanged.status, 200);
-    assert.deepEqual((await unchanged.json()).state.readings[0].reading, reading);
+    // The slow restore can overlap a maintenance cycle. Only retry this side-effect-free read.
+    const readUnchanged = async () => {
+      await checkedMaintenance({ fresh: true });
+      const response = await read();
+      if (response.status === 409) {
+        assert.equal(await response.text(), "");
+        return;
+      }
+      assert.equal(response.status, 200);
+      const result = await response.json();
+      if (result.maintenancePaused === true) {
+        assert.deepEqual(result.state.readings, []);
+        return;
+      }
+      return result.state.readings.map((item) => item.reading);
+    };
+    const unchanged = (await readUnchanged()) ?? (await readUnchanged());
+    assert.deepEqual(unchanged, [reading]);
   }
 
   report.phase = "rollback_pending_erasure";
@@ -740,6 +760,7 @@ try {
   report.phase = "complete";
 } catch (error) {
   report.errorKind = error instanceof Error ? error.name : "unknown";
+  if (typeof error?.actual === "number") report.actual = error.actual;
   if (error instanceof Error)
     report.checkLine = Number(
       /check-isolated-native-host\.mjs:(\d+)/.exec(error.stack ?? "")?.[1] ?? 0,

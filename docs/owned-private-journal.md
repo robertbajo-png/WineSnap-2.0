@@ -1159,8 +1159,8 @@ again before commit, and before confirming a response or exporting values.
 An unexpected rollback sidecar also closes access.
 
 A failed or unavailable check marks the current store instance unavailable
-and clears its working key. A failure during a transaction rolls back the edit. Merely
-restoring the permissions does not reopen that handle or let a prior
+and clears its working key. A failed check before commit rolls back the
+edit. Merely restoring the permissions does not reopen that handle or let a prior
 response through. A fresh verified open starts held, with a new response
 stamp and no current maintenance check. A normal operator hold still
 supports the existing rights operations on safe storage; a failed storage
@@ -1176,6 +1176,19 @@ After explicit release and a fresh tick, the original synthetic reading
 was still present. The focused tests also exercised rollback before
 commit and rejection of an unexpected rollback sidecar. Nothing installed
 and no ordinary Windows, cloud sync or backup setting was changed.
+
+The seven-file synthetic Windows host from source
+`147bd28e8f22356342b74dda82d75783d699098d`, manifest SHA-256
+`2211888d6ba8e0f93c13a3561f8a9862b7b386d8e48f67f0a2bb788b30c2714d`,
+passed the separate 42-migration package rehearsal. Scheduled encrypted
+archive and protected export passed. An ordinary backup from before session
+termination did not admit that earlier session or bypass a missing journal
+fence. The dormant web rollback kept pending erasure fenced and allowed
+ordinary wine writes. Reopening the disposable host completed the scheduled
+erasure retry; the fixture files and database were removed. The harness
+waits for a fresh maintenance report for the post-restore read and does not
+retry mutations or export. This package is not installable. The dormant
+installer pin remains `69a73dc`.
 
 ### Process-Level Diagnostics Rehearsal
 
