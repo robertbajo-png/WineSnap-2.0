@@ -1,0 +1,117 @@
+function Read-FormsFixtureState {
+  $ui.tabs.SelectedIndex = 2
+  $ui.refresh.PerformClick()
+}
+
+function Set-FormsFixtureReading([int]$Method, [string]$Number, [string]$At, [int]$Category = 0) {
+  $ui.tabs.SelectedIndex = 1
+  $ui.method.SelectedIndex = $Method
+  $ui.at.Text = $At
+  if ($Method -eq 2) { $ui.category.SelectedIndex = $Category }
+  else { $ui.number.Text = $Number }
+  $ui.readingAdd.PerformClick()
+}
+
+function Invoke-FormsJournalJourney([string]$Step) {
+  $report.phase = 'read_state'
+  Read-FormsFixtureState
+  if ($Step -ceq 'peer') {
+    Assert-FormsCheck ($ui.lastStatus -eq 401 -and -not $ui.state -and -not $ui.export.Enabled -and
+      -not $ui.goalEnable.Enabled -and -not $ui.readingAdd.Enabled -and -not $ui.history.Items.Count -and -not $ui.grams.Text)
+    $report.peerDenied = $true
+    return
+  }
+  Assert-FormsCheck ($ui.lastStatus -eq 200)
+  if ($Step -ceq 'held') {
+    $report.phase = 'held_rights'
+    Assert-FormsCheck ($ui.paused -and $ui.state.goalChoice.enabled -and $ui.state.readingsChoice.enabled -and
+      -not $ui.export.Enabled -and -not $ui.grams.Text -and -not $ui.history.Items.Count)
+    $ui.tabs.SelectedIndex = 1
+    $ui.readingsDisable.PerformClick()
+    Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.paused -and -not $ui.state.readingsChoice.enabled -and $ui.state.goalChoice.enabled)
+    $ui.tabs.SelectedIndex = 0
+    $ui.goalDisable.PerformClick()
+    Assert-FormsCheck ($ui.lastStatus -eq 200 -and -not $ui.state.goalChoice.enabled -and -not $ui.state.readings.Count)
+    $report.withdrawalWhileHeld = $true
+    $ui.tabs.SelectedIndex = 2
+    $ui.erase.PerformClick()
+    Assert-FormsCheck (-not $ui.erasureQueued)
+    $ui.eraseConfirm.Checked = $true
+    $ui.erase.PerformClick()
+    Assert-FormsCheck ($ui.lastStatus -eq 202 -and $ui.erasureQueued -and -not $ui.state -and -not $ui.export.Enabled)
+    $report.erasureReceiptConfirmed = $true
+    return
+  }
+
+  $report.phase = 'independent_choices'
+  Assert-FormsCheck (-not $ui.state.goalChoice.enabled -and -not $ui.state.readingsChoice.enabled)
+  $ui.tabs.SelectedIndex = 0
+  Assert-FormsCheck (-not $ui.goalEnable.Enabled)
+  $ui.goalEnable.PerformClick()
+  Assert-FormsCheck (-not $ui.state.goalChoice.enabled)
+  $ui.goalAccept.Checked = $true
+  $ui.goalEnable.PerformClick()
+  Assert-FormsCheck ($ui.state.goalChoice.enabled -and -not $ui.state.readingsChoice.enabled)
+  $ui.grams.Text = '43,125'
+  $ui.goalSave.PerformClick()
+  Assert-FormsCheck ($ui.state.goal.grams -ceq '43.125' -and $ui.state.goal.period -ceq 'meal')
+  $ui.tabs.SelectedIndex = 1
+  Assert-FormsCheck (-not $ui.readingsEnable.Enabled)
+  $ui.readingsAccept.Checked = $true
+  $ui.readingsEnable.PerformClick()
+  Assert-FormsCheck ($ui.state.readingsChoice.enabled -and $ui.state.goal.grams -ceq '43.125')
+  $report.independentChoices = $true
+
+  $report.phase = 'method_specific_inputs'
+  $stamp = [DateTimeOffset]::UtcNow.AddMinutes(-2).ToOffset([TimeSpan]::FromHours(1)).ToString($formsTime, $formsCulture)
+  Set-FormsFixtureReading 0 '-5' $stamp
+  Assert-FormsCheck ($ui.lastStatus -eq 400 -and -not $ui.state)
+  Read-FormsFixtureState
+  Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.state.readings.Count -eq 0)
+  $report.invalidReadingDenied = $true
+  Set-FormsFixtureReading 0 '6,281' $stamp
+  Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.history.Items.Count -eq 1 -and $ui.unitLabel.Text -ceq 'mmol/L')
+  Set-FormsFixtureReading 1 '411,301' $stamp
+  Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.history.Items.Count -eq 1 -and $ui.unitLabel.Text -ceq 'ppm')
+  Set-FormsFixtureReading 2 '' $stamp 1
+  Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.history.Items.Count -eq 1 -and $ui.entries[0].reading.value -ceq 'trace')
+  $ui.method.SelectedIndex = 0
+  Assert-FormsCheck ($ui.history.Items.Count -eq 1 -and $ui.entries[0].reading.value -ceq '6.281')
+  $ui.history.SelectedIndex = 0
+  $ui.number.Text = '6,381'
+  $ui.readingEdit.PerformClick()
+  Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.state.readings.Count -eq 3 -and $ui.entries[0].reading.value -ceq '6.381')
+  Set-FormsFixtureReading 0 '11,012' $stamp
+  $extra = -1
+  for ($i = 0; $i -lt $ui.entries.Count; $i++) {
+    if ($ui.entries[$i].reading.value -ceq '11.012') { $extra = $i; break }
+  }
+  Assert-FormsCheck ($extra -ge 0 -and $ui.state.readings.Count -eq 4)
+  $ui.history.SelectedIndex = $extra
+  $ui.readingDelete.PerformClick()
+  Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.state.readings.Count -eq 3 -and $ui.history.Items.Count -eq 1)
+  foreach ($entry in $ui.state.readings) {
+    Assert-FormsCheck ($entry.reading.unit -ceq $formsUnits[$entry.reading.method] -and
+      [DateTimeOffset]::Parse($entry.reading.at, $formsCulture) -eq [DateTimeOffset]::Parse($stamp, $formsCulture))
+  }
+  $report.methodsSeparated = $true; $report.editAndDeletePassed = $true
+
+  $report.phase = 'view_and_export'
+  foreach ($size in @([Drawing.Size]::new(360, 740), [Drawing.Size]::new(800, 640))) {
+    $ui.form.ClientSize = $size
+    [Windows.Forms.Application]::DoEvents()
+    Assert-FormsCheck ($ui.at.Right -le $ui.at.Parent.ClientSize.Width -and
+      $ui.history.Right -le $ui.history.Parent.ClientSize.Width)
+  }
+  $report.compactAndWideControlsFit = $true
+  $ui.deadline = [DateTimeOffset]::UtcNow.AddSeconds(-1)
+  Test-FormsExpiry
+  Assert-FormsCheck (-not $ui.state -and -not $ui.grams.Text -and -not $ui.history.Items.Count -and -not $ui.export.Enabled)
+  $report.expiryClearedView = $true
+  Read-FormsFixtureState
+  Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.state.readings.Count -eq 3)
+  $ui.export.PerformClick()
+  Assert-FormsCheck ($ui.lastStatus -eq 200 -and $ui.exportReceipt -and -not $ui.state)
+  $report.exportReceipt = $ui.exportReceipt
+  $report.exportReceiptOnly = $true
+}

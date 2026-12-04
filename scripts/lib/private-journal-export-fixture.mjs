@@ -50,6 +50,23 @@ function windowsFixture(command, target) {
   );
 }
 
+export async function openPrivateJournalFormsScratch(parent) {
+  assert.equal(process.platform, "win32");
+  parent = resolve(parent);
+  assert.equal((await realpath(parent)).toLowerCase(), parent.toLowerCase());
+  assert.ok(!/(?:^|[\\/])OneDrive[^\\/]*(?:[\\/]|$)/i.test(parent));
+  const directory = join(parent, "dev11-forms-" + randomUUID());
+  await windowsFixture("$null=New-OwnedJournalDirectory $env:WINESNAP_FIXTURE_PATH", directory);
+  return {
+    directory,
+    async close() {
+      assert.equal((await realpath(directory)).toLowerCase(), directory.toLowerCase());
+      // Do not inspect or remove unexpected diagnostic files.
+      await rmdir(directory);
+    },
+  };
+}
+
 export async function openPrivateJournalExportFixture(parent) {
   assert.equal(process.platform, "win32");
   parent = resolve(parent);

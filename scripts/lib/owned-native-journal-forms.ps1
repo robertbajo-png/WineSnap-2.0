@@ -1,0 +1,257 @@
+# The test shell keeps the same journal operations and revisions as the web app.
+$formsCulture = [Globalization.CultureInfo]::InvariantCulture
+$formsTime = "yyyy-MM-dd'T'HH:mm:sszzz"
+$formsMethods = @('blood','breath','urine')
+$formsUnits = @{ blood='mmol/L'; breath='ppm'; urine='category' }
+$formsCategories = @('negative','trace','small','moderate','large')
+$formsCategoryLabels = @('Negativ','Spår','Liten','Måttlig','Stor')
+
+function Add-FormsLabel($Parent, [string]$Text) {
+  $label = [Windows.Forms.Label]::new()
+  $label.AutoSize = $true; $label.MaximumSize = [Drawing.Size]::new(280, 0); $label.Text = $Text
+  $Parent.Controls.Add($label)
+  return $label
+}
+
+function Add-FormsButton($Parent, [string]$Text, [scriptblock]$Click) {
+  $button = [Windows.Forms.Button]::new()
+  $button.AutoSize = $true; $button.MinimumSize = [Drawing.Size]::new(0, 29); $button.Text = $Text
+  $Parent.Controls.Add($button)
+  $button.add_Click($Click)
+  return $button
+}
+
+function Add-FormsChoice($Parent, [string]$Text) {
+  $box = [Windows.Forms.CheckBox]::new()
+  $box.AutoSize = $true; $box.MaximumSize = [Drawing.Size]::new(280, 0); $box.Text = $Text
+  $Parent.Controls.Add($box)
+  return $box
+}
+
+function Add-FormsInput($Parent, [string]$Name, [int]$Length) {
+  $null = Add-FormsLabel $Parent $Name
+  $inputBox = [Windows.Forms.TextBox]::new()
+  $inputBox.Width = 256; $inputBox.MaxLength = $Length; $inputBox.AccessibleName = $Name
+  $Parent.Controls.Add($inputBox)
+  return $inputBox
+}
+
+function Add-FormsOptions($Parent, [string]$Name, [string[]]$Options) {
+  $null = Add-FormsLabel $Parent $Name
+  $combo = [Windows.Forms.ComboBox]::new()
+  $combo.DropDownStyle = 'DropDownList'; $combo.Width = 256; $combo.AccessibleName = $Name
+  $combo.Items.AddRange($Options); $combo.SelectedIndex = 0
+  $Parent.Controls.Add($combo)
+  return $combo
+}
+
+function New-FormsTab($Tabs, [string]$Title) {
+  $tab = [Windows.Forms.TabPage]::new($Title)
+  $panel = [Windows.Forms.FlowLayoutPanel]::new()
+  $panel.Dock = 'Fill'; $panel.FlowDirection = 'TopDown'; $panel.WrapContents = $false
+  $panel.AutoScroll = $true; $panel.Padding = [Windows.Forms.Padding]::new(12)
+  $tab.Controls.Add($panel); $Tabs.TabPages.Add($tab)
+  return $panel
+}
+
+function New-FormsJournal {
+  $form = [Windows.Forms.Form]::new()
+  $form.Text = 'WineSnap - Privata uppgifter (test)'
+  $form.ShowInTaskbar = $false; $form.Opacity = 0
+  $form.ClientSize = [Drawing.Size]::new(520, 610)
+  $form.MinimumSize = [Drawing.Size]::new(330, 400)
+  $form.Font = [Drawing.Font]::new('Segoe UI', 10)
+  $tabs = [Windows.Forms.TabControl]::new(); $tabs.Dock = 'Fill'
+  $form.Controls.Add($tabs)
+  $goal = New-FormsTab $tabs 'Måltidsmål'
+  $measure = New-FormsTab $tabs 'Mätningar'
+  $rights = New-FormsTab $tabs 'Mina uppgifter'
+  $g = @{ form=$form; tabs=$tabs; paused=$true; entries=@(); lastStatus=0 }
+  $null = Add-FormsLabel $goal 'Bara ditt nuvarande mål sparas. Det säger inte vad du faktiskt har ätit.'
+  $g.goalStatus = Add-FormsLabel $goal 'Av'
+  $g.goalAccept = Add-FormsChoice $goal 'Jag är vuxen och vill spara mitt eget frivilliga mål.'
+  $g.goalEnable = Add-FormsButton $goal 'Aktivera måltidsmål' { Set-FormsChoice 'goal' $true }
+  $g.grams = Add-FormsInput $goal 'Tillgängliga kolhydrater (g)' 10
+  $g.period = Add-FormsOptions $goal 'Period' @('Per måltid','Per dag')
+  $g.goalSave = Add-FormsButton $goal 'Spara mål' {
+    $period = if ($ui.period.SelectedIndex -eq 0) { 'meal' } else { 'day' }
+    $data = @{ grams=$ui.grams.Text.Trim().Replace(',', '.'); period=$period }
+    Submit-FormsAction 'journal' @{ action='setGoal'; revision=$ui.state.goalChoice.revision; goal=$data }
+  }
+  $g.goalDelete = Add-FormsButton $goal 'Radera mål' { Submit-FormsAction 'journal' @{ action='deleteGoal'; revision=$ui.state.goalChoice.revision } }
+  $g.goalDisable = Add-FormsButton $goal 'Stäng av och radera målet' { Set-FormsChoice 'goal' $false }
+
+  $null = Add-FormsLabel $measure 'Mätningen sparas med metod och tid i högst 90 dagar. Inga medicinska slutsatser dras.'
+  $g.readingsStatus = Add-FormsLabel $measure 'Av'
+  $g.readingsAccept = Add-FormsChoice $measure 'Jag är vuxen och vill spara mina egna manuella mätningar.'
+  $g.readingsEnable = Add-FormsButton $measure 'Aktivera journal' { Set-FormsChoice 'readings' $true }
+  $g.method = Add-FormsOptions $measure 'Metod' @('Blod','Utandning','Urin')
+  $g.unitLabel = Add-FormsLabel $measure 'mmol/L'
+  $g.number = Add-FormsInput $measure 'Mätvärde' 10
+  $g.category = Add-FormsOptions $measure 'Ketostix' $formsCategoryLabels
+  $g.at = Add-FormsInput $measure 'Mättid (ÅÅÅÅ-MM-DDTHH:MM:SS+TT:MM)' 25
+  $g.readingAdd = Add-FormsButton $measure 'Spara mätvärde' { Write-FormsReading $false }
+  $g.readingEdit = Add-FormsButton $measure 'Uppdatera vald mätning' { Write-FormsReading $true }
+  $g.readingDelete = Add-FormsButton $measure 'Radera vald mätning' {
+    $entry = $ui.entries[$ui.history.SelectedIndex]
+    Submit-FormsAction 'journal' @{ action='deleteReading'; revision=$ui.state.readingsChoice.revision; id=$entry.id; entryRevision=$entry.revision }
+  }
+  $g.history = [Windows.Forms.ListBox]::new(); $g.history.Width = 256; $g.history.Height = 88
+  $g.history.AccessibleName = 'Mätningar för vald metod'; $measure.Controls.Add($g.history)
+  $g.readingsDisable = Add-FormsButton $measure 'Stäng av och radera journalen' { Set-FormsChoice 'readings' $false }
+
+  $null = Add-FormsLabel $rights 'Valen är separata och frivilliga. Mätningar sparas högst 90 dagar och är inte avsedda för medicinska beslut.'
+  $null = Add-FormsLabel $rights 'En krypterad återställningskopia gäller högst sju dagar. En sparad export är en separat, okrypterad fil i den privata mappen.'
+  $g.status = Add-FormsLabel $rights 'Inga privata uppgifter visas.'
+  $g.refresh = Add-FormsButton $rights 'Hämta aktuellt läge' { Submit-FormsAction 'journal' @{ action='read' } }
+  $g.export = Add-FormsButton $rights 'Exportera privata uppgifter' {
+    Submit-FormsAction 'export' @{ action='export'; goalRevision=$ui.state.goalChoice.revision; readingsRevision=$ui.state.readingsChoice.revision }
+  }
+  $g.eraseConfirm = Add-FormsChoice $rights 'Jag vill radera kontot och dess privata uppgifter.'
+  $g.erase = Add-FormsButton $rights 'Begär kontoradering' {
+    if ($ui.eraseConfirm.Checked) { Submit-FormsAction 'account-erasure' @{ action='delete_account'; confirm='delete_account' } }
+  }
+  $g.goalAccept.add_CheckedChanged({ Sync-FormsButtons })
+  $g.readingsAccept.add_CheckedChanged({ Sync-FormsButtons })
+  $g.eraseConfirm.add_CheckedChanged({ Sync-FormsButtons })
+  $g.method.add_SelectedIndexChanged({ Update-FormsHistory })
+  $g.history.add_SelectedIndexChanged({
+    if ($ui.reviving) { return }
+    $index = $ui.history.SelectedIndex
+    if ($index -ge 0 -and $index -lt $ui.entries.Count) {
+      $reading = $ui.entries[$index].reading
+      $ui.at.Text = [DateTimeOffset]::Parse($reading.at, $formsCulture).ToString($formsTime, $formsCulture)
+      if ($reading.method -ceq 'urine') { $ui.category.SelectedIndex = [array]::IndexOf($formsCategories, $reading.value) }
+      else { $ui.number.Text = $reading.value.Replace('.', ',') }
+    }
+    Sync-FormsButtons
+  })
+  $g.timer = [Windows.Forms.Timer]::new(); $g.timer.Interval = 250
+  $g.timer.add_Tick({ Test-FormsExpiry })
+  $form.add_Deactivate({ Clear-FormsJournal })
+  return $g
+}
+
+function Sync-FormsButtons {
+  if (-not $ui) { return }
+  $goal = $ui.state.goalChoice; $measure = $ui.state.readingsChoice
+  $ready = $null -ne $ui.state -and -not $ui.paused
+  $goalEdit = $ready -and $goal.enabled -and -not $goal.needsReview
+  $measureEdit = $ready -and $measure.enabled -and -not $measure.needsReview
+  $ui.goalAccept.Enabled = $ready -and -not $goal.enabled
+  $ui.readingsAccept.Enabled = $ready -and -not $measure.enabled
+  $ui.goalEnable.Enabled = $ui.goalAccept.Enabled -and $ui.goalAccept.Checked
+  $ui.readingsEnable.Enabled = $ui.readingsAccept.Enabled -and $ui.readingsAccept.Checked
+  $ui.goalDisable.Enabled = $goal.enabled -eq $true
+  $ui.readingsDisable.Enabled = $measure.enabled -eq $true
+  $ui.grams.Enabled = $goalEdit; $ui.period.Enabled = $goalEdit; $ui.goalSave.Enabled = $goalEdit
+  $ui.goalDelete.Enabled = $goalEdit -and $null -ne $ui.state.goal
+  $ui.at.Enabled = $measureEdit; $ui.number.Enabled = $measureEdit; $ui.category.Enabled = $measureEdit
+  $ui.readingAdd.Enabled = $measureEdit
+  $ui.readingEdit.Enabled = $measureEdit -and $ui.history.SelectedIndex -ge 0
+  $ui.readingDelete.Enabled = $ui.readingEdit.Enabled
+  $ui.export.Enabled = $goalEdit -or $measureEdit
+  $ui.erase.Enabled = $null -ne $ui.state -and $ui.eraseConfirm.Checked
+}
+
+function Update-FormsHistory {
+  if (-not $ui) { return }
+  $method = $formsMethods[$ui.method.SelectedIndex]
+  $ui.reviving = $true
+  try {
+    $ui.number.Clear(); $ui.at.Clear(); $ui.category.SelectedIndex = 0
+    $ui.history.Items.Clear()
+    $ui.entries = @($ui.state.readings | Where-Object { $_.reading.method -ceq $method })
+    $ui.unitLabel.Text = if ($method -ceq 'urine') { 'Kategori (Ketostix)' } else { $formsUnits[$method] }
+    $ui.category.Visible = $method -ceq 'urine'; $ui.number.Visible = $method -cne 'urine'
+    foreach ($entry in $ui.entries) {
+      $value = if ($method -ceq 'urine') { $formsCategoryLabels[[array]::IndexOf($formsCategories, $entry.reading.value)] }
+        else { $entry.reading.value.Replace('.', ',') }
+      $null = $ui.history.Items.Add($value + ' | ' + $entry.reading.at)
+    }
+  } finally { $ui.reviving = $false }
+  Sync-FormsButtons
+}
+
+function Clear-FormsJournal {
+  if (-not $ui) { return }
+  $ui.timer.Stop()
+  $ui.state = $null; $ui.deadline = $null; $ui.paused = $true
+  $ui.goalAccept.Checked = $false; $ui.readingsAccept.Checked = $false; $ui.eraseConfirm.Checked = $false
+  $ui.grams.Clear(); $ui.period.SelectedIndex = 0
+  $ui.goalStatus.Text = 'Inget mål visas'; $ui.readingsStatus.Text = 'Inga mätningar visas'
+  $ui.status.Text = 'Inga privata uppgifter visas.'
+  Update-FormsHistory
+}
+
+function Test-FormsExpiry {
+  if ($ui.deadline -and [DateTimeOffset]::UtcNow -ge $ui.deadline) { Clear-FormsJournal }
+}
+
+function Restore-FormsView($Reply) {
+  if ($Reply.maintenancePaused -eq $true) {
+    if ($null -ne $Reply.validUntil -or $null -ne $Reply.state.goal -or $Reply.state.readings.Count) { throw 'Unexpected paused response.' }
+  } else {
+    $expires = [DateTimeOffset]::Parse($Reply.validUntil, $formsCulture)
+    if ($expires -le [DateTimeOffset]::UtcNow) { throw 'Expired journal response.' }
+    $ui.deadline = $expires
+  }
+  if ($null -eq $Reply.state -or $Reply.state.readings.Count -gt 600) { throw 'Unexpected journal response.' }
+  $ui.state = $Reply.state; $ui.paused = $Reply.maintenancePaused -eq $true
+  $ui.goalStatus.Text = if ($ui.state.goalChoice.needsReview) { 'Tidigare val behöver granskas' } elseif ($ui.state.goalChoice.enabled) { 'På' } else { 'Av' }
+  $ui.readingsStatus.Text = if ($ui.state.readingsChoice.needsReview) { 'Tidigare val behöver granskas' } elseif ($ui.state.readingsChoice.enabled) { 'På' } else { 'Av' }
+  if ($ui.state.goal) {
+    $ui.grams.Text = $ui.state.goal.grams.Replace('.', ',')
+    $ui.period.SelectedIndex = if ($ui.state.goal.period -ceq 'meal') { 0 } else { 1 }
+  }
+  $ui.status.Text = if ($ui.paused) { 'Privata uppgifter är tillfälligt dolda.' } else { 'Aktuellt läge hämtat.' }
+  Update-FormsHistory
+  if ($ui.deadline) { $ui.timer.Start() }
+}
+
+function Submit-FormsAction([string]$Path, [hashtable]$Body) {
+  Test-FormsExpiry
+  if ($Body.action -cne 'read' -and -not $ui.state) { return }
+  Clear-FormsJournal
+  $ui.lastStatus = 0
+  try {
+    $result = Invoke-FormsRequest $Path $Body
+    $ui.lastStatus = $result.status
+    if ($Path -ceq 'journal' -and $result.status -eq 200) { Restore-FormsView $result.body; return }
+    if ($Path -ceq 'export' -and $result.status -eq 200 -and $result.body.Count -eq 1 -and
+      $result.body.file -cmatch '^winesnap-journal-\d{8}-\d{6}-[a-f0-9]{32}\.json$') {
+      $ui.exportReceipt = $result.body.file
+      $ui.status.Text = 'Export sparad i den privata mappen.'; return
+    }
+    if ($Path -ceq 'account-erasure' -and $result.status -eq 202 -and $result.body.queued -eq $true -and $result.body.complete -eq $false) {
+      $ui.erasureQueued = $true; $ui.status.Text = 'Radering begärd.'; return
+    }
+  } catch { Clear-FormsJournal }
+  $ui.status.Text = 'Privata uppgifter kunde inte hämtas.'
+}
+
+function Set-FormsChoice([string]$Feature, [bool]$Enable) {
+  $key = $Feature + 'Choice'
+  $accept = if ($Feature -ceq 'goal') { $ui.goalAccept } else { $ui.readingsAccept }
+  if ($Enable -and -not $accept.Checked) { return }
+  $body = @{ action=$(if ($Enable) { 'enable' } else { 'disable' }); feature=$Feature; revision=$ui.state[$key].revision }
+  if ($Enable) { $body.notice = 1 }
+  Submit-FormsAction 'journal' $body
+}
+
+function Write-FormsReading([bool]$Edit) {
+  $method = $formsMethods[$ui.method.SelectedIndex]
+  $time = [DateTimeOffset]::MinValue
+  if (-not [DateTimeOffset]::TryParseExact($ui.at.Text, $formsTime, $formsCulture, [Globalization.DateTimeStyles]::None, [ref]$time)) {
+    $ui.lastStatus = 0; $ui.status.Text = 'Mättiden behöver datum, tid och tidszon.'; return
+  }
+  $reading = @{ method=$method; unit=$formsUnits[$method]; at=$time.ToString($formsTime, $formsCulture) }
+  if ($method -ceq 'urine') { $reading.scale = 'ketostix-acetoacetate'; $reading.value = $formsCategories[$ui.category.SelectedIndex] }
+  else { $reading.value = $ui.number.Text.Trim().Replace(',', '.') }
+  $body = @{ action='addReading'; revision=$ui.state.readingsChoice.revision; reading=$reading }
+  if ($Edit) {
+    $entry = $ui.entries[$ui.history.SelectedIndex]
+    $body.action = 'editReading'; $body.id = $entry.id; $body.entryRevision = $entry.revision
+  }
+  Submit-FormsAction 'journal' $body
+}

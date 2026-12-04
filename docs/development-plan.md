@@ -1170,6 +1170,16 @@ DEV-11 or real measurements.
   renderers in the tested group found neither matched the host's WER flag
   restriction. This narrows the real-use safeguard still missing; it does
   not verify actual crash collection, uploads or backup exclusions.
+- **An isolated WinForms alternative passed:** the
+  [native viewer trial](owned-private-journal.md#native-windows-forms-candidate)
+  kept rendering in the restricted PowerShell process and used the
+  existing protected Windows journal and local Auth. Separate choices,
+  method/unit/time, edit and deletion, compact/wide layout, protected
+  export, expiry redaction, peer denial, held withdrawal, restart/erasure
+  and cleanup passed with 42 disposable migrations. The runtime evidence
+  did not qualify actual dumps, system copies, the final viewer or a
+  real-use notice. No viewer was installed. Recipe comparison remains
+  in the existing Kitchen; any switch still needs that integration and review.
 - **Deferred test-profile retirement passed:** the [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
   recovered the exact protected profile in a new process after a matched
   WebView2 shutdown and a sealed receipt. It held an unverified profile,

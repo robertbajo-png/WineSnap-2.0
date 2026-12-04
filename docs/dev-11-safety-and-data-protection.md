@@ -510,6 +510,13 @@ Verify a separate protective boundary for the actual viewer and its
 copies before authorizing real use. Do not recover by opening another
 ordinary browser profile or reusing the failed session.
 
+An [isolated WinForms candidate](owned-private-journal.md#native-windows-forms-candidate)
+uses native controls in the WER-restricted host and no WebView2 renderer.
+Its source and synthetic test do not establish Windows-wide crash, paging,
+or copy protection. Before real use, review the exact viewer and notices,
+its session and rights flow, and the intended folder and recovery policies.
+The fixture notice and synthetic credentials cannot be reused for enrollment.
+
 The [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
 adds a verified retry after an observed group exit, including an exit of
 the launcher while the viewer survives. If the viewer or Windows stops

@@ -25,11 +25,13 @@ import { openDev11Loopback } from "./lib/owned-dev11-loopback.mjs";
 import { createNativeErasureCommands } from "./lib/owned-native-journal-erasure.mjs";
 import { verifyPrivateJournalBrowser } from "./lib/private-journal-browser.mjs";
 import { openPrivateJournalExportFixture } from "./lib/private-journal-export-fixture.mjs";
+import { verifyPrivateJournalForms } from "./lib/private-journal-forms.mjs";
 
 assert.equal(process.platform, "win32");
 const webview = process.argv[2] === "--webview";
 const browser = webview || process.argv[2] === "--browser";
-assert.equal(process.argv.length, browser ? 3 : 2);
+const forms = process.argv[2] === "--forms";
+assert.equal(process.argv.length, browser || forms ? 3 : 2);
 const report: Record<string, unknown> = {
   synthetic: true,
   installedAppTouched: false,
@@ -508,8 +510,8 @@ try {
   assert.equal(store.erasureState(owner.id), undefined);
   report.boundErasureAuthorizationPassed = true;
 
-  if (browser) {
-    report.phase = "native_browser";
+  if (browser || forms) {
+    report.phase = forms ? "native_forms" : "native_browser";
     const before = store.command(owner.id, { action: "read" });
     assert.ok(before.status === 200 && before.maintenancePaused);
     assert.equal(
@@ -522,31 +524,47 @@ try {
     );
     store.setHold(false);
     await tick();
-    await verifyPrivateJournalBrowser({
-      backend,
-      owner,
-      peer,
-      handler: runtime,
-      proof,
-      report,
-      eraseAccount,
-      erasureOperation: () => store?.erasureState(owner.id)?.id,
-      webview,
-      maintenance: {
-        hold: async () => store!.setHold(true),
-        release: async () => store!.setHold(false),
-        tick,
-        async supersedeNotice() {
-          store!.close();
-          store = open(owner.id, false, 2);
-          store.setHold(false);
-          await tick();
+    if (forms) {
+      await verifyPrivateJournalForms({
+        fixtureRun,
+        ownerToken: token,
+        peerToken,
+        proof,
+        runtime,
+        eraseAccount,
+        exports,
+        priorExport: receipt.file,
+        hold: () => store!.setHold(true),
+        report,
+      });
+      assert.equal(report.isolatedFormsPassed, true);
+    } else {
+      await verifyPrivateJournalBrowser({
+        backend,
+        owner,
+        peer,
+        handler: runtime,
+        proof,
+        report,
+        eraseAccount,
+        erasureOperation: () => store?.erasureState(owner.id)?.id,
+        webview,
+        maintenance: {
+          hold: async () => store!.setHold(true),
+          release: async () => store!.setHold(false),
+          tick,
+          async supersedeNotice() {
+            store!.close();
+            store = open(owner.id, false, 2);
+            store.setHold(false);
+            await tick();
+          },
         },
-      },
-    });
-    assert.equal(report.isolatedBrowserPassed, true);
-    assert.equal(report.profileRequestedNativeErasure, true);
-    assert.equal(report.supersededChoiceWithdrawalPassed, true);
+      });
+      assert.equal(report.isolatedBrowserPassed, true);
+      assert.equal(report.profileRequestedNativeErasure, true);
+      assert.equal(report.supersededChoiceWithdrawalPassed, true);
+    }
   } else {
     queueAvailable = false;
     assert.equal((await call("account-erasure", token, deletion)).status, 503);

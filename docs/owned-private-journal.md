@@ -1250,6 +1250,54 @@ Do not treat this configuration as qualified for real readings. No
 system settings, diagnostic uploads or independent copy policies were
 tested or changed.
 
+### Native Windows Forms Candidate
+
+```powershell
+node --import tsx scripts/check-isolated-native-journal.ts --forms
+```
+
+This separate synthetic viewer uses Windows Forms in the existing
+PowerShell host instead of an embedded browser. It opens no real account
+and installs no runtime. Before reading a test session, the worker
+checks the exact PowerShell digest, its protected scratch directory, the
+private input and output pipes, .NET diagnostic opt-out, and its own WER
+flags. It [detaches the calling process from its console](https://learn.microsoft.com/en-us/windows/console/freeconsole)
+and checks that the pipes remain redirected. Windows still listed a
+signed system console helper in this run. The guard accepts only that
+exact helper while detached, not another renderer. It rechecks the
+process boundary before and after the private journey. The flag readback
+is specific to this process and does not verify actual crash collection
+or eliminate the Windows system's separate copy mechanisms.
+
+The form uses the same loopback journal, Auth verification and protected
+file writer, not a second store. The viewer's test-claim filter rejected
+an input with only a user-set fixture marker before it opened a form. This
+filter is not authentication; the existing local Auth check still verifies
+the signed session. The client does not follow redirects, use a system
+proxy or save cookies. Each disposable viewer process gets a new
+proof; absent and previous proofs were refused. Only a protected export
+receipt returns to the form. The body with the private journal never goes
+to the ordinary web application, a browser or an AI endpoint in this test.
+
+Against 42 disposable migrations, the owner started with both choices off,
+made the choices independently and saved a synthesized goal and the three
+manual measurement methods through native controls. The test confirmed the
+method, unit and time contracts, separate histories, invalid input denial,
+edit and deletion, expiry clearing, protected export and compact/wide
+control layout. The peer was denied. A fresh owner view was redacted under
+hold but could withdraw both choices and explicitly queue account erasure.
+The ordinary worker waited for the native purge before deleting Auth;
+the common archive, restart and cleanup checks passed. The entire run used
+synthetic Auth and measurements. It is not physical mobile acceptance.
+
+The test form is not an installed viewer or an adopted notice. The recipe
+estimate comparison still belongs to the existing Kitchen workflow; it
+was not moved into this prototype. Before substituting the native viewer
+for the web experience, preserve that separation, review the final notice
+and rights flow, verify the installed executable and destinations, and
+resolve Windows dump, backup and restart evidence. Do not copy tokens or
+real values into this test runner, or install it under the dormant update.
+
 ### Native Journal Journey in WebView2
 
 Run the app journey from the local repository:
