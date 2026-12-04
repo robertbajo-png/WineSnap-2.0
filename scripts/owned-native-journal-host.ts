@@ -49,7 +49,7 @@ const binding = z.strictObject({
     network: z.string().regex(/^[a-f0-9]{64}$/),
   }),
   initialize: z.boolean(),
-  intervalMs: z.number().int().min(2500).max(15_000),
+  intervalMs: z.number().int().min(2500).max(30_000),
 });
 
 const refuse = () => new Error("Native host fixture refused");

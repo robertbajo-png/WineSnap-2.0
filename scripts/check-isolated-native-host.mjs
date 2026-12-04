@@ -580,7 +580,7 @@ try {
     pin: backend.journalJobPin(installation),
     anonKey: backend.anon,
     authOrigin: `http://127.0.0.1:${relay.address().port}`,
-    intervalMs: 15_000,
+    intervalMs: verifyWitness ? 30_000 : 15_000,
     initialize: true,
   };
   if (verifyWitness) {
@@ -602,6 +602,22 @@ try {
       assert.deepEqual(await readdir(join(witnessFixture, "control")), []);
     }
     report.missingOrUnpairedWitnessRefusedBeforeStoreOpened = true;
+  }
+  report.phase = "runtime_pins_and_diagnostics";
+  for (const restrictions of [
+    { selectedPowerShellDigest: "0".repeat(64) },
+    { dotnetDiagnostics: "1" },
+  ]) {
+    const refused = launch(options, restrictions);
+    assert.equal(await refused.close(), 1);
+    assert.ok(!(await readdir(fixture)).includes("session.lock"));
+    assert.deepEqual(await readdir(join(fixture, "store")), []);
+    if (verifyWitness)
+      await assert.rejects(() => lstat(join(witnessFixture, "session.lock")), { code: "ENOENT" });
+  }
+  report.wrongPowerShellOrDiagnosticsRefusedBeforeOpeningStore = true;
+  if (verifyWitness) {
+    report.phase = "refuse_wrong_purpose_witness_key";
     const keyFile = join(witnessFixture, "key", "witness-key.dpapi");
     const rightKey = await readFile(keyFile);
     const wrongKey = await readFile(join(fixture, "key", "anchor.dpapi"));
@@ -619,17 +635,6 @@ try {
     }
     report.ordinaryDpapiKeyCannotUnlockWitness = true;
   }
-  report.phase = "runtime_pins_and_diagnostics";
-  for (const restrictions of [
-    { selectedPowerShellDigest: "0".repeat(64) },
-    { dotnetDiagnostics: "1" },
-  ]) {
-    const refused = launch(options, restrictions);
-    assert.equal(await refused.close(), 1);
-    assert.ok(!(await readdir(fixture)).includes("session.lock"));
-    assert.deepEqual(await readdir(join(fixture, "store")), []);
-  }
-  report.wrongPowerShellOrDiagnosticsRefusedBeforeOpeningStore = true;
   if (verifyAdmission) {
     report.phase = "verify_owner_before_store_initialization";
     const refusedBeforeStore = async () => {
@@ -685,15 +690,22 @@ try {
   assert.equal(await alreadyRunning.close(), 1);
   report.duplicateHostRefused = true;
   const read = () => call(port, "journal", token, { action: "read" });
+  report.phase = "read_initial_held_journal";
   const held = await read();
   assert.equal(held.status, 200);
   assert.equal((await held.json()).maintenancePaused, true);
   assert.equal((await call(port, "journal", other, { action: "read" })).status, 401);
   host.send("fixture-release");
   await host.next((m) => m.event === "fixture-release");
-  assert.equal((await (await read()).json()).maintenancePaused, true);
+  report.phase = "read_before_fresh_maintenance";
+  const heldAfterRelease = await read();
+  assert.equal(heldAfterRelease.status, 200);
+  assert.equal((await heldAfterRelease.json()).maintenancePaused, true);
   await checkedMaintenance();
-  const before = (await (await read()).json()).state;
+  report.phase = "enable_after_fresh_maintenance";
+  const fresh = await read();
+  assert.equal(fresh.status, 200);
+  const { state: before } = await fresh.json();
   const enabled = await call(port, "journal", token, {
     action: "enable",
     feature: "readings",
@@ -704,6 +716,7 @@ try {
   const { state } = await enabled.json();
   // The recurring fixture tick holds reads and writes until its checked archive step completes.
   await checkedMaintenance({ fresh: true });
+  report.phase = "write_witnessed_reading";
   const reading = {
     method: "breath",
     unit: "ppm",
@@ -716,6 +729,7 @@ try {
     reading,
   });
   assert.equal(added.status, 200);
+  report.phase = "archive_and_export_witnessed_reading";
   await host.next((m) => m.event === "maintenance" && m.archiveWritten);
   const names = await readdir(join(fixture, "vault", "archives"));
   assert.equal(names.length, 1);
