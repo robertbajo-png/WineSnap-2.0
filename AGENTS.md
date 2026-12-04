@@ -111,8 +111,10 @@ synthetic data only. Review the first-use decision sheet before any real
 binding. The separate Android test APK still exercises the login preview
 only. The disposable DEV-11 probe passed actual Android WebView sign-in,
 Kitchen and owner-only ordinary export while private journal controls and
-routes stayed closed. Don't reuse it for physical-device, Windows activity
-or real-use acceptance; see `docs/android-emulator-preview.md`.
+routes stayed closed. The repeat verified the exact `147bd28` dormant
+candidate and preserved the original preview. Don't reuse it for physical
+devices, installed Windows activity or real-use acceptance. See
+`docs/android-emulator-preview.md` and the canonical verification checkpoint.
 The December 4 native fixture also compared the ordinary export before and
 with both synthetic private values active. Ordinary account data was
 unchanged; only local journal and bodyless identity traffic was accepted,

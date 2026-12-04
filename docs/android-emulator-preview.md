@@ -54,3 +54,13 @@ No external requests, provider calls, Windows installation changes or old
 production activity occurred. The probe inspected export contents before
 download; it did not test Android file saving, physical devices or a
 released Android app. DEV-11's private entry and export remain Windows-only.
+
+**December 4, exact dormant candidate:** the same probe passed at 411 CSS
+pixels using source `147bd28e8f22356342b74dda82d75783d699098d` and image
+`sha256:ad407e9f2711c65fb49b8f055399ecc760b4ab68ee8d95e40986cc2163a660e3`.
+The two real fixture sign-ins, separate ordinary exports, direct journal
+and erasure denial, and layout checks passed with all 42 migrations.
+There were zero external requests or page errors. The test APK was removed
+and the original preview APK matched its previous digest. This replaces
+the older image evidence for the dormant candidate, not the active Windows
+journal tests or any physical-device acceptance.

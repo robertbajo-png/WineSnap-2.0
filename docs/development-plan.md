@@ -1343,6 +1343,28 @@ DEV-11 or real measurements.
   expired/withdrawn recovery and mobile-width browser tests, plus reviewed
   activation. A request to continue does not waive real-use review.
 
+### DEV-11 Verification Checkpoint
+
+December 4: keep DEV-11 in progress. The two remaining release decisions
+are separate. The dormant web refresh is rehearsed; a real Windows journal
+runtime is not yet enrolled or qualified for use.
+
+| Requirement | Evidence and scope |
+| --- | --- |
+| Separate safety review and approval | [Reviewed design](dev-11-safety-and-data-protection.md#owner-decision) and [Windows-only decision](dev-11-safety-and-data-protection.md#windows-only-design-decision) authorize the source and synthetic work, not the real-use notice or collection. |
+| Default off, separate choices, method/unit/time and data separation | [Native source verification](owned-private-journal.md#native-windows-source-verification), [method-specific Forms journey](owned-private-journal.md#native-windows-forms-candidate) and [ordinary data and AI separation](owned-private-journal.md#separation-from-ordinary-data-and-ai). Native tests used marked local accounts only. |
+| Rights and recovery | [Selective recovery](owned-private-journal.md#native-windows-archive-verification) did not restore expired, withdrawn or deleted entries. [Native rights](owned-private-journal.md#native-rights-receipt-recovery) verified protected export, withdrawal and receipt checks with the verified test account. An ended login and longer interruption still require a separately approved private rights route. |
+| Mobile boundary | [Exact Android rehearsal](android-emulator-preview.md#dev-11-android-boundary-check) passed on `147bd28`: two independent ordinary account exports at 411 CSS pixels, no private access and no external network. The active journal was exercised separately at mobile width in the Windows fixture; no real phone or Android journal was approved. |
+| Prepared dormant delivery | [Exact pairing and rollback](owned-private-journal.md#pinned-dormant-installer-candidate) use `147bd28`. The current `e08facb38737` app stays dormant. A new approved window and a fresh exact encrypted backup restored in isolation are required before the live web change. The rehearsal image is not installable. |
+| Current development branch | On `024f5be`, [Quality](https://github.com/robertbajo-png/WineSnap-2.0/actions/runs/47263686025) and [Database Safety](https://github.com/robertbajo-png/WineSnap-2.0/actions/runs/47263686023) passed. This is source and synthetic database evidence, not an installed or activated runtime. |
+
+The next operator decision covers the **dormant refresh only**. Even after
+that refresh, the [first-use decision sheet](dev-11-safety-and-data-protection.md#first-use-decision-sheet-native-windows-journal)
+and the exact Windows storage, copy, crash and restart gates remain open.
+The native adapter still admits only fixtures. Do not select real-use
+notice bytes, enroll a real owner, install a job or change the paused
+tunnel based on this checkpoint.
+
 ## DEV-12: Complete Local Delivery
 
 - Verify planning -> shopping/pantry -> recipe -> cooking/voice -> wine ->
