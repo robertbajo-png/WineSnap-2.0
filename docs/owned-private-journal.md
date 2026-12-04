@@ -760,7 +760,9 @@ fingerprint was kept outside the fixture database before the simulated
 loss. These tests do not supply current authority for a real installation
 or a recovery of the whole computer. Do not derive it from a restored
 file or another file restored along with it. The staged host does not
-offer an operator release or restore command for a reopened active store.
+offer an installed operator release or restore command. The later
+[one-shot archive operation](#one-shot-recovery-in-the-packaged-fixture)
+is only available in the disposable fixture.
 Before a real-use review, the independent authority must account for
 withdrawal, deletion and expiry, including a failure between recording a
 control change and committing it in the journal. Missing, stale or
@@ -883,6 +885,44 @@ The test backend, store and witness fixtures were removed. Typecheck,
 lint (two existing warnings), 2,502 tests, synthetic build, standalone
 runtime and client budget passed. This was not a Windows reboot or a
 test of the actual installation's backups or recovery destinations.
+
+#### One-Shot Recovery in the Packaged Fixture
+
+Staged source `f74e8d0decb10e0410d39a7dbc93f9734f55451c` has a one-shot
+archive operation on the protected fixture launcher. It admits only an
+existing held store of the active, marked fixture owner. The archive
+must be a recognized name in the same fixture vault. The protected host
+checks the account and the separately authenticated witness before and
+after decrypting the archive. The store still requires the exact held
+revision and current permits when it applies the entries. The operation
+emits counts only, opens no HTTP endpoint, starts no maintenance and leaves
+the journal held. It is not a real-use operator command.
+
+To repeat with that exact version 6 staged package and its seven-file
+manifest, run only the disposable integration check:
+
+```powershell
+node scripts/check-isolated-native-host.mjs f74e8d0decb10e0410d39a7dbc93f9734f55451c 3ba99c9078f47464e57b39bf3c83f0f84fd4a50a2caedee8ec3af08d050a4045 --verify-packaged-recovery
+```
+
+The probe removes only its disposable content slot, leaving current
+control intact. It does not roll back Windows, touch the installed store,
+or establish an independently protected recovery destination. The staged
+package does not change the dormant installer pin.
+
+**December 4 result:** the 42-migration rehearsal recovered one permitted
+synthetic reading after removing the content slot. The recovery process
+exited without a listener or maintenance. A separate reopen showed only
+held state until witnessed release and a fresh checked tick, then returned
+the exact fixture reading. Recovery refused a peer, path traversal, fresh
+initialization, replay of the older control and pending account erasure.
+The same authentic archive restored zero entries after withdrawal even
+with the current witness. The earlier ordinary-Auth restore, protected
+export, exact dormant rollback, erasure retry and archive expiry checks
+also passed. The Windows store, witness and database fixtures were removed.
+Typecheck, lint (two existing warnings), 2,510 tests, synthetic build,
+standalone runtime and client budget passed. No actual Windows restart,
+copy-scope approval or installed recovery was performed.
 
 ### Native Account Erasure Entry and Retry
 

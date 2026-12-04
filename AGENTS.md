@@ -222,6 +222,13 @@ journal before listening and kept the confirmed withdrawal on the
 current copy. Late witness ACL loss required a verified reopen. The
 test is not a real Windows reboot, independent-volume or installation
 check. See `docs/owned-private-journal.md#witness-bound-windows-test-package`.
+The `f74e8d0` protected fixture also decrypted and selectively restored a
+permitted reading from its sealed archive after losing the content slot.
+It verified the marked owner and witness, never started a listener, and
+left the store held. It refused an older control and pending erasure, and
+restored no entries after withdrawal. The 42-migration run cleaned up all
+fixtures. This is not a real-use operator command or independent Windows
+copy proof. See `docs/owned-private-journal.md#one-shot-recovery-in-the-packaged-fixture`.
 The same-source version 6 dormant web and the unchanged `147bd28`
 installer-pair rehearsals passed the new pre-switch image and environment
 checks. A synthetic witness setting refused replacement; late activation
