@@ -191,15 +191,16 @@ describe("owned backup recovery scope and validation", () => {
       new URL("../rehearse-owned-recovery.ps1", import.meta.url),
       "utf8",
     );
+    const process = readFileSync(new URL("./owned-restore-process.ps1", import.meta.url), "utf8");
     expect(wrapper).toContain("ProtectedData]::Unprotect");
     expect(wrapper).toContain("CurrentUser");
-    expect(wrapper).toContain("$start.Environment.Clear()");
-    expect(wrapper).not.toMatch(/prune|Set-Content.*\.sql/);
-    expect(wrapper).toContain("owned-backup-rehearsal|$id|$prefix");
-    expect(wrapper).toContain("Test-OwnedRestoreInventoryEmpty -Run $id");
-    expect(wrapper).toContain(
-      "$report.cleanupCompleted=$clean -and $report.cleanupInventoryVerified",
-    );
+    expect(wrapper).toContain("Invoke-OwnedIsolatedRestore -Plain $plain -Run $id");
+    expect(wrapper).toContain("Complete-OwnedIsolatedRestoreCleanup -Run $id");
+    expect(wrapper + process).not.toMatch(/prune|Set-Content.*\.sql/);
+    expect(process).toContain("$start.Environment.Clear()");
+    expect(process).toContain("owned-backup-rehearsal|$Run|$prefix");
+    expect(process).toContain("Test-OwnedRestoreInventoryEmpty -Run $Run");
+    expect(process).toContain("cleanupCompleted=($clean -and $inventory)");
   });
 });
 

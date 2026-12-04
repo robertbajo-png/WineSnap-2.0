@@ -618,9 +618,13 @@ export function isolatedPlanningBackend(
     return { before: plan.applied, after: result.applied, applied: [...mealPhotoMigrationBatch] };
   }
 
-  async function restoreMealPhotoFixture(expectedDigest) {
+  async function restoreMealPhotoFixture(expectedDigest, restoreSealedArchive) {
     assert.ok(mealPhotos && meals && serviceRelay && networkId);
     assert.match(expectedDigest, /^[a-f0-9]{64}$/);
+    if (restoreSealedArchive !== undefined) {
+      assert.equal(privateJournal, true);
+      assert.equal(typeof restoreSealedArchive, "function");
+    }
     const stage = (value) => {
       report.backupStage = value;
       console.log("ARCHIVE " + value);
@@ -646,9 +650,14 @@ export function isolatedPlanningBackend(
         "-U",
         "postgres",
         "--format=custom",
+        ...(restoreSealedArchive ? ordinaryJournalExclusions : []),
         "postgres",
       ]);
       buffers.push(dump);
+      if (restoreSealedArchive)
+        assertOrdinaryJournalFree(
+          await output(["exec", "--interactive", names.db, "pg_restore", "--list"], dump),
+        );
       const roles = await command([
         "exec",
         names.db,
@@ -710,6 +719,10 @@ export function isolatedPlanningBackend(
       });
       const payload = Buffer.from(JSON.stringify(archive));
       buffers.push(payload);
+      if (restoreSealedArchive) {
+        stage("sealed_dev11_fixture_restore");
+        return await restoreSealedArchive(payload, run);
+      }
       stage("restartless_isolated_restore");
       return await new Promise((resolve, reject) => {
         const child = execFile(

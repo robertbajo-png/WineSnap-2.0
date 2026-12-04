@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { createClient } from "@supabase/supabase-js";
 import {
@@ -10,20 +14,45 @@ import {
 import { completePrivacyExport } from "../src/lib/privacyExport";
 import { ownedBackendOrigin, ownedBrowserOrigin } from "../src/lib/backendScope";
 import { isolatedMealPhotoApi, isolatedPlanningBackend } from "./lib/isolated-planning-backend.mjs";
+import {
+  ownedInstallationFingerprint,
+  ownedMealPhotoLedgerQuery,
+} from "./lib/owned-meal-photo-delivery.mjs";
+import {
+  journalDeliveryLabel,
+  journalExportPriorWebImage,
+  journalInstallationTransaction,
+  requireJournalRecovery,
+} from "./lib/owned-private-journal-delivery.mjs";
+import { finishOwnedInput } from "./lib/owned-process-input.mjs";
 import { runAccountErasure } from "../supabase/functions/_shared/privacyErasure";
 import { createHandler as createExport } from "../supabase/functions/privacy-export/handler";
 
 assert.ok(
   process.argv.length === 2 ||
-    (process.argv.length === 3 && ["--restore-only", "--resume-only"].includes(process.argv[2])),
+    (process.argv.length === 3 &&
+      ["--restore-only", "--resume-only", "--dev11-sealed-restore"].includes(process.argv[2])),
 );
 const restoreOnly = process.argv[2] === "--restore-only";
 const resumeOnly = process.argv[2] === "--resume-only";
+const sealedRestore = process.argv[2] === "--dev11-sealed-restore";
+if (sealedRestore) assert.equal(process.platform, "win32");
 const report = {
   checkedAt: new Date().toISOString(),
   synthetic: true,
   restoreOnly,
   resumeOnly,
+  sealedRestore,
+  dev11BackupProof: undefined as
+    | {
+        archiveRemoved: boolean;
+        cleanupInventoryVerified: boolean;
+        archiveProofAccepted: boolean;
+        changedDigestAndUnverifiedCleanupRefused: boolean;
+      }
+    | undefined,
+  sealedFailure: undefined as
+    { phase?: string; line?: number; restoreFailure?: string } | undefined,
   backupStage: undefined as string | undefined,
   failureCategory: undefined as string | undefined,
   archiveRejection: undefined as string | undefined,
@@ -51,7 +80,11 @@ const report = {
     | undefined,
   passed: [] as string[],
 };
-const backend = isolatedPlanningBackend(report, { meals: true, mealPhotos: true });
+const backend = isolatedPlanningBackend(report, {
+  meals: true,
+  mealPhotos: true,
+  privateJournal: sealedRestore,
+});
 const test = async (phase: string, check: () => Promise<void>) => {
   report.phase = phase;
   await check();
@@ -61,6 +94,126 @@ const test = async (phase: string, check: () => Promise<void>) => {
 function status(actual: number, expected: number) {
   if (actual !== expected) report.failedHttpStatus = { actual, expected };
   assert.equal(actual, expected);
+}
+
+async function restoreSealedArchive(payload: Buffer, run: string, previousImage: string) {
+  const ps = join(
+    homedir(),
+    ".cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe",
+  );
+  const script = fileURLToPath(
+    new URL("./check-isolated-dev11-sealed-restore.ps1", import.meta.url),
+  );
+  await mkdir(new URL("../dist/", import.meta.url), { recursive: true });
+  const result = await new Promise<{
+    completed: boolean;
+    phase: string;
+    failureLine?: number;
+    backupFile: string;
+    backupArchiveSha256: string;
+    observedArchiveNames: string[];
+    observedArchiveSha256: string;
+    backupCheckedAt: string;
+    restoredCheckedAt: string;
+    encryptedRoundtripVerified: boolean;
+    cleanupCompleted: boolean;
+    cleanupInventoryVerified: boolean;
+    archiveRemoved: boolean;
+    restore: NonNullable<typeof report.restored> & {
+      authHashesAndIdentitiesMatched: boolean;
+      tablesVerified: number;
+      ordinaryJournalExclusionVerified: boolean;
+    };
+  }>((resolve, reject) => {
+    const child = execFile(
+      ps,
+      ["-NoProfile", "-NonInteractive", "-File", script, "-Run", run],
+      { timeout: 660_000, maxBuffer: 64 * 1024, windowsHide: true },
+      (_error, stdout) => {
+        try {
+          resolve(JSON.parse(stdout));
+        } catch {
+          reject(new Error("isolated_meal_photo_restore_failed"));
+        }
+      },
+    );
+    finishOwnedInput(child.stdin, payload);
+  });
+  if (!result.completed) {
+    report.sealedFailure = {
+      phase: /^[a-z_]+$/.test(result.phase) ? result.phase : undefined,
+      line: Number.isSafeInteger(result.failureLine) ? result.failureLine : undefined,
+      restoreFailure: /^[a-z_]+$/.test(result.restore?.phase ?? "")
+        ? result.restore.phase
+        : undefined,
+    };
+  }
+  assert.equal(result.completed, true);
+  assert.equal(result.archiveRemoved, true);
+  assert.equal(result.cleanupInventoryVerified, true);
+  const installation = run + run;
+  const { backupFile, backupArchiveSha256 } = result;
+  const observation = {
+    archives: { application: result.observedArchiveNames },
+    reports: {
+      backup: {
+        project: "winesnap-owned-local",
+        completed: true,
+        productionTouched: false,
+        hostedTestTouched: false,
+        checkedAt: result.backupCheckedAt,
+        backupFile,
+        backupArchiveSha256,
+        backupInstallationFingerprint: ownedInstallationFingerprint(installation),
+        backupWebImage: previousImage,
+        encryptedRoundtripVerified: result.encryptedRoundtripVerified,
+        backupIncludesAuthHashes: result.restore.authHashesAndIdentitiesMatched,
+        backupIncludesImageBytes: result.restore.restoredObjectsDownloaded === 1,
+        backupIncludesPrivateJournal: false,
+      },
+      restore: {
+        ...result.restore,
+        backupFile,
+        backupArchiveSha256,
+        checkedAt: result.restoredCheckedAt,
+        cleanupCompleted: result.cleanupCompleted,
+        cleanupInventoryVerified: result.cleanupInventoryVerified,
+      },
+    },
+  };
+  const evidence = { previousImage, installation, archiveSha256: result.observedArchiveSha256 };
+  requireJournalRecovery(observation, backupFile, evidence);
+  const differentDigest =
+    (backupArchiveSha256[0] === "0" ? "1" : "0") + backupArchiveSha256.slice(1);
+  assert.throws(
+    () =>
+      requireJournalRecovery(observation, backupFile, {
+        ...evidence,
+        archiveSha256: differentDigest,
+      }),
+    /digest changed/,
+  );
+  const unverified = structuredClone(observation);
+  unverified.reports.restore.cleanupInventoryVerified = false;
+  assert.throws(
+    () => requireJournalRecovery(unverified, backupFile, evidence),
+    /cleanup inventory/,
+  );
+  report.dev11BackupProof = {
+    archiveRemoved: result.archiveRemoved,
+    cleanupInventoryVerified: result.cleanupInventoryVerified,
+    archiveProofAccepted: true,
+    changedDigestAndUnverifiedCleanupRefused: true,
+  };
+  return {
+    completed: result.restore.completed,
+    cleanupCompleted: result.cleanupCompleted,
+    restoredObjectsDownloaded: result.restore.restoredObjectsDownloaded,
+    restoredMealPhotoDigestsVerified: result.restore.restoredMealPhotoDigestsVerified,
+    restoredPeerMealRowsHidden: result.restore.restoredPeerMealRowsHidden,
+    tablesVerified: result.restore.tablesVerified,
+    ordinaryJournalExclusionVerified: result.restore.ordinaryJournalExclusionVerified,
+  };
 }
 
 async function run() {
@@ -130,7 +283,7 @@ async function run() {
   let retained: Buffer;
   const restoreName = "archive_restore_verifies_meal_photo_bytes_and_owner_isolation";
   const resumeName = "resume_checks_staged_bytes_missing_image_and_owner_access";
-  if (restoreOnly) {
+  if (restoreOnly || sealedRestore) {
     await test(restoreName, verifyRestore);
     return;
   }
@@ -435,7 +588,27 @@ async function run() {
       .update(Buffer.from(await result.arrayBuffer()))
       .digest("hex");
     report.actualAuthRestStorage = true;
-    report.restored = await backend.restoreMealPhotoFixture(digest);
+    if (sealedRestore) {
+      report.phase = "prepare_dormant_dev11_fixture";
+      assert.equal(report.isolatedMigrationsApplied, 42);
+      const fixture = backend.journalDeliveryFixture(journalExportPriorWebImage, true);
+      const sql = backend.journalFixtureSql;
+      const ledger = JSON.parse(await sql(ownedMealPhotoLedgerQuery));
+      assert.equal(ledger.installation, fixture.installation);
+      const ddl = await readFile(
+        new URL("../config/owned-windows/dev11.sql", import.meta.url),
+        "utf8",
+      );
+      await sql(journalInstallationTransaction(ddl, fixture.installation, ledger.applied));
+      await fixture.startWeb(journalExportPriorWebImage, journalDeliveryLabel);
+      const previous = await fixture.readWeb();
+      assert.equal(previous.Image, journalExportPriorWebImage);
+      report.phase = "sealed_dev11_fixture_restore";
+      report.restored = await backend.restoreMealPhotoFixture(
+        digest,
+        (payload: Buffer, run: string) => restoreSealedArchive(payload, run, previous.Image),
+      );
+    } else report.restored = await backend.restoreMealPhotoFixture(digest);
     assert.equal(report.restored.completed, true);
     assert.equal(report.restored.cleanupCompleted, true);
     assert.equal(report.restored.restoredMealPhotoDigestsVerified, 1);

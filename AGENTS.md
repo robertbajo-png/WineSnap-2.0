@@ -1091,6 +1091,12 @@ removed afterward. Final inventory must confirm no matching containers or
 network by name or invocation label. DEV-11 rejects reports without a positive
 `cleanupInventoryVerified` result. This is not portable/off-device or
 production recovery.
+The [sealed synthetic DEV-11 proof](docs/owned-private-journal.md#sealed-synthetic-backup-through-the-delivery-gate)
+passed on 42 disposable migrations with the exact dormant predecessor,
+Windows DPAPI, 79 restored relations, one verified photo and a fresh Docker
+inventory. It accepted matching synthetic evidence and refused changed
+bytes or unverified cleanup. This is not the installed backup or approval
+required in a separate maintenance window.
 
 `node scripts/check-owned-operations.mjs` is a manual, read-only Windows check of
 supervisor health, maintenance, bounded status reports and retained archive names.

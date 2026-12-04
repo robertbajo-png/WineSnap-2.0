@@ -2667,6 +2667,31 @@ not open an installed backup, start a service or copy any account data.
 It does not verify physical erasure, off-device copies or the host's
 separate storage and crash protections.
 
+#### Sealed Synthetic Backup Through the Delivery Gate
+
+```powershell
+node --import tsx scripts/check-isolated-meal-photo-storage.ts --dev11-sealed-restore
+```
+
+The December 4 rehearsal started the exact dormant predecessor in a
+disposable web container and applied the 42 ordinary migrations and
+dormant schema to a separate synthetic database. It built the ordinary
+version-2 archive with private schemas excluded, sealed it with Windows
+CurrentUser protection and opened those same encrypted bytes for a
+separate restore. The clone verified 79 ordinary relations, the Auth
+and isolation checks and one exact private meal photo. No provider
+credentials or private journal values were included.
+
+The fixture used the same restore launcher and scoped Docker cleanup as
+the Windows operator command. It recorded the actual filename and encrypted
+digest after restoration and verified that the verifier accepted the
+matching synthetic evidence, but refused a different digest or missing
+cleanup proof. The sealed fixture and both disposable environments were
+removed. The existing `--restore-only` journey also passed. No actual
+archive or status file from the installed app was opened or updated. This
+does not authorize a maintenance window or replace the fresh archive and
+exact restore required in that window.
+
 ### Installed Dormant Checkpoint
 
 On November 29 the owner separately approved the dormant update. The exact
