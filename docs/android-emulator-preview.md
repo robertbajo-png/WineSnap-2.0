@@ -22,3 +22,35 @@ December 3: the isolated APK signature verified, the install succeeded on
 the existing API 35 emulator, and the actual emulator frame showed the
 WineSnap sign-in screen. No host configuration, owned installation, tunnel
 or old production was changed.
+
+## DEV-11 Android Boundary Check
+
+Run the automated probe from the local Windows checkout, with the exact
+DEV-11 rehearsal image already available and the local API 35 emulator
+running read-only:
+
+```powershell
+node --import tsx scripts/check-isolated-android-dev11.mjs
+```
+
+This builds and temporarily installs `se.boleoai.winesnap.dev11probe`
+only on the intended emulator. It does not update `WineSnap Test`.
+The probe APK has no Android internet permission. Playwright attaches
+to that package's WebView via local ADB, with no port forwarding. An
+allowlisted relay connects the compiled dormant web and two synthetic
+accounts to the disposable 42-migration backend. Neither Android nor the
+fixture starts a tunnel or connects to an installed API. The probe APK,
+accounts and containers are removed; the original preview APK's digest
+is checked again. The redacted report is retained beside the test APK
+under `dist/android-dev11-probe-*`.
+
+**December 4:** both synthetic sign-ins and ordinary account exports
+passed in actual Android WebView. Each export contained only its owner's
+test wine and no journal fields. The Kitchen and Profile layouts fit the
+WebView. The deep link did not open a journal, neither screen offered
+private journal access, and direct posts to the three dormant endpoints
+were denied by the isolated runtime, with `no-store` on journal and export.
+No external requests, provider calls, Windows installation changes or old
+production activity occurred. The probe inspected export contents before
+download; it did not test Android file saving, physical devices or a
+released Android app. DEV-11's private entry and export remain Windows-only.

@@ -108,8 +108,11 @@ exact installation before opening the native store, blocks unknown bindings
 from ordinary erasure fallback, and preserves withdrawal of old notice
 versions. The browser and the separate staged package proved these with
 synthetic data only. Review the first-use decision sheet before any real
-binding. The separate Android test APK exercises the login preview only; see
-`docs/android-emulator-preview.md`.
+binding. The separate Android test APK still exercises the login preview
+only. The disposable DEV-11 probe passed actual Android WebView sign-in,
+Kitchen and owner-only ordinary export while private journal controls and
+routes stayed closed. Don't reuse it for physical-device, Windows activity
+or real-use acceptance; see `docs/android-emulator-preview.md`.
 Both running containers route core capture to WSL even with zero soft limits
 on the sampled web and database processes. The documented default directory
 is on the protected Windows volume but absent. That is not proof of a

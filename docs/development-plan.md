@@ -954,6 +954,14 @@ DEV-11 or real measurements.
   [WineSnap Test APK](android-emulator-preview.md) ran in the existing
   Android emulator and displayed the isolated sign-in screen. This did not
   exercise DEV-11 in Android or place real credentials in the emulator.
+- **Actual Android WebView boundary verified:** the
+  [temporary DEV-11 probe](android-emulator-preview.md#dev-11-android-boundary-check)
+  used two synthetic accounts and the compiled dormant web. Kitchen and
+  Profile fit, ordinary export stayed owner-only, and the private controls,
+  deep link and direct dormant endpoints did not expose a journal. The
+  offline APK and disposable 42-migration backend were removed. This is
+  not private measurement entry on Android, file download, real hardware,
+  mobile release acceptance or authority to update the owned app.
 - **Application crash capture remains an activation blocker:** the live web
   and database containers both route system core capture to WSL despite zero
   process soft limits. The documented default Windows destination maps to

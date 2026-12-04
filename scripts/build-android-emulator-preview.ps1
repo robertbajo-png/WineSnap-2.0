@@ -1,3 +1,5 @@
+param([switch]$JournalProbe)
+
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Windows Android SDK is required for this local preview.' }
 . (Join-Path $PSScriptRoot 'lib/owned-private-journal-vault.ps1')
@@ -13,7 +15,8 @@ $tools = Join-Path $sdk 'build-tools/35.0.0'
 $android = Join-Path $sdk 'platforms/android-35/android.jar'
 $source = Join-Path $PSScriptRoot 'android-emulator-preview'
 if (-not [IO.File]::Exists($android) -or -not [IO.File]::Exists((Join-Path $tools 'aapt2.exe'))) { throw 'Existing API 35 build tools required.' }
-$out = Assert-OwnedJournalPath (Join-Path $root ('dist/android-emulator-preview-' + [guid]::NewGuid().ToString('N')))
+$variant = if ($JournalProbe) { 'android-dev11-probe' } else { 'android-emulator-preview' }
+$out = Assert-OwnedJournalPath (Join-Path $root ('dist/' + $variant + '-' + [guid]::NewGuid().ToString('N')))
 $classes = Join-Path $out 'classes'
 $dex = Join-Path $out 'dex'
 $null = [IO.Directory]::CreateDirectory($classes)
@@ -24,7 +27,9 @@ function Check-Build { if ($LASTEXITCODE -ne 0) { throw 'Android preview build s
 $classJar = Join-Path $out 'classes.jar'
 $base = Join-Path $out 'base.apk'
 $aligned = Join-Path $out 'aligned.apk'
-$apk = Join-Path $out 'WineSnap-Test.apk'
+$apk = Join-Path $out $(if ($JournalProbe) { 'WineSnap-DEV11-Probe.apk' } else { 'WineSnap-Test.apk' })
+$manifest = Join-Path $source $(if ($JournalProbe) { 'ProbeManifest.xml' } else { 'AndroidManifest.xml' })
+$package = if ($JournalProbe) { 'se.boleoai.winesnap.dev11probe' } else { 'se.boleoai.winesnap.emulator' }
 $signing = Join-Path $out 'synthetic-signing.p12'
 & (Join-Path $java 'bin/javac.exe') --release 8 -classpath $android -d $classes (Join-Path $source 'PreviewActivity.java')
 Check-Build
@@ -32,7 +37,7 @@ Check-Build
 Check-Build
 & (Join-Path $tools 'd8.bat') --lib $android --min-api 26 --output $dex $classJar
 Check-Build
-& (Join-Path $tools 'aapt2.exe') link -I $android --manifest (Join-Path $source 'AndroidManifest.xml') --min-sdk-version 26 --target-sdk-version 34 --version-code 1 --version-name 'local-test' -o $base
+& (Join-Path $tools 'aapt2.exe') link -I $android --manifest $manifest --min-sdk-version 26 --target-sdk-version 34 --version-code 1 --version-name 'local-test' -o $base
 Check-Build
 & (Join-Path $java 'bin/jar.exe') --update --file $base -C $dex classes.dex
 Check-Build
@@ -44,4 +49,4 @@ Check-Build
 Check-Build
 & (Join-Path $tools 'apksigner.bat') verify $apk
 Check-Build
-[pscustomobject]@{ Apk=$apk; Package='se.boleoai.winesnap.emulator'; IsolatedPreview=$true } | ConvertTo-Json -Compress
+[pscustomobject]@{ Apk=$apk; Package=$package; IsolatedPreview=$true } | ConvertTo-Json -Compress

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="se.boleoai.winesnap.dev11probe">
+    <application
+        android:allowBackup="false"
+        android:label="WineSnap DEV-11 Probe"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:usesCleartextTraffic="true">
+        <activity android:name="se.boleoai.winesnap.emulator.PreviewActivity" android:exported="true" />
+    </application>
+</manifest>
