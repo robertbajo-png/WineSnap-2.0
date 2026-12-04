@@ -12,6 +12,8 @@ const steps = new Set([
   "sign_out",
   "switch_account",
   "erasure_status",
+  "diagnostics_idle",
+  "diagnostics_reply",
 ]);
 const emptyStatuses = new Set([204, 400, 401, 403, 404, 409, 429, 503]);
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);

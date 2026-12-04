@@ -56,7 +56,7 @@ function New-FormsTab($Tabs, [string]$Title) {
 
 function Set-FormsLifetime($View) {
   $View.timer = [Windows.Forms.Timer]::new(); $View.timer.Interval = 250
-  $View.timer.add_Tick({ if (Test-FormsLauncher) { Test-FormsExpiry } })
+  $View.timer.add_Tick({ if (Test-FormsPrivateSession) { Test-FormsExpiry } })
   $View.form.add_Deactivate({ Clear-FormsJournal })
 }
 
@@ -217,11 +217,14 @@ function Clear-FormsJournal {
   Update-FormsHistory
 }
 
-function Test-FormsLauncher {
+function Test-FormsPrivateSession {
   if ($ui.sessionEnded) { return $false }
-  try { if ($formsLauncher -and -not $formsLauncher.HasExited) { return $true } }
+  $launcherAlive = $false
+  try { $launcherAlive = $formsLauncher -and -not $formsLauncher.HasExited }
   catch {}
+  if ($launcherAlive -and (Test-FormsProcessDiagnostics)) { return $true }
   $ui.sessionEnded = $true
+  $ui.endReason = if ($launcherAlive) { 'diagnostics_lost' } else { 'launcher_exit' }
   $ui.timer.Stop()
   try {
     $ui.form.Hide()
@@ -281,7 +284,7 @@ function Restore-FormsView($Reply) {
 }
 
 function Submit-FormsAction([string]$Path, [hashtable]$Body) {
-  if (-not (Test-FormsLauncher)) { return }
+  if (-not (Test-FormsPrivateSession)) { return }
   if ($ui.statusOnly -and ($Path -cne 'account-erasure' -or $Body.action -cne 'check_delete_account' -or $Body.Count -ne 1)) { return }
   Test-FormsExpiry
   if ($Body.action -cnotin @('read','check_delete_account') -and -not $ui.state) { return }
@@ -289,7 +292,7 @@ function Submit-FormsAction([string]$Path, [hashtable]$Body) {
   $ui.lastStatus = 0
   try {
     $result = Invoke-FormsRequest $Path $Body
-    if (-not (Test-FormsLauncher)) { return }
+    if (-not (Test-FormsPrivateSession)) { return }
     $ui.lastStatus = $result.status
     if ($Path -ceq 'journal' -and $result.status -eq 200) { Restore-FormsView $result.body; return }
     if ($Path -ceq 'export' -and $result.status -eq 200 -and $result.body.Count -eq 1 -and
@@ -308,7 +311,7 @@ function Submit-FormsAction([string]$Path, [hashtable]$Body) {
       }
     }
   } catch {
-    if (-not (Test-FormsLauncher)) { return }
+    if (-not (Test-FormsPrivateSession)) { return }
     Clear-FormsJournal
   }
   $ui.status.Text = switch -CaseSensitive ($Body.action) {

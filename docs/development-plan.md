@@ -1299,6 +1299,12 @@ DEV-11 or real measurements.
   controls, refused another request and closed before reply expiry.
   The full 42-migration journey passed and cleaned up. This is not
   installed sign-out, OS crash, dump or independent-copy evidence.
+- **The isolated Windows form clears when diagnostic scope is lost:**
+  [the Forms guard](owned-private-journal.md#windows-forms-diagnostic-scope-loss)
+  verified an active idle view and an already prepared owner reply with
+  a simulated failed readback. The viewer closed before expiry, did not
+  display the late reply and did not reopen when the simulation ended.
+  This does not qualify effective crash capture or the installed viewer.
 - **Auth loss now closes the isolated native view while its client stays active:**
   [the account-scope rehearsal](owned-private-journal.md#auth-scoped-forms-revocation)
   used actual local sign-out and a GoTrue owner-to-peer switch.

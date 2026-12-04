@@ -1962,6 +1962,38 @@ does not test sign-out in an installed launcher, a frozen UI thread, a
 Windows crash or what independent diagnostic and backup systems retain.
 Do not install this probe or use it for real data.
 
+### Windows Forms Diagnostic Scope Loss
+
+The disposable Forms viewer now checks its own [WER flags](https://learn.microsoft.com/en-us/windows/win32/api/werapi/nf-werapi-wergetflags)
+and the supported `pwsh.exe` `LocalDumps` scopes. It checks on responsive
+[UI timer ticks](https://learn.microsoft.com/en-us/dotnet/api/system.windows.forms.timer),
+before journal commands, after receiving an inherited-pipe frame and
+before applying a reply. This uses the existing read-only registry probe;
+it does not alter Windows settings. A failed or unverified result hides
+the window, clears private controls, drafts, comparison and receipt,
+disables the form and permanently ends that viewer instance.
+
+The `--forms` rehearsal simulates diagnostic uncertainty with a marker
+inside the protected scratch directory, not actual reporting changes. In
+one run, the idle form already held a goal, a reading and a draft. In
+another, the parent had a valid private read reply from the same authorized
+fixture before it simulated loss. The viewer received the pipe frame but
+did not apply the reply. Both forms cleared before closing while the
+launcher was still alive and before reply expiry. Removing the simulation
+did not permit another request or reopen the form.
+
+This complements the [Node host readback](#runtime-diagnostic-recheck).
+It does not prove memory erasure, behavior while the UI thread is frozen,
+effective crash capture or independent backup protection. No installed
+viewer or real owner was used.
+
+**December 4:** the complete `--forms` journey passed with 42 disposable
+migrations. It retained normal protected export, held withdrawal, owner
+sign-out, account isolation and receipt-only erasure status. The protected
+scratch, native store and backend were removed. Typecheck, lint (two
+existing warnings), 2,510 tests, synthetic build, standalone runtime and
+client budget passed.
+
 ### Auth-Scoped Forms Revocation
 
 The private session fixture now watches the trusted parent's actual

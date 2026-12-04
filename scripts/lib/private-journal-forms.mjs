@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +29,9 @@ async function runForms(session, launch, temp, runtimeDigest, report, { account,
   account?.throwIfAborted();
   report.formsPhase = "launch";
   const exerciseLauncherExit = launch.step === "parent_exit" || account !== undefined;
+  const diagnosticMarker = ["diagnostics_idle", "diagnostics_reply"].includes(launch.step)
+    ? join(temp, "diagnostic-readback-unavailable.test")
+    : undefined;
   const args = ["-NoProfile", "-NonInteractive", "-STA", "-File", worker];
   if (exerciseLauncherExit) args.push("-LaunchExitProbe");
   const child = spawn(pwsh, args, {
@@ -70,6 +73,7 @@ async function runForms(session, launch, temp, runtimeDigest, report, { account,
   let waitingForExit = false;
   let requestedLauncherExit = false;
   let suppressedReplies = 0;
+  let preparedBeforeDiagnosticLoss = false;
   let exitTimeout;
   function stopLauncher() {
     if (requestedLauncherExit) return;
@@ -110,7 +114,18 @@ async function runForms(session, launch, temp, runtimeDigest, report, { account,
           if (!account?.aborted || !requestedLauncherExit) throw error;
         }
         if (account?.aborted) suppressedReplies++;
-        else await send(reply);
+        else {
+          if (launch.step === "diagnostics_reply" && frame.seq === 2) {
+            assert.equal(frame.path, "journal");
+            assert.deepEqual(frame.body, { action: "read" });
+            assert.ok(
+              reply?.status === 200 && reply.body.state.goal && reply.body.state.readings.length,
+            );
+            await writeFile(diagnosticMarker, "synthetic failure", { flag: "wx" });
+            preparedBeforeDiagnosticLoss = true;
+          }
+          await send(reply);
+        }
       }
     }
     code = await completion;
@@ -121,7 +136,12 @@ async function runForms(session, launch, temp, runtimeDigest, report, { account,
     child.stdin.destroy();
     if (child.exitCode === null && child.signalCode === null) child.kill();
     await completion;
+    if (diagnosticMarker)
+      await unlink(diagnosticMarker).catch((error) => {
+        if (error.code !== "ENOENT") throw error;
+      });
   }
+  if (launch.step === "diagnostics_reply") assert.equal(preparedBeforeDiagnosticLoss, true);
   assert.ok(result, "Viewer fixture report unavailable");
   report.formsPhase = /^[a-z_]{1,60}$/.test(result.phase ?? "") ? result.phase : "unknown";
   if (
@@ -413,6 +433,13 @@ export async function verifyPrivateJournalForms({
     assert.equal(unavailable.missingPortionDidNotCompare, true);
     await recipe.verifyOrdinaryExport();
     report.formsPortionComparisonStayedPrivate = true;
+    const idleDiagnostics = await run("diagnostics_idle");
+    assert.equal(idleDiagnostics.clearedAndClosedOnDiagnosticLoss, true);
+    report.formsIdleClearedAndClosedOnDiagnosticLoss = true;
+    const delayedDiagnostics = await run("diagnostics_reply");
+    assert.equal(delayedDiagnostics.clearedAndClosedOnDiagnosticLoss, true);
+    assert.equal(delayedDiagnostics.lateReplyNotAppliedAfterDiagnosticLoss, true);
+    report.formsPreparedReplyNotAppliedAfterDiagnosticLoss = true;
     await run("parent_exit");
     report.formsStoppedAndClearedOnParentExit = true;
     await verifyFormsAccountScope({ backend, owner, peer, verifyViewer, post, show, report });

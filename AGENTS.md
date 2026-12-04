@@ -289,6 +289,11 @@ bound launcher handle to clear the private controls, refuse further use
 and close before expiry. The 42-migration journey passed with cleanup.
 This is not installed logout or Windows crash/copy evidence; see
 `docs/owned-private-journal.md#windows-forms-launcher-exit`.
+The isolated Forms viewer also rechecks its diagnostic scope while idle
+and at the pipe boundary. A simulated failure cleared the idle form and
+suppressed a valid late reply while the launcher stayed alive. The same
+viewer did not reopen afterward. No OS settings, real account or installed
+launcher changed. See `docs/owned-private-journal.md#windows-forms-diagnostic-scope-loss`.
 The isolated Forms client now observes actual Auth state. Local sign-out
 and owner-to-peer replacement cleared and closed the old native form;
 a prepared owner reply was withheld on account change. The same

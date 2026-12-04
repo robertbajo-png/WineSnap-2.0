@@ -12,6 +12,46 @@ function Set-FormsFixtureReading([int]$Method, [string]$Number, [string]$At, [in
   $ui.readingAdd.PerformClick()
 }
 
+function Watch-FormsFixtureClosure {
+  $ui.form.add_FormClosing({
+    $ui.clearedBeforeClosing = $ui.sessionEnded -and -not $ui.timer.Enabled -and
+      -not $ui.form.Visible -and -not $ui.tabs.Enabled -and $null -eq $ui.state -and
+      $null -eq $ui.portionEstimate -and -not $ui.grams.Text -and -not $ui.history.Items.Count -and
+      -not $ui.number.Text -and -not $ui.at.Text -and -not $ui.comparison.Text -and -not $ui.exportReceipt
+    Submit-FormsAction 'journal' @{ action='read' }
+  })
+}
+
+function Invoke-FormsDiagnosticLossJourney([bool]$LateReply) {
+  $report.phase = 'wait_for_diagnostic_loss'
+  $ui.tabs.SelectedIndex = 1
+  $ui.history.SelectedIndex = 0
+  Assert-FormsCheck (-not $ui.paused -and $ui.grams.Text -and $ui.number.Text -and $ui.at.Text -and
+    $ui.history.Items.Count -and $ui.comparison.Text -and $ui.form.IsHandleCreated -and
+    -not $formsLauncher.HasExited -and (Test-FormsProcessDiagnostics))
+  $freshUntil = $ui.deadline
+  $sequence = $script:formsRequestSequence + [int]$LateReply
+  Watch-FormsFixtureClosure
+  try {
+    if ($LateReply) { Read-FormsFixtureState }
+    else { [IO.File]::Open($formsDiagnosticMarker, [IO.FileMode]::CreateNew).Dispose() }
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    while (-not $ui.sessionEnded -and $wait.ElapsedMilliseconds -lt 4000) {
+      [Windows.Forms.Application]::DoEvents()
+      Start-Sleep -Milliseconds 20
+    }
+    Assert-FormsCheck ([IO.File]::Exists($formsDiagnosticMarker) -and $ui.endReason -ceq 'diagnostics_lost' -and
+      -not $formsLauncher.HasExited -and $ui.form.IsDisposed -and $ui.clearedBeforeClosing -and
+      [DateTimeOffset]::UtcNow -lt $freshUntil -and $script:formsRequestSequence -eq $sequence)
+    if ($LateReply) { Assert-FormsCheck ($ui.lastStatus -eq 0) }
+  } finally { [IO.File]::Delete($formsDiagnosticMarker) }
+  Assert-FormsCheck (Test-FormsProcessDiagnostics)
+  Submit-FormsAction 'journal' @{ action='read' }
+  Assert-FormsCheck ($ui.form.IsDisposed -and -not $ui.state -and $script:formsRequestSequence -eq $sequence)
+  $report.clearedAndClosedOnDiagnosticLoss = $true
+  if ($LateReply) { $report.lateReplyNotAppliedAfterDiagnosticLoss = $true }
+}
+
 function Invoke-FormsJournalJourney([string]$Step) {
   if ($Step -ceq 'erasure_status') {
     $report.phase = 'reopened_erasure_status'
@@ -33,6 +73,10 @@ function Invoke-FormsJournalJourney([string]$Step) {
   $report.phase = 'read_state'
   Read-FormsFixtureState
   Assert-FormsCheck ($ui.lastStatus -eq 200)
+  if ($Step -cin @('diagnostics_idle','diagnostics_reply')) {
+    Invoke-FormsDiagnosticLossJourney ($Step -ceq 'diagnostics_reply')
+    return
+  }
   if ($Step -cin @('parent_exit','sign_out','switch_account')) {
     $report.phase = 'wait_for_parent_exit'
     $ui.tabs.SelectedIndex = 1
@@ -42,12 +86,7 @@ function Invoke-FormsJournalJourney([string]$Step) {
       $ui.form.IsHandleCreated -and -not $formsLauncher.HasExited)
     $freshUntil = $ui.deadline
     $sequence = $script:formsRequestSequence + [int]($Step -ceq 'switch_account')
-    $ui.form.add_FormClosing({
-      $ui.clearedBeforeClosing = $ui.sessionEnded -and -not $ui.tabs.Enabled -and
-        $null -eq $ui.state -and $null -eq $ui.portionEstimate -and -not $ui.grams.Text -and
-        -not $ui.history.Items.Count -and -not $ui.number.Text -and -not $ui.at.Text -and -not $ui.comparison.Text
-      Submit-FormsAction 'journal' @{ action='read' }
-    })
+    Watch-FormsFixtureClosure
     Write-FormsFrame @{ kind='parent_exit_ready' }
     if ($Step -ceq 'switch_account') { Read-FormsFixtureState }
     $wait = [Diagnostics.Stopwatch]::StartNew()
@@ -55,7 +94,7 @@ function Invoke-FormsJournalJourney([string]$Step) {
       [Windows.Forms.Application]::DoEvents()
       Start-Sleep -Milliseconds 20
     }
-    Assert-FormsCheck ($formsLauncher.HasExited -and $ui.clearedBeforeClosing -and $ui.form.IsDisposed -and
+    Assert-FormsCheck ($formsLauncher.HasExited -and $ui.endReason -ceq 'launcher_exit' -and $ui.clearedBeforeClosing -and $ui.form.IsDisposed -and
       [DateTimeOffset]::UtcNow -lt $freshUntil -and $script:formsRequestSequence -eq $sequence)
     $report.clearedAndClosedAfterLauncherExit = $true
     return

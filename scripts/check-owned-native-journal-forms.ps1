@@ -2,7 +2,7 @@ param([switch]$LaunchExitProbe)
 
 $ErrorActionPreference = 'Stop'
 $report = [ordered]@{ synthetic=$true; realUseQualified=$false; completed=$false; phase='scope' }
-$launch = $null; $ui = $null; $formsLauncher = $null
+$launch = $null; $ui = $null; $formsLauncher = $null; $formsSelf = $null
 $script:formsRequestSequence = 0
 
 function Write-FormsFrame([System.Collections.IDictionary]$Frame) {
@@ -14,6 +14,7 @@ function Invoke-FormsRequest([ValidateSet('journal','export','account-erasure')]
   $seq = ++$script:formsRequestSequence
   Write-FormsFrame @{ kind='request'; seq=$seq; path=$Path; body=$Body }
   $line = [Console]::ReadLine()
+  if (-not (Test-FormsPrivateSession)) { return }
   if (-not $line -or $line.Length -gt (256KB + 2048)) { throw 'Unavailable journal pipe response.' }
   $reply = ConvertFrom-Json -InputObject $line -AsHashtable -Depth 12 -DateKind String
   if ($reply.Count -ne 4 -or -not $reply.ContainsKey('body') -or $reply.kind -cne 'reply' -or
@@ -42,11 +43,19 @@ function Open-FormsLauncher {
   } finally { $self.Dispose() }
 }
 
+function Test-FormsProcessDiagnostics {
+  try {
+    # This marker can only refuse access in the two disposable diagnostic journeys.
+    if ($launch.step -cin @('diagnostics_idle','diagnostics_reply') -and [IO.File]::Exists($formsDiagnosticMarker)) {
+      return $false
+    }
+    return ($formsSelf -and (Get-NativeJournalWerState $formsSelf) -ceq 'no_heap' -and
+      (Get-NativeJournalLocalDumpScope @('pwsh.exe')).noObservedOverrides)
+  } catch { return $false }
+}
+
 function Confirm-FormsProcess {
-  Assert-FormsCheck ([WineSnapFormsFixtureWindow]::HasDetachedPipes())
-  $self = [Diagnostics.Process]::GetCurrentProcess()
-  try { Assert-FormsCheck ((Get-NativeJournalWerState $self) -ceq 'no_heap') }
-  finally { $self.Dispose() }
+  Assert-FormsCheck ([WineSnapFormsFixtureWindow]::HasDetachedPipes() -and (Test-FormsProcessDiagnostics))
   $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $PID" -Property ExecutablePath -OperationTimeoutSec 5)
   if ($children.Count) {
     # Windows may retain the system console helper even after the worker detaches.
@@ -70,6 +79,7 @@ try {
   $out = Assert-OwnedJournalPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist')
   Assert-FormsCheck ($temp -ieq $env:TMP -and [IO.Path]::GetDirectoryName($temp) -ieq $out -and
     [IO.Path]::GetFileName($temp) -cmatch '^dev11-forms-[a-f0-9-]{36}$')
+  $formsDiagnosticMarker = Join-Path $temp 'diagnostic-readback-unavailable.test'
   $exe = Assert-OwnedJournalPath ([Environment]::ProcessPath)
   Assert-FormsCheck ([IO.Path]::GetFileName($exe) -ieq 'pwsh.exe' -and
     $env:WINESNAP_FORMS_RUNTIME_SHA256 -cmatch '^[a-f0-9]{64}$' -and
@@ -106,6 +116,7 @@ try {
   }
 
   $report.phase = 'detach_console'
+  $formsSelf = [Diagnostics.Process]::GetCurrentProcess()
   Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -154,7 +165,8 @@ public static class WineSnapFormsFixtureWindow {
   Assert-FormsCheck ($launch.Count -eq 4 -and $launch.ContainsKey('portionEstimate') -and
     $launch.kind -ceq 'launch' -and $launch.protocol -ceq 'winesnap-native-forms-fixture-v3' -and
     $launch.step -is [string] -and
-    $launch.step -cin @('owner','without_estimate','held','parent_exit','sign_out','switch_account','erasure_status'))
+    $launch.step -cin @('owner','without_estimate','held','parent_exit','sign_out','switch_account',
+      'erasure_status','diagnostics_idle','diagnostics_reply'))
   $portion = $launch.portionEstimate
   $statusOnly = $launch.step -ceq 'erasure_status'
   Assert-FormsCheck (-not $statusOnly -or $null -eq $portion)
@@ -201,6 +213,7 @@ public static class WineSnapFormsFixtureWindow {
     $ui.timer.Dispose()
   }
   if ($formsLauncher) { $formsLauncher.Dispose() }
+  if ($formsSelf) { $formsSelf.Dispose() }
   if ($launch) { $launch.Clear() }
 }
 Write-FormsFrame @{ kind='result'; report=$report }
