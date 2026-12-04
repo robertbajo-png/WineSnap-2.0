@@ -113,6 +113,13 @@ only. The disposable DEV-11 probe passed actual Android WebView sign-in,
 Kitchen and owner-only ordinary export while private journal controls and
 routes stayed closed. Don't reuse it for physical-device, Windows activity
 or real-use acceptance; see `docs/android-emulator-preview.md`.
+The December 4 native fixture also compared the ordinary export before and
+with both synthetic private values active. Ordinary account data was
+unchanged; only local journal and bodyless identity traffic was accepted,
+and the check produced no application console output. The dependency
+test checks the AI, analytics, share and export boundary without running
+provider code. This does not resolve Windows crash or copy protection.
+See `docs/owned-private-journal.md#separation-from-ordinary-data-and-ai`.
 Both running containers route core capture to WSL even with zero soft limits
 on the sampled web and database processes. The documented default directory
 is on the protected Windows volume but absent. That is not proof of a

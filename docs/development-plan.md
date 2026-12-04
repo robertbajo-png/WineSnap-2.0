@@ -1306,6 +1306,14 @@ DEV-11 or real measurements.
   taste memory; do not combine incomparable blood/breath/urine trends.
 - No diagnosis, treatment, automatic child restriction, public sharing, analytics
   logging or automatic AI transfer of measurements.
+- **Active fixture separation verified:** the
+  [December 4 privacy regression](owned-private-journal.md#separation-from-ordinary-data-and-ai)
+  saved a synthetic goal and measurement while the ordinary export for the
+  same account remained unchanged. Only the private loopback and bodyless
+  identity calls were observed, with no application console output in that
+  check. Static checks keep ordinary AI, analytics, export and sharing
+  independent of journal code, and journal code independent of providers
+  and telemetry. No provider, real account or crash was tested.
 - Extend private schemas, UI controls, retention, export and deletion together.
 - Acceptance: method/unit validation, opt-in/off, isolation, export, erasure,
   expired/withdrawn recovery and mobile-width browser tests, plus reviewed

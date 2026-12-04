@@ -46,6 +46,33 @@ abandoned hosted test untouched.
   command is labelled separately. The journal export is an explicit local
   JSON save, never a share link. A saved file is an owner-managed copy.
 
+### Separation From Ordinary Data And AI
+
+The source regression follows local imports and checks explicit journal
+route and storage identifiers. It keeps both the local and Edge AI
+handlers, analytics, shared wine pages and ordinary exports independent of
+journal code. The reverse check covers the private feature and native host
+and refuses dependencies on provider, telemetry or recommendation code.
+It parses source only, without invoking provider implementations.
+
+**December 4:** the [Windows fixture](../scripts/check-isolated-native-journal.ts)
+stored a synthetic meal goal and breath reading at the same time. The real
+ordinary export handler ran against the same disposable account and all
+enabled ordinary data scopes before and while both values were readable.
+The ordinary wine was present, and account data, exported tables and file
+references matched after excluding only the export timestamp and its own
+quota counter. Neither private value was present. During this check the
+private calls used only the journal loopback and bodyless Auth and session
+requests; unexpected `fetch` destinations were blocked and none occurred.
+The exercised path produced no application console output. No AI provider
+was called, the reading remained after withdrawal of the goal, and the
+native fixture and disposable backend both cleaned up.
+
+This verifies the tested source and application paths, not AI-provider
+retention, arbitrary runtime code, operating-system dump capture or
+independent backup and sync coverage. It does not change the prepared
+installer pin or authorize real use.
+
 ## Protected Local Export
 
 The source bridge uses `openOwnedWindowsDev11Loopback` for the intended Windows

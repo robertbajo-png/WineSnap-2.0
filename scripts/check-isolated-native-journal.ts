@@ -20,6 +20,7 @@ import {
   type WindowsJournalStore,
 } from "../src/features/private-journal/windows-store.server";
 import { runAccountErasure } from "../supabase/functions/_shared/privacyErasure";
+import { createHandler as createPrivacyExport } from "../supabase/functions/privacy-export/handler";
 import { createHandler as createPrivacyMaintenance } from "../supabase/functions/privacy-maintenance/handler";
 import { isolatedPlanningBackend } from "./lib/isolated-planning-backend.mjs";
 import { openDev11Loopback } from "./lib/owned-dev11-loopback.mjs";
@@ -493,20 +494,144 @@ try {
     revision: defaults.readingsChoice.revision,
   });
   assert.equal(enable.status, 200);
-  const { state: enabled } = await enable.json();
+  let { state: enabled } = await enable.json();
   const reading = {
     method: "breath",
     unit: "ppm",
     value: "421.013",
     at: new Date(Date.now() - 10_000).toISOString().replace(/\.\d{3}Z$/, "Z"),
   };
-  const saved = await call("journal", token, {
-    action: "addReading",
-    revision: enabled.readingsChoice.revision,
-    reading,
-  });
-  assert.equal(saved.status, 200);
-  assert.deepEqual((await saved.json()).state.readings[0].reading, reading);
+  const writeReading = async () => {
+    const saved = await call("journal", token, {
+      action: "addReading",
+      revision: enabled.readingsChoice.revision,
+      reading,
+    });
+    assert.equal(saved.status, 200);
+    assert.deepEqual((await saved.json()).state.readings[0].reading, reading);
+  };
+
+  if (!browser && !forms) {
+    report.phase = "private_values_outside_ordinary_exports_and_logs";
+    const ordinaryWine = "Synthetic ordinary scope control";
+    const seeded = await admin.from("wines").insert({
+      user_id: owner.id,
+      wine_name: ordinaryWine,
+      is_public: false,
+    });
+    assert.equal(seeded.error, null);
+    const exportOrdinary = createPrivacyExport({
+      admin: () => admin,
+      erase: runAccountErasure,
+      env: (key) =>
+        [
+          "KITCHEN_CORE_ENABLED",
+          "AI_CHEF_ENABLED",
+          "MEALS_ENABLED",
+          "OWNED_MEAL_PHOTO_EXPORT",
+        ].includes(key)
+          ? "true"
+          : undefined,
+    });
+    const ordinarySnapshot = async () => {
+      const response = await exportOrdinary(
+        new Request(authOrigin + "/privacy-export", {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}` },
+        }),
+      );
+      assert.equal(response.status, 200);
+      const payload = await response.json();
+      assert.equal(payload.account.id, owner.id);
+      assert.deepEqual(
+        payload.tables.wines.map(({ wine_name }: { wine_name: string }) => wine_name),
+        [ordinaryWine],
+      );
+      for (const table of [
+        "ai_messages",
+        "food_signals",
+        "analytics_events",
+        "taste_profile",
+        "kitchen_photo_meals",
+      ])
+        assert.ok(Array.isArray(payload.tables[table]));
+      // The export consumes its own quota and assigns a new export timestamp.
+      delete payload.tables.ai_rate_limits;
+      delete payload.exported_at;
+      return payload;
+    };
+    const before = await ordinarySnapshot();
+    const originalFetch = globalThis.fetch;
+    const methods = ["debug", "error", "info", "log", "warn"] as const;
+    const originalConsole = methods.map((method) => console[method]);
+    const localJournal = `http://127.0.0.1:${bridgeAddress.port}/api/dev11/journal`;
+    let messages = 0,
+      identityRequests = 0,
+      unexpectedRequests = 0;
+    for (const method of methods)
+      console[method] = () => {
+        messages++;
+      };
+    globalThis.fetch = (input, init) => {
+      const request = new Request(input, init);
+      if (request.url === localJournal && request.method === "POST") return originalFetch(request);
+      if (
+        [`${authOrigin}/auth/v1/user`, `${authOrigin}/rest/v1${rpcPath}`].includes(request.url) &&
+        request.method === "GET" &&
+        request.body === null &&
+        [...request.headers.keys()].sort().join(",") === "apikey,authorization"
+      ) {
+        identityRequests++;
+        return originalFetch(request);
+      }
+      unexpectedRequests++;
+      return Promise.reject(new Error("Unexpected traffic in private journal fixture"));
+    };
+    try {
+      await writeReading();
+      const goalEnabled = await call("journal", token, {
+        action: "enable",
+        feature: "goal",
+        notice: 1,
+        revision: enabled.goalChoice.revision,
+      });
+      assert.equal(goalEnabled.status, 200);
+      const goal = { period: "meal", grams: "37.291" };
+      const goalSaved = await call("journal", token, {
+        action: "setGoal",
+        goal,
+        revision: (await goalEnabled.json()).state.goalChoice.revision,
+      });
+      assert.equal(goalSaved.status, 200);
+      const { state: visible } = await goalSaved.json();
+      assert.deepEqual(visible.goal, goal);
+      assert.deepEqual(visible.readings[0].reading, reading);
+      const after = await ordinarySnapshot();
+      assert.equal(JSON.stringify(after).includes(reading.value), false);
+      assert.equal(JSON.stringify(after).includes(goal.grams), false);
+      assert.deepEqual(after, before);
+      const goalDisabled = await call("journal", token, {
+        action: "disable",
+        feature: "goal",
+        revision: visible.goalChoice.revision,
+      });
+      assert.equal(goalDisabled.status, 200);
+      enabled = (await goalDisabled.json()).state;
+      assert.equal(enabled.goal, null);
+      assert.deepEqual(enabled.readings[0].reading, reading);
+    } finally {
+      globalThis.fetch = originalFetch;
+      methods.forEach((method, index) => {
+        console[method] = originalConsole[index];
+      });
+    }
+    assert.equal(messages, 0);
+    assert.equal(unexpectedRequests, 0);
+    assert.ok(identityRequests > 0);
+    report.activeNativeValuesLeftOrdinaryExportUnchanged = true;
+    report.privateFixtureUsedOnlyBodylessIdentityAndJournalNetwork = true;
+    report.privateFixtureProducedNoApplicationConsoleOutput = true;
+  } else await writeReading();
   report.phase = "held_archive_capture_deferred";
   store.setHold(true);
   const heldTick = await archive.tick();
