@@ -24,7 +24,9 @@ assert.equal(process.platform, "win32");
 const [revision, digest, mode] = process.argv.slice(2);
 const verifyRecovery = mode === "--verify-packaged-recovery";
 const verifyLifetime = mode === "--verify-packaged-lifetime";
-const verifyWitness = mode === "--verify-packaged-witness" || verifyRecovery || verifyLifetime;
+const verifyDiagnostics = mode === "--verify-packaged-diagnostics";
+const verifyWitness =
+  mode === "--verify-packaged-witness" || verifyRecovery || verifyLifetime || verifyDiagnostics;
 const verifyColdRelease = mode === "--verify-cold-release" || verifyWitness;
 const verifyAdmission = mode === "--verify-host-admission" || verifyColdRelease;
 assert.ok(
@@ -40,6 +42,8 @@ const bundle = join(out, "dev11-native-host-package-" + revision);
 const id = randomUUID().replaceAll("-", "");
 const fixture = join(out, "dev11-native-host-fixture-" + id);
 const clone = join(out, "dev11-native-host-probe-" + id);
+const diagnosticClone = join(out, "dev11-native-host-diagnostics-probe-" + id);
+const diagnosticFlag = "diagnostics-unverified.test";
 const witnessPathFor = (control) => join(out, basename(control).replace("-fixture-", "-witness-"));
 const witnessFixture = witnessPathFor(fixture);
 const ps = join(
@@ -543,6 +547,34 @@ async function assertJobStopsUncooperativeFixtureTree() {
   }
 }
 
+async function prepareDiagnosticDriftClone() {
+  const manifest = JSON.parse(await readFile(join(bundle, "manifest.json"), "utf8"));
+  const original = await readFile(join(bundle, "host.mjs"), "utf8");
+  const point = "nativeScope.verifyProcessScope() === true";
+  assert.equal(original.split(point).length, 2);
+  // Keep the actual addon and change only the readback result in the disposable clone.
+  const simulated =
+    'import { existsSync as dev11FixtureDiagnosticFlag } from "node:fs";\n' +
+    original.replace(
+      point,
+      `(${point} && !dev11FixtureDiagnosticFlag(process.env.WINESNAP_NATIVE_HOST_FIXTURE_ROOT + "/${diagnosticFlag}"))`,
+    );
+  manifest.files.find(({ path }) => path === "host.mjs").sha256 = sha(simulated);
+  const serialized = JSON.stringify(manifest);
+  native("$null=New-OwnedJournalDirectory $env:WSJ_PATH", diagnosticClone);
+  native("$null=New-OwnedJournalDirectory $env:WSJ_PATH", join(diagnosticClone, "lib"));
+  for (const file of packageFiles) {
+    const bytes =
+      file === "manifest.json"
+        ? serialized
+        : file === "host.mjs"
+          ? simulated
+          : await readFile(join(bundle, file));
+    await writeFile(join(diagnosticClone, file), bytes, { flag: "wx" });
+  }
+  return { packagePath: diagnosticClone, manifestDigest: sha(serialized) };
+}
+
 async function rehearse() {
   assert.equal(verify(bundle).verified, true);
   const packageVersion = JSON.parse(await readFile(join(bundle, "manifest.json"), "utf8")).version;
@@ -647,6 +679,8 @@ async function rehearse() {
   const accessPath = scopedAccess
     ? `/rpc/${scopedAccess}?_installation=${installation}`
     : "/rpc/windows_journal_account_active";
+  let accessesBeforeDiagnosticFault = 0;
+  const flagPath = join(fixture, diagnosticFlag);
   relay = createServer((req, res) => {
     void (async () => {
       const auth = req.url === "/auth/v1/user";
@@ -661,6 +695,15 @@ async function rehearse() {
       const response = await backend.request(auth ? "auth" : "rest", auth ? "/user" : accessPath, {
         headers: { authorization: req.headers.authorization, apikey: backend.anon },
       });
+      if (
+        verifyDiagnostics &&
+        !auth &&
+        response.ok &&
+        accessesBeforeDiagnosticFault > 0 &&
+        req.headers.authorization === `Bearer ${token}` &&
+        --accessesBeforeDiagnosticFault === 0
+      )
+        await writeFile(flagPath, "synthetic diagnostic scope failure", { flag: "wx" });
       res.writeHead(response.status, {
         "Content-Type": "application/json",
         "Cache-Control": "no-store",
@@ -908,6 +951,75 @@ async function rehearse() {
     [reading],
   );
   report.pinnedHostScheduledArchiveAndExport = true;
+
+  if (verifyDiagnostics) {
+    report.phase = "reopen_with_simulated_diagnostic_observer";
+    console.log("DEV11 " + report.phase);
+    assert.equal(await host.close(), 0);
+    host = undefined;
+    const observer = await prepareDiagnosticDriftClone();
+    host = launch({ ...options, initialize: false }, observer);
+    ({ port } = await host.next((message) => message.event === "ready"));
+    await checkedMaintenance();
+    host.send("fixture-resume");
+    await host.next((message) => message.event === "fixture-resume");
+    await checkedMaintenance();
+    const ready = await read();
+    assert.equal(ready.status, 200);
+    const { state: current } = await ready.json();
+    assert.deepEqual(
+      current.readings.map((item) => item.reading),
+      [reading],
+    );
+
+    report.phase = "lose_diagnostic_verification_before_prepared_export_is_released";
+    console.log("DEV11 " + report.phase);
+    const exports = await readdir(join(fixture, "exports"));
+    const request = {
+      action: "export",
+      goalRevision: current.goalChoice.revision,
+      readingsRevision: current.readingsChoice.revision,
+    };
+    accessesBeforeDiagnosticFault = 2;
+    try {
+      const blocked = await call(port, "export", token, request);
+      assert.equal(blocked.status, 409);
+      assert.equal(await blocked.text(), "");
+      assert.equal(accessesBeforeDiagnosticFault, 0);
+      assert.ok((await lstat(flagPath)).isFile());
+      assert.deepEqual(await readdir(join(fixture, "exports")), exports);
+    } finally {
+      accessesBeforeDiagnosticFault = 0;
+      await unlink(flagPath).catch((error) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+    }
+    report.preparedExportRefusedAfterDiagnosticReadbackLoss = true;
+    const deniedRead = await read();
+    const deniedExport = await call(port, "export", token, request);
+    for (const denied of [deniedRead, deniedExport]) {
+      assert.equal(denied.status, 503);
+      assert.equal(await denied.text(), "");
+    }
+    assert.deepEqual(await readdir(join(fixture, "exports")), exports);
+    assert.equal(await host.close(), 1);
+    report.sameProcessRemainedClosedAfterDiagnosticScopeReturned = true;
+
+    report.phase = "reopen_verified_host_with_journal_still_held";
+    console.log("DEV11 " + report.phase);
+    host = launch({ ...options, initialize: false });
+    ({ port } = await host.next((message) => message.event === "ready"));
+    await checkedMaintenance();
+    const reopened = await read();
+    assert.equal(reopened.status, 200);
+    const held = await reopened.json();
+    assert.equal(held.maintenancePaused, true);
+    assert.deepEqual(held.state.readings, []);
+    assert.equal(await host.close(), 0);
+    host = undefined;
+    report.verifiedReopenAfterDiagnosticScopeLossRemainedHeld = true;
+    return;
+  }
 
   async function restoreFromArchive(archive, expected, overrides = {}) {
     const recovery = launch({
@@ -1313,6 +1425,10 @@ try {
     await cleanup(clone, (name, folder) =>
       folder ? name === "lib" : packageFiles.includes(name) || name === "extra.txt",
     );
+    if (verifyDiagnostics)
+      await cleanup(diagnosticClone, (name, folder) =>
+        folder ? name === "lib" : packageFiles.includes(name),
+      );
     await cleanup(fixture, (name, folder) =>
       folder
         ? /^(store|exports|key|vault)(?:\/archives)?$/.test(name)

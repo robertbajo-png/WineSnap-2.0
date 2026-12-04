@@ -68,6 +68,13 @@ const fromLauncher = (key: string) => {
   return path;
 };
 const reply = (data: object) => process.stdout.write(JSON.stringify(data) + "\n");
+const restricted = () =>
+  nativeJournalLaunchRestricted({
+    execArgv: process.execArgv,
+    env: process.env,
+    report: process.report,
+    inspectorListening: inspectorUrl() !== undefined,
+  });
 let server: Server | undefined;
 let store: WindowsJournalStore | undefined;
 let witness: WindowsControlWitness | undefined;
@@ -79,12 +86,7 @@ try {
     process.argv.length !== 2 ||
     process.stdin.isTTY ||
     process.stdout.isTTY ||
-    !nativeJournalLaunchRestricted({
-      execArgv: process.execArgv,
-      env: process.env,
-      report: process.report,
-      inspectorListening: inspectorUrl() !== undefined,
-    })
+    !restricted()
   )
     throw refuse();
   const root = fromLauncher("WINESNAP_NATIVE_HOST_FIXTURE_ROOT");
@@ -99,15 +101,33 @@ try {
   )
     throw refuse();
   const nativeScope = createRequire(import.meta.url)(join(packageRoot, "journal-wer.node")) as {
+    verifyProcessScope: () => boolean;
     verifyWitnessScope: (directory: string) => boolean;
   };
-  if (typeof nativeScope.verifyWitnessScope !== "function") throw refuse();
+  if (
+    typeof nativeScope.verifyProcessScope !== "function" ||
+    typeof nativeScope.verifyWitnessScope !== "function"
+  )
+    throw refuse();
+  let diagnosticsLost = false;
+  function requirePrivateProcessScope() {
+    if (diagnosticsLost) throw refuse();
+    try {
+      if (restricted() && nativeScope.verifyProcessScope() === true) return;
+    } catch {
+      // Unknown diagnostics are not safe to release from this process.
+    }
+    diagnosticsLost = true;
+    throw refuse();
+  }
+  requirePrivateProcessScope();
   process.stdout.write("winesnap-native-wer-ready-v1\n");
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   try {
     const input = lines[Symbol.asyncIterator]();
     const first = await input.next();
     if (first.done || first.value.length > 8192) throw refuse();
+    requirePrivateProcessScope();
     const options = binding.parse(JSON.parse(first.value));
     const { owner, installation, pin, intervalMs, restoreFixtureArchive } = options;
     const port = new URL(options.authOrigin).port;
@@ -143,8 +163,9 @@ try {
     const copyLibrary = join(packageRoot, "lib", "owned-native-journal-copy-scope.ps1");
     const archiveWorker = join(packageRoot, "run-owned-native-journal-archive.ps1");
     const environment = journalPowerShellEnvironment();
-    const native = (command: string, path: string, folder: boolean) =>
-      execFileSync(
+    const native = (command: string, path: string, folder: boolean) => {
+      requirePrivateProcessScope();
+      const output = execFileSync(
         ps,
         [
           "-NoProfile",
@@ -169,6 +190,14 @@ try {
           timeout: 15_000,
         },
       );
+      try {
+        requirePrivateProcessScope();
+        return output;
+      } catch (error) {
+        output.fill(0);
+        throw error;
+      }
+    };
     const verifyPath = (path: string, folder: boolean) => {
       if (
         folder
@@ -202,6 +231,7 @@ try {
         key: witnessKey,
         verifyPath,
         verifyWitnessScope(path) {
+          requirePrivateProcessScope();
           return path === witnessDirectory && nativeScope.verifyWitnessScope(path) === true;
         },
         initialize: options.initialize,

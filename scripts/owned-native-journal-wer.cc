@@ -12,6 +12,40 @@
 
 namespace {
 
+constexpr DWORD werQueue = WER_FAULT_REPORTING_FLAG_QUEUE | WER_FAULT_REPORTING_FLAG_QUEUE_UPLOAD;
+constexpr DWORD werNoHeap = WER_FAULT_REPORTING_FLAG_NOHEAP;
+
+bool AllowedDumpKey(const wchar_t* path, REGSAM view, bool allowEmpty) {
+  HKEY key = nullptr;
+  const LSTATUS opened = RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_QUERY_VALUE | view, &key);
+  if (opened == ERROR_FILE_NOT_FOUND) return true;
+  if (opened != ERROR_SUCCESS) return false;
+  DWORD values = 0;
+  const bool safe = allowEmpty && RegQueryInfoKeyW(key, nullptr, nullptr, nullptr, nullptr,
+      nullptr, nullptr, &values, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS && values == 0;
+  RegCloseKey(key);
+  return safe;
+}
+
+bool AllowedDumpView(REGSAM view) {
+  const std::wstring localDumps = L"SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\LocalDumps";
+  return AllowedDumpKey(localDumps.c_str(), view, true) &&
+      AllowedDumpKey((localDumps + L"\\node.exe").c_str(), view, false) &&
+      AllowedDumpKey((localDumps + L"\\pwsh.exe").c_str(), view, false);
+}
+
+bool CheckPrivateProcessScope() {
+  DWORD flags = 0;
+  return WerGetFlags(GetCurrentProcess(), &flags) == S_OK &&
+      (flags & (werNoHeap | werQueue)) == werNoHeap &&
+      AllowedDumpView(KEY_WOW64_64KEY) && AllowedDumpView(KEY_WOW64_32KEY);
+}
+
+napi_value VerifyProcessScope(napi_env env, napi_callback_info) {
+  napi_value result;
+  return napi_get_boolean(env, CheckPrivateProcessScope(), &result) == napi_ok ? result : nullptr;
+}
+
 struct CheckedHandle {
   HANDLE value = INVALID_HANDLE_VALUE;
   ~CheckedHandle() {
@@ -119,22 +153,21 @@ napi_value VerifyWitnessScope(napi_env env, napi_callback_info info) {
 }
 
 napi_value Initialize(napi_env env, napi_value exports) {
-  constexpr DWORD queue = WER_FAULT_REPORTING_FLAG_QUEUE | WER_FAULT_REPORTING_FLAG_QUEUE_UPLOAD;
-  constexpr DWORD no_heap = WER_FAULT_REPORTING_FLAG_NOHEAP;
   const HANDLE current = GetCurrentProcess();
   DWORD flags = 0;
   const HRESULT initial = WerGetFlags(current, &flags);
   if (initial == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) flags = 0;
-  if ((initial != S_OK && initial != HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) || (flags & queue) != 0 ||
-      WerSetFlags(flags | no_heap) != S_OK || WerGetFlags(current, &flags) != S_OK ||
-      (flags & (no_heap | queue)) != no_heap) {
-    napi_throw_error(env, nullptr, "The journal process WER heap policy could not be verified.");
+  if ((initial != S_OK && initial != HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) || (flags & werQueue) != 0 ||
+      WerSetFlags(flags | werNoHeap) != S_OK || !CheckPrivateProcessScope()) {
+    napi_throw_error(env, nullptr, "The journal process diagnostic scope could not be verified.");
     return nullptr;
   }
-  const napi_property_descriptor method = {
-    "verifyWitnessScope", nullptr, VerifyWitnessScope, nullptr, nullptr, nullptr, napi_default, nullptr
+  const napi_property_descriptor methods[] = {
+    {"verifyProcessScope", nullptr, VerifyProcessScope, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"verifyWitnessScope", nullptr, VerifyWitnessScope, nullptr, nullptr, nullptr, napi_default, nullptr},
   };
-  return napi_define_properties(env, exports, 1, &method) == napi_ok ? exports : nullptr;
+  return napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods) == napi_ok
+      ? exports : nullptr;
 }
 }  // namespace
 
