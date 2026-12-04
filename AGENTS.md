@@ -334,12 +334,14 @@ but no private schemas or native binding did. The journal denied the
 restored scope and the delivery guard refused to treat the surviving
 SQL fence as an empty installation. See
 `docs/owned-private-journal.md#ordinary-recovery-with-an-older-auth-session`.
-The configured dormant installer pair pins `147bd28` and its staged
-manifest, with `69a73dc` retained for historical verification only. Use
+The configured dormant installer pair pins `020f490` and its version-6
+manifest. The `147bd28` and `69a73dc` pairs remain historical. Use
 `--native-dormant` or `--native-dormant-candidate` only with the isolated
 builder and verifier. The normal updater requires its owned build label
 and rejects any rehearsal label even on matching source and manifest. The
-isolated fallback, ordinary writes, filtered restore and cleanup passed.
+isolated fallback, ordinary writes, filtered restore and cleanup passed
+with the current pair. The restored 79 ordinary relations exclude all
+three private schemas. No native code or task starts in this refresh.
 See `docs/owned-private-journal.md#pinned-dormant-installer-candidate`.
 Use `node scripts/check-owned-dev11-readiness.mjs` for a read-only review of
 that exact pair, the dormant baseline, loopback health, the paused tunnel

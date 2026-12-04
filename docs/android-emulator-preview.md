@@ -63,6 +63,11 @@ running read-only:
 node --import tsx scripts/check-isolated-android-dev11.mjs
 ```
 
+The default keeps the reviewed `147bd28` reference. Add
+`--release-candidate` to check the currently configured dormant
+installer pair instead. Leave a running interactive demo alone; start
+the separate probe only once the emulator is idle or showing WineSnap Test.
+
 This builds and temporarily installs `se.boleoai.winesnap.dev11probe`
 only on the intended emulator. It does not update `WineSnap Test`.
 The probe APK has no Android internet permission. Playwright attaches

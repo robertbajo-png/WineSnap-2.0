@@ -288,11 +288,12 @@ describe("dormant journal delivery safety", () => {
   });
 
   it("refuses the synthetic image even when it shares the installer source and manifest", async () => {
-    expect(nativeDormantWebRevision).toBe(candidateWebRevision);
-    expect(nativeDormantManifest).toBe(candidateManifest);
+    const selected = isolatedNativeDormantPair("--native-dormant");
+    expect(selected.revision).toBe(nativeDormantWebRevision);
+    expect(selected.labels[nativeDormantLabel]).toBe(nativeDormantManifest);
     const web = {
       Config: {
-        Labels: { [journalLabelKey]: journalDeliveryLabel, ...candidateBuildLabels },
+        Labels: { [journalLabelKey]: journalDeliveryLabel, ...selected.labels },
         Env: ["VITE_PRIVATE_JOURNAL_ENABLED=false"],
       },
     };
@@ -302,10 +303,14 @@ describe("dormant journal delivery safety", () => {
     );
     await expect(nativeDormantStartup(web, verify)).rejects.toThrow("refuses rehearsal images");
     expect(verify).not.toHaveBeenCalled();
-    expect(await journalCandidateStartup(web, verify)).toBe("bundle_verified_dormant");
-    expect(verify).toHaveBeenCalledExactlyOnceWith(candidateManifest);
+    expect(await journalCandidateStartup(web, verify, selected.labels)).toBe(
+      "bundle_verified_dormant",
+    );
+    expect(verify).toHaveBeenCalledExactlyOnceWith(nativeDormantManifest);
     web.Config.Env[0] = "VITE_PRIVATE_JOURNAL_ENABLED=true";
-    expect(() => journalCandidateStartup(web, verify)).toThrow("activation settings");
+    expect(() => journalCandidateStartup(web, verify, selected.labels)).toThrow(
+      "activation settings",
+    );
     expect(verify).toHaveBeenCalledOnce();
   });
 
@@ -313,7 +318,10 @@ describe("dormant journal delivery safety", () => {
     const staged = isolatedNativeDormantPair(candidateMode);
     const selected = isolatedNativeDormantPair("--native-dormant");
     expect(selected.revision).toBe(nativeDormantWebRevision);
-    expect(selected.labels).toEqual(staged.labels);
+    expect(staged.revision).toBe(candidateWebRevision);
+    expect(staged.labels[nativeDormantLabel]).toBe(candidateManifest);
+    expect(selected.revision).not.toBe(staged.revision);
+    expect(selected.labels[nativeDormantLabel]).not.toBe(staged.labels[nativeDormantLabel]);
     expect(selected.labels[nativeDormantBuildLabel]).toBeUndefined();
     expect(selected.verify).not.toBe(staged.verify);
   });
@@ -413,6 +421,7 @@ describe("dormant journal delivery safety", () => {
       "69a73dc9175d1e2362fc2366d63459f8c434c141",
       "owned",
     ],
+    ["147bd28 owned build", candidateManifest, candidateWebRevision, "owned"],
   ])(
     "verifies the historical dormant pair (%s) without selecting it for refresh",
     async (_, historical, source, build) => {

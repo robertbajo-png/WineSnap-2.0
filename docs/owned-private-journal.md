@@ -1038,7 +1038,8 @@ installed launcher or a restore of the whole computer.
 ### Guarded Dormant Delivery and Startup
 
 The dedicated `PrivateJournalUpdate` native-dormant option pairs the
-exact staged manifest with a web refresh from the same source `147bd28`. It only
+exact staged manifest with a web refresh from the
+[same selected source](#pinned-dormant-installer-candidate). It only
 accepts the known prior image `e08facb38737`, a clean reviewed checkout
 and a freshly restored encrypted ordinary backup tied to the same image
 and installation. The public tunnel must be paused. The legacy journal
@@ -1152,34 +1153,42 @@ the private routes in both isolated ingress modes. The ordinary PostgreSQL
 archive restored 79 matching relations without the three private schemas;
 ordinary account erasure still worked in the clone. All disposable
 containers were cleaned up. A second run with `--native-dormant` repeated
-the checks for the unchanged `147bd28` installer pair below. The normal
+the checks for the then-configured `147bd28` pair. The normal
 delivery path refused both rehearsal images even with an injected owned
 build label. This proves neither a live backup nor independent Windows
 witness recovery and makes no installed change or real-use approval.
 
 ### Pinned Dormant Installer Candidate
 
-**December 4:** the guarded installer now selects
-`147bd28e8f22356342b74dda82d75783d699098d` and its seven-file manifest
-`2211888d6ba8e0f93c13a3561f8a9862b7b386d8e48f67f0a2bb788b30c2714d`.
-The same-source synthetic web image is
-`sha256:ad407e9f2711c65fb49b8f055399ecc760b4ab68ee8d95e40986cc2163a660e3`.
-It includes the source with the open-store ACL and identity checks. The
-installer must build a new owned image from that Git revision in an approved
-window. `69a73dc` and `2793a3d` remain historical verification pins, not
-selections for a new refresh. The installed `e08facb38737` baseline did not
-change.
+**December 4, current selection:** the guarded installer selects
+`020f490ac1c4e7ce59e98c0a8fed49c9849151cd` and its seven-file version-6 manifest
+`af2c907df2f8fd32bf832cb8aa34cb40b915e447b099b1190c0b0184a1dbc89b`, including the
+[archive worker recheck](#archive-worker-diagnostic-recheck). The exact
+same-source synthetic web image was `sha256:c5402541cd9af4ac84b5475e23f40696817458e9c8279fd4af3942d9e8b04287`.
+The rehearsal verified the configured pair without installing it:
 
-Both `--native-dormant-candidate` and `--native-dormant` rehearsals used
-this exact networkless test image and staged manifest. The second probe
-read the pair from the configured installer pin.
-The real delivery guard rejected that image before retaining or switching
-the previous container, even when the probe supplied the `owned` build
-label along with the matching source and manifest. The same replacement
-mechanism, scoped to the isolated fixture, passed exact fallback after
-source drift and injected failure, preserving a newer ordinary write.
-It applied no DDL, started no native host, denied private routes in both
-ingress modes and restored 79 ordinary relations. The fixture was removed.
+```powershell
+node scripts/build-isolated-private-journal-web.mjs --native-dormant
+node scripts/check-isolated-private-journal-delivery.mjs --native-dormant
+```
+
+In the 42-migration fixture, the real delivery guard rejected the test
+image even with an injected owned-build label and the correct source and
+manifest. Mixed pairs and unexpected witness settings were refused
+before switching. Source drift, activation settings and an injected fault
+after startup triggered exact fallback, preserving a newer ordinary
+wine write. The successful retry applied no DDL, launched no native host,
+denied private routes in both ingress modes and restored 79 ordinary
+relations without private schemas. Ordinary account erasure still worked
+in the clone, and the fixture was removed. The installed `e08facb38737`
+baseline and paused tunnel did not change.
+
+The installer must build an owned image from the reviewed Git revision
+in an approved window. The earlier `147bd28` pair and its
+`2211888d` manifest remain verifiable for historical startup, but cannot
+be selected for a new refresh. `--native-dormant-candidate` still rehearses
+that reference pair for reproducibility. `69a73dc` and `2793a3d` also
+remain historical. No rehearsal image is installable.
 
 **Next operator decision:** separately approve a maintenance window for
 the dormant web refresh only. Before switching, take a fresh encrypted
@@ -1786,7 +1795,7 @@ The checks are point-in-time. A line or decrypted data can already be in
 process memory when a check fails. The rehearsal changed no Windows
 setting, did not crash the system, and did not verify effective crash,
 paging or independent-copy protection. Both installed choices remain off
-and the `147bd28` dormant delivery pair was not re-pinned.
+and this archive-only rehearsal did not itself re-pin the dormant pair.
 
 ### WebView2 Protected Profile Rehearsal
 
@@ -2282,8 +2291,8 @@ wrong installation, stale sign-in and ended session and cleaned up.
 
 This verifies reopening the form with a still-valid session, not
 recovering a login, restarting Windows or supplying an approved fallback
-contact. The `147bd28` dormant installer pin is unchanged. No native
-viewer, erasure route, job or real-use notice was installed.
+contact. This rights rehearsal did not change the dormant installer pin
+or install a native viewer, erasure route, job or real-use notice.
 
 ### Deferred WebView2 Profile Retirement
 

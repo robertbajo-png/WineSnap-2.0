@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { assessOwnedDev11Readiness } from "../check-owned-dev11-readiness.mjs";
 import { ownedScope } from "./owned-backend.mjs";
 import {
+  nativeDormantLabel,
   nativeDormantSourceLabel,
   nativeDormantWebRevision,
 } from "./owned-native-journal-dormant.mjs";
@@ -11,8 +12,10 @@ import {
 } from "./owned-private-journal-delivery.mjs";
 import {
   candidateBuildLabels,
-  candidateWebRevision,
+  isolatedNativeDormantPair,
 } from "./private-journal-dormant-candidate.mjs";
+
+const releasePair = isolatedNativeDormantPair("--native-dormant");
 
 const unknownVolume = { status: "unknown", evidence: "access_denied" };
 const ancestor = {
@@ -43,11 +46,11 @@ function evidence(destination = ancestor) {
     tunnelPaused: true,
     health: true,
     image: {
-      id: "sha256:ad407e9f2711c65fb49b8f055399ecc760b4ab68ee8d95e40986cc2163a660e3",
+      id: "sha256:c5402541cd9af4ac84b5475e23f40696817458e9c8279fd4af3942d9e8b04287",
       labels: {
-        ...candidateBuildLabels,
+        ...releasePair.labels,
         "winesnap.rehearsal": "dev11",
-        "winesnap.rehearsal-source": candidateWebRevision,
+        "winesnap.rehearsal-source": releasePair.revision,
       },
     },
     packageVerified: true,
@@ -128,7 +131,14 @@ describe("read-only owned DEV-11 delivery review", () => {
     [
       "superseded rehearsal image identity even with current labels",
       (input) => {
-        input.image.id = "sha256:a7ab33637890d2272368dc9d36908976280de12a0d8eb048af68733d0045085b";
+        input.image.id = "sha256:ad407e9f2711c65fb49b8f055399ecc760b4ab68ee8d95e40986cc2163a660e3";
+      },
+      "exactRehearsalImageAvailable",
+    ],
+    [
+      "historical staged manifest on the current rehearsal image",
+      (input) => {
+        input.image.labels[nativeDormantLabel] = candidateBuildLabels[nativeDormantLabel];
       },
       "exactRehearsalImageAvailable",
     ],

@@ -11,8 +11,10 @@ import {
   nativeDormantBuildLabel,
   nativeDormantLabel,
   nativeDormantManifest,
+  nativeDormantRehearsalLabel,
   nativeDormantSourceLabel,
   nativeDormantWebRevision,
+  verifyStagedNativeJournal,
 } from "./lib/owned-native-journal-dormant.mjs";
 import { requirePantryPaused } from "./lib/owned-pantry-preflight.mjs";
 import {
@@ -22,15 +24,14 @@ import {
 } from "./lib/owned-private-journal-delivery.mjs";
 import { hostVolumeEvidence } from "./lib/owned-private-journal-host-evidence.mjs";
 import { ownedConnectorName } from "./lib/owned-tunnel.mjs";
-import {
-  candidateBuildLabels,
-  candidateManifest,
-  candidateWebRevision,
-  verifyJournalCandidateBundle,
-} from "./lib/private-journal-dormant-candidate.mjs";
 import { readBoundedJson } from "./lib/release-readiness.mjs";
 
-const rehearsalImage = "sha256:ad407e9f2711c65fb49b8f055399ecc760b4ab68ee8d95e40986cc2163a660e3";
+// Evidence from the exact isolated delivery run, independent of the installer selection.
+const reviewedPair = {
+  revision: "020f490ac1c4e7ce59e98c0a8fed49c9849151cd",
+  manifest: "af2c907df2f8fd32bf832cb8aa34cb40b915e447b099b1190c0b0184a1dbc89b",
+  image: "sha256:c5402541cd9af4ac84b5475e23f40696817458e9c8279fd4af3942d9e8b04287",
+};
 const destinations = ["store", "storeKey", "archiveVault", "export"];
 const protection = hostVolumeEvidence.pick({ status: true, evidence: true });
 const destination = z.object({
@@ -79,9 +80,11 @@ const hostReport = z.object({
   independentBackupAndSyncCoverage: z.literal("not_verified"),
 });
 const rehearsalLabels = {
-  ...candidateBuildLabels,
+  [nativeDormantLabel]: reviewedPair.manifest,
+  [nativeDormantSourceLabel]: reviewedPair.revision,
+  [nativeDormantRehearsalLabel]: "true",
   "winesnap.rehearsal": "dev11",
-  "winesnap.rehearsal-source": candidateWebRevision,
+  "winesnap.rehearsal-source": reviewedPair.revision,
 };
 
 export function assessOwnedDev11Readiness({
@@ -97,11 +100,11 @@ export function assessOwnedDev11Readiness({
   const technical = {
     reviewedSourceAvailableInCleanCheckout: source === true,
     exactRehearsalImageAvailable:
-      image?.id === rehearsalImage &&
+      image?.id === reviewedPair.image &&
       Object.entries(rehearsalLabels).every(([key, value]) => image.labels?.[key] === value),
     configuredInstallerPairMatches:
-      nativeDormantWebRevision === candidateWebRevision &&
-      nativeDormantManifest === candidateManifest,
+      nativeDormantWebRevision === reviewedPair.revision &&
+      nativeDormantManifest === reviewedPair.manifest,
     stagedNativePackageVerified: packageVerified === true,
     exactInstalledWebDormant:
       web?.name === "/winesnap-owned-web" &&
@@ -134,9 +137,9 @@ export function assessOwnedDev11Readiness({
     installationAuthorized: false,
     activationAuthorized: false,
     candidate: {
-      revision: candidateWebRevision,
-      manifest: candidateManifest,
-      rehearsalImage,
+      revision: reviewedPair.revision,
+      manifest: reviewedPair.manifest,
+      rehearsalImage: reviewedPair.image,
       rehearsalImageIsNotInstallable: true,
       configuredInstallerRevision: nativeDormantWebRevision,
       configuredInstallerManifest: nativeDormantManifest,
@@ -227,7 +230,7 @@ async function collect(root) {
   const source = await checked(async () => {
     const gitRoot = await realpath(await run("git.exe", ["rev-parse", "--show-toplevel"]));
     if (gitRoot.toLowerCase() !== root.toLowerCase()) return false;
-    await run("git.exe", ["merge-base", "--is-ancestor", candidateWebRevision, "HEAD"]);
+    await run("git.exe", ["merge-base", "--is-ancestor", reviewedPair.revision, "HEAD"]);
     return (await run("git.exe", ["status", "--porcelain=v1", "--untracked-files=normal"])) === "";
   });
   const image = await checked(async () =>
@@ -237,12 +240,12 @@ async function collect(root) {
         "inspect",
         "--format",
         imageFormat,
-        "winesnap-planning-rehearsal:dev11-" + candidateWebRevision.slice(0, 7),
+        "winesnap-planning-rehearsal:dev11-" + reviewedPair.revision.slice(0, 7),
       ),
     ),
   );
   const packageVerified = await checked(async () => {
-    await verifyJournalCandidateBundle(root);
+    await verifyStagedNativeJournal(root, reviewedPair.manifest);
     return true;
   });
   const web = await checked(async () =>

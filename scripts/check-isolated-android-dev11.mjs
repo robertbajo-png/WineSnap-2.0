@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { openAndroidMirror } from "./lib/android-emulator-mirror.mjs";
 import { isolatedPlanningBackend } from "./lib/isolated-planning-backend.mjs";
+import { nativeDormantWebRevision } from "./lib/owned-native-journal-dormant.mjs";
 import {
   journalDeliveryLabel,
   journalExportPriorWebImage,
@@ -17,7 +18,9 @@ import { candidateWebRevision } from "./lib/private-journal-dormant-candidate.mj
 
 assert.equal(process.platform, "win32");
 const demo = process.argv[2] === "--demo";
-assert.equal(process.argv.length, demo ? 3 : 2);
+const releaseCandidate = process.argv[2] === "--release-candidate";
+assert.equal(process.argv.length, demo || releaseCandidate ? 3 : 2);
+const webRevision = releaseCandidate ? nativeDormantWebRevision : candidateWebRevision;
 const root = await realpath(fileURLToPath(new URL("../", import.meta.url)));
 assert.ok(!/(?:^|[\\/])OneDrive[^\\/]*(?:[\\/]|$)/i.test(root));
 const serial = "emulator-5580";
@@ -40,6 +43,7 @@ const exec = promisify(execFile);
 const report = {
   checkedAt: new Date().toISOString(),
   demo,
+  webRevision,
   synthetic: true,
   physicalDevice: false,
   androidFileDownloadVerified: false,
@@ -231,11 +235,7 @@ try {
   stage("boot_disposable_backend_and_compiled_web");
   await backend.boot();
   assert.equal(report.isolatedMigrationsApplied, 42);
-  const container = backend.journalDeliveryFixture(
-    journalExportPriorWebImage,
-    true,
-    candidateWebRevision,
-  );
+  const container = backend.journalDeliveryFixture(journalExportPriorWebImage, true, webRevision);
   const { candidate } = await container.images();
   report.syntheticWebImage = candidate;
   await container.startWeb(candidate, journalDeliveryLabel);

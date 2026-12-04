@@ -1353,16 +1353,16 @@ DEV-11 or real measurements.
   needs separate approval and a fresh exact backup/restore for dormant
   delivery. The host, rights and consent decisions for real use are separate.
   No backups, Windows settings or installed services changed.
-- **The installer source is pinned without making the test image installable:**
+- **The current dormant installer source is verified as an exact pair:**
   the [December 4 guarded selection](owned-private-journal.md#pinned-dormant-installer-candidate)
-  selects `147bd28` and its staged manifest, including the open-store
-  protection above. The isolated candidate and configured installer runs
-  verified rejection before switching even when a rehearsal image had the
-  matching pair and was presented with the owned-build label. Exact fallback,
-  preservation of ordinary writes, no DDL, ingress denial and restore of 79
-  ordinary relations passed. `69a73dc` is historical only. The installed
-  baseline and paused tunnel remain unchanged. The next local action requires
-  an approved window and a fresh backup restored in isolation.
+  selects `020f490` and its version-6 package, with the late archive
+  diagnostics protection. The direct installer guard rejected the
+  rehearsal image even with an injected owned-build label. Exact fallback,
+  preservation of ordinary writes, no DDL, ingress denial and restore
+  of 79 ordinary relations passed again. The earlier `147bd28` pair
+  remains historical. The installed baseline and paused tunnel are
+  unchanged. A real dormant refresh requires an approved window and a
+  fresh exact backup restored in isolation.
 - **Deferred test-profile retirement passed:** the [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
   recovered the exact protected profile in a new process after a matched
   WebView2 shutdown and a sealed receipt. It held an unverified profile,
@@ -1445,7 +1445,7 @@ runtime is not yet enrolled or qualified for use.
 | Default off, separate choices, method/unit/time and data separation | [Native source verification](owned-private-journal.md#native-windows-source-verification), [method-specific Forms journey](owned-private-journal.md#native-windows-forms-candidate) and [ordinary data and AI separation](owned-private-journal.md#separation-from-ordinary-data-and-ai). Native tests used marked local accounts only. |
 | Rights and recovery | [Selective recovery](owned-private-journal.md#native-windows-archive-verification) did not restore expired, withdrawn or deleted entries. A [late diagnostic failure](owned-private-journal.md#archive-worker-diagnostic-recheck) withheld both a new archive and a restore frame at the tested handoffs. The staged `020f490` package recovered a still-permitted value with current independent control, no listener and no hold release. The 42-migration fixture refused older control and pending erasure and did not restore a withdrawn entry. [Native rights](owned-private-journal.md#native-rights-receipt-recovery) verified protected export, withdrawal and receipt checks, not the actual witness placement or private fallback. |
 | Mobile boundary | [Exact Android rehearsal](android-emulator-preview.md#dev-11-android-boundary-check) passed on `147bd28`: two independent ordinary account exports at 411 CSS pixels, no private access and no external network. The active journal was exercised separately at mobile width in the Windows fixture; no real phone or Android journal was approved. |
-| Prepared dormant delivery | [Exact pairing and rollback](owned-private-journal.md#pinned-dormant-installer-candidate) use `147bd28`. The [pre-switch environment check and version 6 pairing](owned-private-journal.md#witnessed-pair-dormant-delivery) passed in isolation and did not change that installer pin. The current `e08facb38737` app stays dormant. A new approved window and a fresh exact encrypted backup restored in isolation are required before the live web change. The rehearsal images are not installable. |
+| Prepared dormant delivery | [Exact pairing and rollback](owned-private-journal.md#pinned-dormant-installer-candidate) passed on the newly selected `020f490` version-6 pair. Mixed provenance and activation settings were refused, ordinary writes survived fallback, and the 79-relation restore excluded private data. The current `e08facb38737` app stays dormant. A new approved window and a fresh exact encrypted backup restored in isolation are required before the live web change. Rehearsal images are not installable. |
 | Current development branch | On `024f5be`, [Quality](https://github.com/robertbajo-png/WineSnap-2.0/actions/runs/47263686025) and [Database Safety](https://github.com/robertbajo-png/WineSnap-2.0/actions/runs/47263686023) passed. This is source and synthetic database evidence, not an installed or activated runtime. |
 
 The next operator decision covers the **dormant refresh only**. Even after
