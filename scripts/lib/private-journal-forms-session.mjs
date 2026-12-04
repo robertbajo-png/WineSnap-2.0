@@ -4,7 +4,7 @@ import {
 } from "./owned-private-journal-export.mjs";
 
 const paths = new Set(["journal", "export", "account-erasure"]);
-const steps = new Set(["owner", "without_estimate", "held"]);
+const steps = new Set(["owner", "without_estimate", "held", "parent_exit"]);
 const emptyStatuses = new Set([204, 400, 401, 403, 404, 409, 429, 503]);
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 

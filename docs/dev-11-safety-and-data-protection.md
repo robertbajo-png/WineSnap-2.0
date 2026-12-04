@@ -533,6 +533,12 @@ opener must still be reviewed for actual owner binding, logout and parent
 loss. This synthetic result does not qualify real enrollment or the host's
 crash, paging or backup protection.
 
+The [Forms process-loss rehearsal](owned-private-journal.md#windows-forms-launcher-exit)
+now verifies empty controls and closure before reply expiry after actual
+termination of the disposable launcher. A future installed launcher must
+still end the corresponding private view on account changes and sign-out.
+This result does not verify operating-system crash or copy protection.
+
 The [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
 adds a verified retry after an observed group exit, including an exit of
 the launcher while the viewer survives. If the viewer or Windows stops

@@ -199,6 +199,12 @@ pair and receives no Auth token, proof or port. Peer, user-marked and
 wrong-installation accounts were denied before launch; the 42-migration
 journey passed. This does not qualify an installed owner launcher or the
 host protections. See `docs/owned-private-journal.md#parent-scoped-forms-session`.
+The Forms process-loss rehearsal terminated only the disposable launcher
+while its viewer held fresh synthetic values. The surviving viewer used its
+bound launcher handle to clear the private controls, refuse further use
+and close before expiry. The 42-migration journey passed with cleanup.
+This is not installed logout or Windows crash/copy evidence; see
+`docs/owned-private-journal.md#windows-forms-launcher-exit`.
 The retirement rehearsal requires a matching group-exit event before
 sealing a receipt. A new process recovered the closed fixture; missing,
 copied and redirected states did not authorize deletion. A surviving viewer

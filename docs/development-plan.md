@@ -1197,6 +1197,13 @@ DEV-11 or real measurements.
   and replays were refused in focused tests. The full Forms journey passed
   using 42 disposable migrations, including export and held withdrawal.
   No real owner launcher, Windows setting or activation was changed.
+- **The isolated Windows form clears at actual launcher exit:** the
+  [process-loss rehearsal](owned-private-journal.md#windows-forms-launcher-exit)
+  terminated only the disposable launcher after the viewer loaded fresh
+  synthetic journal data. The surviving viewer cleared its private
+  controls, refused another request and closed before reply expiry.
+  The full 42-migration journey passed and cleaned up. This is not
+  installed sign-out, OS crash, dump or independent-copy evidence.
 - **Deferred test-profile retirement passed:** the [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
   recovered the exact protected profile in a new process after a matched
   WebView2 shutdown and a sealed receipt. It held an unverified profile,

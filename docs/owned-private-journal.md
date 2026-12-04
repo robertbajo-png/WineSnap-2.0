@@ -1347,10 +1347,40 @@ committed, or replace the view's own expiry checks.
 The full Forms run passed with 42 disposable migrations, the one-way
 recipe estimate, independent choices, separate measurement methods, export,
 held withdrawal and erasure. It cleaned its scratch directory and
-disposable backend. This is not a trusted opener for the real account,
-an installed process review, a parent-crash redaction test or proof of
-physical Android behavior. Keep the separately reviewed notice, exact
+disposable backend. The wire-abort test alone did not prove that an open
+window clears after process exit. This is not a trusted opener for the
+real account, an installed process review or proof of physical Android
+behavior. Keep the separately reviewed notice, exact
 Windows protections, backup scope and actual recovery gates in place.
+
+### Windows Forms Launcher Exit
+
+The Forms worker opens a Windows process handle to its actual launcher
+before accepting the fixture session. It checks that the launcher is
+live and older than the worker; the retained handle tracks that process,
+not any later process reusing its ID. It uses
+[the process exit status](https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.process.hasexited)
+on idle timer ticks and before sending or applying a reply. On loss or
+failed verification it hides the form, clears controls and the portion
+comparison, disables interactions and closes. This does not depend on
+the current journal reply's expiry.
+
+The full `--forms` run exercised this against real disposable GoTrue
+and PostgreSQL with 42 migrations. A separate disposable launcher
+forwarded input; only that launcher was terminated after the viewer
+confirmed that the synthetic goal, measurement, draft and portion
+comparison had reached their controls. The surviving viewer used its
+own close path, verified empty controls in the closing event and
+reported disposal before the prior reply would have expired. A direct
+attempt to submit again did not send another request. The test received
+the outcome over the remaining output pipe, wrote no receipt on disk
+and cleaned up the scratch and backend. A fresh owner session still
+completed the held withdrawal and erasure journey.
+
+This tests an actual process exit during a responsive idle window. It
+does not test sign-out in an installed launcher, a frozen UI thread, a
+Windows crash or what independent diagnostic and backup systems retain.
+Do not install this probe or use it for real data.
 
 ### Native Journal Journey in WebView2
 

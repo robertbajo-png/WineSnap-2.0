@@ -1,6 +1,8 @@
+param([switch]$LaunchExitProbe)
+
 $ErrorActionPreference = 'Stop'
 $report = [ordered]@{ synthetic=$true; realUseQualified=$false; completed=$false; phase='scope' }
-$launch = $null; $ui = $null
+$launch = $null; $ui = $null; $formsLauncher = $null
 $script:formsRequestSequence = 0
 
 function Write-FormsFrame([System.Collections.IDictionary]$Frame) {
@@ -23,6 +25,21 @@ function Invoke-FormsRequest([ValidateSet('journal','export','account-erasure')]
 
 function Assert-FormsCheck([bool]$Condition) {
   if (-not $Condition) { throw 'Synthetic Windows Forms assertion failed.' }
+}
+
+function Open-FormsLauncher {
+  $metadata = Get-CimInstance Win32_Process -Filter "ProcessId = $PID" -Property ParentProcessId -OperationTimeoutSec 5
+  Assert-FormsCheck ($null -ne $metadata -and $metadata.ParentProcessId -gt 0)
+  $parent = [Diagnostics.Process]::GetProcessById($metadata.ParentProcessId)
+  $self = [Diagnostics.Process]::GetCurrentProcess()
+  try {
+    $null = $parent.SafeHandle
+    Assert-FormsCheck (-not $parent.HasExited -and $parent.StartTime -lt $self.StartTime)
+    return $parent
+  } catch {
+    $parent.Dispose()
+    throw
+  } finally { $self.Dispose() }
 }
 
 function Confirm-FormsProcess {
@@ -58,6 +75,35 @@ try {
     $env:WINESNAP_FORMS_RUNTIME_SHA256 -cmatch '^[a-f0-9]{64}$' -and
     (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ieq $env:WINESNAP_FORMS_RUNTIME_SHA256)
   Enter-NativeJournalWerScope
+
+  if ($LaunchExitProbe) {
+    $report.phase = 'launch_exit_probe'
+    # The test viewer must survive this launcher long enough to close itself.
+    $start = [Diagnostics.ProcessStartInfo]::new($exe)
+    $start.UseShellExecute = $false; $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
+    $start.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
+    $start.WorkingDirectory = $temp
+    foreach ($arg in @('-NoProfile','-NonInteractive','-STA','-File',$PSCommandPath)) {
+      $start.ArgumentList.Add($arg)
+    }
+    $probe = [Diagnostics.Process]::Start($start)
+    $buffer = [byte[]]::new(8192)
+    try {
+      $inputPipe = [Console]::OpenStandardInput()
+      $viewerPipe = $probe.StandardInput.BaseStream
+      while (($size = $inputPipe.Read($buffer, 0, $buffer.Length)) -gt 0) {
+        $viewerPipe.Write($buffer, 0, $size)
+        $viewerPipe.Flush()
+      }
+      $probe.StandardInput.Close()
+      Assert-FormsCheck ($probe.WaitForExit(9000))
+      exit $probe.ExitCode
+    } finally {
+      [Array]::Clear($buffer)
+      $probe.Dispose()
+    }
+  }
 
   $report.phase = 'detach_console'
   Add-Type -TypeDefinition @'
@@ -97,6 +143,9 @@ public static class WineSnapFormsFixtureWindow {
   Confirm-FormsProcess
   $report.detachedConsoleWithPipes = $true
 
+  $report.phase = 'bind_launcher'
+  $formsLauncher = Open-FormsLauncher
+  $report.formsLauncherHandleBound = $true
   $report.phase = 'fixture_input'
   $line = [Console]::ReadLine()
   Assert-FormsCheck ($line -and $line.Length -le 512)
@@ -104,7 +153,7 @@ public static class WineSnapFormsFixtureWindow {
   $line = $null
   Assert-FormsCheck ($launch.Count -eq 4 -and $launch.ContainsKey('portionEstimate') -and
     $launch.kind -ceq 'launch' -and $launch.protocol -ceq 'winesnap-native-forms-fixture-v3' -and
-    $launch.step -is [string] -and $launch.step -cin @('owner','without_estimate','held'))
+    $launch.step -is [string] -and $launch.step -cin @('owner','without_estimate','held','parent_exit'))
   $portion = $launch.portionEstimate
   if ($null -ne $portion) {
     Assert-FormsCheck (($portion -is [int] -or $portion -is [long] -or $portion -is [double] -or $portion -is [decimal]) -and
@@ -116,6 +165,7 @@ public static class WineSnapFormsFixtureWindow {
   . (Join-Path $PSScriptRoot 'lib/owned-native-journal-forms.ps1')
   $ui = New-FormsJournal $portion
   Clear-FormsJournal
+  $ui.timer.Start()
   $report.phase = 'verify_forms_process'
   Confirm-FormsProcess
   $report.phase = 'show_fixture'
@@ -139,10 +189,14 @@ public static class WineSnapFormsFixtureWindow {
   }
 } finally {
   if ($ui) {
-    Clear-FormsJournal
-    $ui.form.Dispose()
+    $ui.timer.Stop()
+    if (-not $ui.form.IsDisposed) {
+      Clear-FormsJournal
+      $ui.form.Dispose()
+    }
     $ui.timer.Dispose()
   }
+  if ($formsLauncher) { $formsLauncher.Dispose() }
   if ($launch) { $launch.Clear() }
 }
 Write-FormsFrame @{ kind='result'; report=$report }

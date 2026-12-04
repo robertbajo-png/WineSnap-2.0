@@ -16,6 +16,32 @@ function Invoke-FormsJournalJourney([string]$Step) {
   $report.phase = 'read_state'
   Read-FormsFixtureState
   Assert-FormsCheck ($ui.lastStatus -eq 200)
+  if ($Step -ceq 'parent_exit') {
+    $report.phase = 'wait_for_parent_exit'
+    $ui.tabs.SelectedIndex = 1
+    $ui.history.SelectedIndex = 0
+    Assert-FormsCheck (-not $ui.paused -and $ui.grams.Text -and $ui.number.Text -and $ui.at.Text -and
+      $ui.history.Items.Count -and $ui.comparison.Text -and $ui.portionEstimate -and
+      $ui.form.IsHandleCreated -and -not $formsLauncher.HasExited)
+    $freshUntil = $ui.deadline
+    $sequence = $script:formsRequestSequence
+    $ui.form.add_FormClosing({
+      $ui.clearedBeforeClosing = $ui.sessionEnded -and -not $ui.tabs.Enabled -and
+        $null -eq $ui.state -and $null -eq $ui.portionEstimate -and -not $ui.grams.Text -and
+        -not $ui.history.Items.Count -and -not $ui.number.Text -and -not $ui.at.Text -and -not $ui.comparison.Text
+      Submit-FormsAction 'journal' @{ action='read' }
+    })
+    Write-FormsFrame @{ kind='parent_exit_ready' }
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    while (-not $ui.sessionEnded -and $wait.ElapsedMilliseconds -lt 4000) {
+      [Windows.Forms.Application]::DoEvents()
+      Start-Sleep -Milliseconds 20
+    }
+    Assert-FormsCheck ($formsLauncher.HasExited -and $ui.clearedBeforeClosing -and $ui.form.IsDisposed -and
+      [DateTimeOffset]::UtcNow -lt $freshUntil -and $script:formsRequestSequence -eq $sequence)
+    $report.clearedAndClosedAfterLauncherExit = $true
+    return
+  }
   if ($Step -ceq 'without_estimate') {
     Assert-FormsCheck (-not $ui.paused -and $ui.state.goalChoice.enabled -and $ui.state.goal.period -ceq 'meal' -and
       $ui.comparisonVerdict -ceq 'incomplete' -and $ui.comparison.Text -cnotmatch '\d')

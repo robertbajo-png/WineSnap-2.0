@@ -24,7 +24,11 @@ const pwsh = join(
 const pageOrigin = "http://127.0.0.1:5291";
 
 async function runForms(session, launch, temp, runtimeDigest, report) {
-  const child = spawn(pwsh, ["-NoProfile", "-NonInteractive", "-STA", "-File", worker], {
+  report.formsPhase = "launch";
+  const exerciseLauncherExit = launch.step === "parent_exit";
+  const args = ["-NoProfile", "-NonInteractive", "-STA", "-File", worker];
+  if (exerciseLauncherExit) args.push("-LaunchExitProbe");
+  const child = spawn(pwsh, args, {
     cwd: temp,
     windowsHide: true,
     timeout: 125_000,
@@ -45,7 +49,11 @@ async function runForms(session, launch, temp, runtimeDigest, report) {
     },
   });
   const completion = new Promise((resolve) => child.once("close", resolve));
-  child.once("exit", session.close);
+  let exitSignal;
+  child.once("exit", (_code, signal) => {
+    exitSignal = signal;
+    session.close();
+  });
   child.once("error", session.close);
   child.stdin.on("error", session.close);
   const send = (frame) =>
@@ -56,11 +64,25 @@ async function runForms(session, launch, temp, runtimeDigest, report) {
     );
   let result;
   let code;
+  let requestedLauncherExit = false;
+  let exitTimeout;
   try {
     await send(launch);
     for await (const frame of privateJournalFormsFrames(child.stdout)) {
       assert.ok(!result, "Unexpected Forms message after report");
-      if (frame?.kind === "result") {
+      if (frame?.kind === "parent_exit_ready") {
+        assert.ok(
+          exerciseLauncherExit && !requestedLauncherExit && Object.keys(frame).length === 1,
+        );
+        requestedLauncherExit = true;
+        report.formsPhase = "launcher_exit_requested";
+        session.close();
+        assert.equal(child.kill(), true, "Unable to stop the disposable launcher");
+        exitTimeout = setTimeout(
+          () => child.stdout.destroy(new Error("Forms launcher-exit report timed out")),
+          9000,
+        ).unref();
+      } else if (frame?.kind === "result") {
         assert.ok(
           Object.keys(frame).length === 2 && frame.report && typeof frame.report === "object",
         );
@@ -73,6 +95,7 @@ async function runForms(session, launch, temp, runtimeDigest, report) {
     }
     code = await completion;
   } finally {
+    clearTimeout(exitTimeout);
     session.close();
     child.stdin.destroy();
     if (child.exitCode === null && child.signalCode === null) child.kill();
@@ -80,7 +103,10 @@ async function runForms(session, launch, temp, runtimeDigest, report) {
   }
   assert.ok(result, "Viewer fixture report unavailable");
   report.formsPhase = /^[a-z_]{1,60}$/.test(result.phase ?? "") ? result.phase : "unknown";
-  if (code !== 0 && /^0x[0-9a-f]{8}$/i.test(result.failureCode ?? "")) {
+  if (
+    (!result.completed || (!exerciseLauncherExit && code !== 0)) &&
+    /^0x[0-9a-f]{8}$/i.test(result.failureCode ?? "")
+  ) {
     report.formsFailureCode = result.failureCode;
     if (
       /^(?:check-)?owned-native-journal-forms(?:-journey)?\.ps1:\d{1,4}$/.test(
@@ -89,7 +115,12 @@ async function runForms(session, launch, temp, runtimeDigest, report) {
     )
       report.formsFailureSite = result.failureSite;
   }
-  assert.equal(code, 0);
+  if (exerciseLauncherExit) {
+    assert.ok(requestedLauncherExit && exitSignal === "SIGTERM" && code === null);
+    assert.equal(result.clearedAndClosedAfterLauncherExit, true);
+  } else {
+    assert.equal(code, 0);
+  }
   for (const key of [
     "synthetic",
     "completed",
@@ -97,6 +128,7 @@ async function runForms(session, launch, temp, runtimeDigest, report) {
     "nativeFormsControls",
     "werHostRestricted",
     "noChildRendererObserved",
+    "formsLauncherHandleBound",
   ])
     assert.equal(result[key], true);
   assert.equal(result.realUseQualified, false);
@@ -275,6 +307,8 @@ export async function verifyPrivateJournalForms({
     assert.equal(unavailable.missingPortionDidNotCompare, true);
     await recipe.verifyOrdinaryExport();
     report.formsPortionComparisonStayedPrivate = true;
+    await run("parent_exit");
+    report.formsStoppedAndClearedOnParentExit = true;
     hold();
     const held = await run("held");
     assert.equal(held.withdrawalWhileHeld, true);

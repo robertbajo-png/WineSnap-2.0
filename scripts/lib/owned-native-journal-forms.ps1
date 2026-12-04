@@ -128,7 +128,7 @@ function New-FormsJournal($PortionEstimate) {
     Sync-FormsButtons
   })
   $g.timer = [Windows.Forms.Timer]::new(); $g.timer.Interval = 250
-  $g.timer.add_Tick({ Test-FormsExpiry })
+  $g.timer.add_Tick({ if (Test-FormsLauncher) { Test-FormsExpiry } })
   $form.add_Deactivate({ Clear-FormsJournal })
   return $g
 }
@@ -176,7 +176,6 @@ function Update-FormsHistory {
 
 function Clear-FormsJournal {
   if (-not $ui) { return }
-  $ui.timer.Stop()
   $ui.state = $null; $ui.deadline = $null; $ui.paused = $true
   $ui.goalAccept.Checked = $false; $ui.readingsAccept.Checked = $false; $ui.eraseConfirm.Checked = $false
   $ui.grams.Clear(); $ui.period.SelectedIndex = 0
@@ -184,6 +183,21 @@ function Clear-FormsJournal {
   $ui.goalStatus.Text = 'Inget mål visas'; $ui.readingsStatus.Text = 'Inga mätningar visas'
   $ui.status.Text = 'Inga privata uppgifter visas.'
   Update-FormsHistory
+}
+
+function Test-FormsLauncher {
+  if ($ui.sessionEnded) { return $false }
+  try { if ($formsLauncher -and -not $formsLauncher.HasExited) { return $true } }
+  catch {}
+  $ui.sessionEnded = $true
+  $ui.timer.Stop()
+  try {
+    $ui.form.Hide()
+    $ui.portionEstimate = $null; $ui.exportReceipt = $null; $ui.erasureQueued = $false
+    Clear-FormsJournal
+    $ui.tabs.Enabled = $false
+  } finally { $ui.form.Close() }
+  return $false
 }
 
 function Test-FormsExpiry {
@@ -232,16 +246,17 @@ function Restore-FormsView($Reply) {
   $ui.status.Text = if ($ui.paused) { 'Privata uppgifter är tillfälligt dolda.' } else { 'Aktuellt läge hämtat.' }
   Update-FormsComparison
   Update-FormsHistory
-  if ($ui.deadline) { $ui.timer.Start() }
 }
 
 function Submit-FormsAction([string]$Path, [hashtable]$Body) {
+  if (-not (Test-FormsLauncher)) { return }
   Test-FormsExpiry
   if ($Body.action -cne 'read' -and -not $ui.state) { return }
   Clear-FormsJournal
   $ui.lastStatus = 0
   try {
     $result = Invoke-FormsRequest $Path $Body
+    if (-not (Test-FormsLauncher)) { return }
     $ui.lastStatus = $result.status
     if ($Path -ceq 'journal' -and $result.status -eq 200) { Restore-FormsView $result.body; return }
     if ($Path -ceq 'export' -and $result.status -eq 200 -and $result.body.Count -eq 1 -and
@@ -252,7 +267,10 @@ function Submit-FormsAction([string]$Path, [hashtable]$Body) {
     if ($Path -ceq 'account-erasure' -and $result.status -eq 202 -and $result.body.queued -eq $true -and $result.body.complete -eq $false) {
       $ui.erasureQueued = $true; $ui.status.Text = 'Radering begärd.'; return
     }
-  } catch { Clear-FormsJournal }
+  } catch {
+    if (-not (Test-FormsLauncher)) { return }
+    Clear-FormsJournal
+  }
   $ui.status.Text = 'Privata uppgifter kunde inte hämtas.'
 }
 
