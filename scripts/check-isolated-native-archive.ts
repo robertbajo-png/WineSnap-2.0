@@ -249,8 +249,14 @@ try {
   store = open();
   assert.equal((await archives.tick()).completed, true);
   assert.equal(command().maintenancePaused, true);
-  store.setHold(false);
+  assert.equal(store.setHold(false), false);
+  assert.equal(
+    await store.releaseColdHold(owner, (digest) => digest === emptyAnchor.authority),
+    true,
+  );
+  assert.equal(command().maintenancePaused, true);
   assert.equal((await archives.tick()).completed, true);
+  report.verifiedColdReleaseStillRequiredFreshMaintenance = true;
   const goal = command({
     action: "enable",
     feature: "goal",
@@ -333,10 +339,7 @@ try {
   checks = 0;
   attestation = (authority) => {
     if (authority !== beforeLoss.authority || !store) return false;
-    if (++checks === 2) {
-      store.setHold(false);
-      store.setHold(true);
-    }
+    if (++checks === 2) assert.equal(store.setHold(true), true);
     return true;
   };
   assert.equal((await archives.restore(archive)).completed, false);
@@ -350,7 +353,9 @@ try {
   assert.deepEqual(await archives.restore(archive), { completed: true, goals: 1, readings: 1 });
   assert.deepEqual(await archives.restore(archive), { completed: true, goals: 0, readings: 0 });
   assert.equal(command().maintenancePaused, true);
-  store.setHold(false);
+  assert.equal(store.setHold(false), false);
+  assert.equal(await store.releaseColdHold(owner, attestation), true);
+  assert.equal(command().maintenancePaused, true);
   assert.equal((await archives.tick()).completed, true);
   assert.deepEqual(command().state.readings, [valid]);
   assert.equal(command().state.goal?.grams, "311.997");

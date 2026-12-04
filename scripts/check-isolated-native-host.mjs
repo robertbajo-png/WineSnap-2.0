@@ -21,7 +21,8 @@ import { nativeJournalUnboundQuery } from "./lib/owned-native-journal-dormant.mj
 
 assert.equal(process.platform, "win32");
 const [revision, digest, mode] = process.argv.slice(2);
-const verifyAdmission = mode === "--verify-host-admission";
+const verifyColdRelease = mode === "--verify-cold-release";
+const verifyAdmission = mode === "--verify-host-admission" || verifyColdRelease;
 assert.ok(
   (process.argv.length === 4 || (process.argv.length === 5 && verifyAdmission)) &&
     /^[a-f0-9]{40}$/.test(revision) &&
@@ -184,7 +185,7 @@ function launch(
       lines.close();
     }
   };
-  return { next, send, close };
+  return { next, send, close, reported: (event) => frames.some((item) => item.event === event) };
 }
 
 async function signIn(account) {
@@ -602,7 +603,7 @@ try {
     report.unboundOwnerRefusedBeforeStoreOpened = true;
   }
   host = launch(options);
-  const { port } = await host.next((message) => message.event === "ready");
+  let { port } = await host.next((message) => message.event === "ready");
   report.nativeHostStartedWithRestrictedLaunch = true;
   const checkedMaintenance = ({ fresh = false } = {}) =>
     host.next((message) => message.event === "maintenance" && message.healthPublished, { fresh });
@@ -740,6 +741,34 @@ try {
     };
     const unchanged = (await readUnchanged()) ?? (await readUnchanged());
     assert.deepEqual(unchanged, [reading]);
+  }
+
+  if (verifyColdRelease) {
+    report.phase = "reopened_host_refuses_unsigned_release";
+    assert.equal(await host.close(), 0);
+    const reopen = async () => {
+      host = launch({ ...options, initialize: false });
+      ({ port } = await host.next((m) => m.event === "ready"));
+    };
+    await reopen();
+    await checkedMaintenance();
+    const response = await read();
+    assert.equal(response.status, 200);
+    const { maintenancePaused, state: cold } = await response.json();
+    assert.equal(maintenancePaused, true);
+    assert.deepEqual(cold.readings, []);
+    const blockedExport = await call(port, "export", token, {
+      action: "export",
+      goalRevision: cold.goalChoice.revision,
+      readingsRevision: cold.readingsChoice.revision,
+    });
+    assert.equal(blockedExport.status, 403);
+    assert.equal(await blockedExport.text(), "");
+    host.send("fixture-release");
+    assert.equal(await host.close(), 1);
+    assert.equal(host.reported("fixture-release"), false);
+    report.reopenedHostRefusedReleaseWithoutIndependentControl = true;
+    await reopen();
   }
 
   report.phase = "rollback_pending_erasure";

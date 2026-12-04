@@ -248,12 +248,8 @@ try {
       if (line === '{"action":"stop"}') break;
       if (line === '{"action":"fixture-release"}') {
         // Never enabled by the installed app or exposed over HTTP.
-        if (
-          (await commands.fixtureHostAdmission())?.state !== "active" ||
-          store.erasureState(owner)
-        )
+        if ((await commands.fixtureHostAdmission())?.state !== "active" || !store.setHold(false))
           throw refuse();
-        store.setHold(false);
         reply({ event: "fixture-release" });
       } else throw refuse();
     }

@@ -42,6 +42,7 @@ const controlSchema = z.strictObject({
 });
 const contentSchema = z.strictObject({
   goal: mealGoal.nullable(),
+  goalRevision: uuid.nullable().default(null),
   readings: journalState.shape.readings,
 });
 const archiveSchema = z.strictObject({
@@ -69,7 +70,7 @@ type CommandResult =
     }
   | { status: 400 | 403 | 409 | 429 };
 
-const empty = (): Content => ({ goal: null, readings: [] });
+const empty = (): Content => ({ goal: null, goalRevision: null, readings: [] });
 const newChoice = () => ({ revision: randomUUID(), since: null, notice: null });
 const renew = (control: Control) => (control.stamp = randomUUID());
 
@@ -219,21 +220,22 @@ export function openWindowsJournalStore({
   const secret = Buffer.from(key);
   let closed = false;
   let scopeLost = false;
+  let coldContinuityRequired = !initialize;
   let boundFiles: ReturnType<typeof nativeIdentity>[] = [];
   const restoreAnchors = new WeakSet<RestoreAnchor>();
   const clock = () => expires.parse(now());
   const aad = (slot: Slot) =>
     Buffer.from(`winesnap-native-journal:1:${installation}:${owner}:${slot}`);
 
-  function restoreAuthority(control: Control) {
-    // The durable authority can survive loss of content and a verified held reopen.
+  function controlAuthority(control: Control) {
+    // The durable authority includes accepted notices, not the running app's notice version.
+    // The latter still controls visibility and archive compatibility independently.
     return createHash("sha256")
-      .update("winesnap-native-journal-restore-authority-v1\n")
+      .update("winesnap-native-journal-control-authority-v2\n")
       .update(
         JSON.stringify([
           installation,
           owner,
-          noticeVersion,
           control.goal,
           control.goalSaved,
           control.readings,
@@ -320,17 +322,25 @@ export function openWindowsJournalStore({
 
   const readControl = () => controlSchema.parse(read("control"));
   function load(recoverMissingContent = false, control = readControl()): State {
-    const content = read("content");
-    return {
-      control,
-      content:
-        recoverMissingContent && content === undefined ? empty() : contentSchema.parse(content),
-    };
+    const raw = read("content");
+    const content = recoverMissingContent && raw === undefined ? empty() : contentSchema.parse(raw);
+    if (!control.goalSaved || content.goalRevision !== control.goal.revision) {
+      content.goal = null;
+      content.goalRevision = null;
+    }
+    return { control, content };
   }
   const save = ({ control, content }: State) => {
     write("control", controlSchema.parse(control));
     write("content", contentSchema.parse(content));
   };
+  function writeHold(control: Control, held: boolean) {
+    control.held = held;
+    control.attempt = null;
+    control.checked = null;
+    renew(control);
+    write("control", control);
+  }
 
   try {
     if (db.prepare("PRAGMA journal_mode = WAL").get()?.journal_mode !== "wal")
@@ -357,12 +367,7 @@ export function openWindowsJournalStore({
         });
       } else {
         // A restart is not evidence that the prior access window is safe to resume.
-        const control = readControl();
-        control.held = true;
-        control.attempt = null;
-        control.checked = null;
-        renew(control);
-        write("control", control);
+        writeHold(readControl(), true);
       }
     }, assertStartupIdentity);
     for (const file of storeFiles) verifyPath(file, false);
@@ -384,7 +389,7 @@ export function openWindowsJournalStore({
       const { control, content } = state;
       if (control.erasure) return { status: 403 };
       const at = clock();
-      const deadline = expiry(control, at);
+      const deadline = coldContinuityRequired ? null : expiry(control, at);
       const action = request.action;
       if (deadline === null && !["read", "disable", "deleteGoal", "deleteReading"].includes(action))
         return { status: 403 };
@@ -420,6 +425,7 @@ export function openWindowsJournalStore({
           if (feature === "goal") {
             control.goalSaved = false;
             content.goal = null;
+            content.goalRevision = null;
           } else {
             control.permits = [];
             content.readings = [];
@@ -430,6 +436,7 @@ export function openWindowsJournalStore({
           content.goal = action === "setGoal" ? request.goal : null;
           control.goalSaved = action === "setGoal";
           selected.revision = randomUUID();
+          content.goalRevision = control.goalSaved ? selected.revision : null;
         } else {
           if (action !== "deleteReading" && !currentChoice(selected, noticeVersion))
             return { status: 409 };
@@ -491,19 +498,46 @@ export function openWindowsJournalStore({
       return (
         !control.erasure &&
         stamp === control.stamp &&
-        (until === null || (expiry(control, at) !== null && Date.parse(until) > at))
+        (until === null ||
+          (!coldContinuityRequired && expiry(control, at) !== null && Date.parse(until) > at))
       );
     },
     setHold(held: boolean) {
-      transaction(() => {
+      return transaction(() => {
         const control = readControl();
-        if (control.held === held || control.erasure) return;
-        control.held = held;
-        control.checked = null;
-        control.attempt = null;
-        renew(control);
-        write("control", control);
+        if (control.erasure || (!held && coldContinuityRequired)) return false;
+        if (held || control.held !== held) writeHold(control, held);
+        return true;
       });
+    },
+    async releaseColdHold(
+      actor: string,
+      verifyCurrentControl: (authorityDigest: string) => boolean | Promise<boolean>,
+    ) {
+      if (actor !== owner || !coldContinuityRequired) return false;
+      assertOpenScope();
+      const control = readControl();
+      if (!restoreHeld(control)) return false;
+      const authority = controlAuthority(control);
+      try {
+        if ((await verifyCurrentControl(authority)) !== true) return false;
+      } catch {
+        return false;
+      }
+      const released = transaction(() => {
+        const current = readControl();
+        if (
+          !coldContinuityRequired ||
+          !restoreHeld(current) ||
+          current.stamp !== control.stamp ||
+          controlAuthority(current) !== authority
+        )
+          return false;
+        writeHold(current, false);
+        return true;
+      });
+      if (released) coldContinuityRequired = false;
+      return released;
     },
     beginMaintenance() {
       return transaction(() => {
@@ -548,7 +582,7 @@ export function openWindowsJournalStore({
         const at = clock();
         if (!currentAttempt(control, attempt, at)?.pruned) return;
         // A held store can retire data, but cannot create a new copy of it.
-        if (control.held) return null;
+        if (control.held || coldContinuityRequired) return null;
         const state = load(false, control);
         if (prune(state, at)) save(state);
         return archiveSchema.parse({
@@ -567,7 +601,7 @@ export function openWindowsJournalStore({
       assertOpenScope();
       const control = readControl();
       if (!restoreHeld(control)) return;
-      const anchor = Object.freeze({ stamp: control.stamp, authority: restoreAuthority(control) });
+      const anchor = Object.freeze({ stamp: control.stamp, authority: controlAuthority(control) });
       restoreAnchors.add(anchor);
       return anchor;
     },
@@ -589,7 +623,7 @@ export function openWindowsJournalStore({
         if (
           !restoreHeld(control) ||
           control.stamp !== anchor.stamp ||
-          restoreAuthority(control) !== anchor.authority ||
+          controlAuthority(control) !== anchor.authority ||
           captured > at ||
           captured <= at - 7 * 24 * hour
         )
@@ -611,6 +645,7 @@ export function openWindowsJournalStore({
           incoming.goal
         ) {
           content.goal = incoming.goal;
+          content.goalRevision = control.goal.revision;
           goals = 1;
         }
         if (

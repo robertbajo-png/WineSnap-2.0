@@ -685,6 +685,11 @@ try {
 
   if (!browser && !forms) {
     report.phase = "native_store_scope_changes_while_open";
+    assert.equal(store.setHold(true), true);
+    const beforeScopeLoss = store.prepareArchiveRestore(owner.id);
+    assert.ok(beforeScopeLoss);
+    assert.equal(store.setHold(false), true);
+    await tick();
     const prepared = store.command(owner.id, { action: "read" });
     assert.ok(prepared.status === 200 && prepared.state.readings.length === 1);
     const setInheritance = (inherit: boolean) =>
@@ -729,7 +734,11 @@ try {
     assert.equal(reopenedState.maintenancePaused, true);
     assert.deepEqual(reopenedState.state.readings, []);
     report.phase = "native_store_scope_fresh_release";
-    store.setHold(false);
+    assert.equal(store.setHold(false), false);
+    assert.equal(
+      await store.releaseColdHold(owner.id, (digest) => digest === beforeScopeLoss.authority),
+      true,
+    );
     await tick();
     const released = await call("journal", token, { action: "read" });
     assert.equal(released.status, 200);
@@ -874,7 +883,7 @@ try {
         ) => call(path, actor, body, pageOrigin, signal),
         exports,
         priorExport: receipt.file,
-        hold: () => store!.setHold(true),
+        hold: () => assert.equal(store!.setHold(true), true),
         report,
       });
       assert.equal(report.isolatedFormsPassed, true);
@@ -890,13 +899,22 @@ try {
         erasureOperation: () => store?.erasureState(owner.id)?.id,
         webview,
         maintenance: {
-          hold: async () => store!.setHold(true),
-          release: async () => store!.setHold(false),
+          hold: async () => assert.equal(store!.setHold(true), true),
+          release: async () => assert.equal(store!.setHold(false), true),
           tick,
           async supersedeNotice() {
+            assert.equal(store!.setHold(true), true);
+            const beforeVersionChange = store!.prepareArchiveRestore(owner.id);
+            assert.ok(beforeVersionChange);
             store!.close();
             store = open(owner.id, false, 2);
-            store.setHold(false);
+            assert.equal(
+              await store.releaseColdHold(
+                owner.id,
+                (digest) => digest === beforeVersionChange.authority,
+              ),
+              true,
+            );
             await tick();
           },
         },

@@ -89,11 +89,23 @@ function fixture() {
         store = open();
       }
     },
-    loseContent() {
+    contentEnvelope() {
+      const db = new DatabaseSync(join(root, "journal-native.sqlite"), { readOnly: true });
+      try {
+        const row = db.prepare("SELECT envelope FROM journal WHERE slot = 'content'").get();
+        assert.ok(row?.envelope instanceof Uint8Array);
+        return row.envelope;
+      } finally {
+        db.close();
+      }
+    },
+    replaceContent(envelope?: Uint8Array) {
       store.close();
       const db = new DatabaseSync(join(root, "journal-native.sqlite"));
       try {
-        db.exec("DELETE FROM journal WHERE slot = 'content'");
+        if (envelope)
+          db.prepare("UPDATE journal SET envelope = ? WHERE slot = 'content'").run(envelope);
+        else db.exec("DELETE FROM journal WHERE slot = 'content'");
       } finally {
         db.close();
       }
@@ -128,6 +140,13 @@ function health(store: WindowsJournalStore) {
   assert.equal(store.passMaintenance(lease), true);
 }
 
+function holdAuthority(store: WindowsJournalStore, owner: string) {
+  assert.equal(store.setHold(true), true);
+  const anchor = store.prepareArchiveRestore(owner);
+  assert.ok(anchor);
+  return anchor.authority;
+}
+
 function success(store: WindowsJournalStore, owner: string, command: object = { action: "read" }) {
   const result = store.command(owner, command);
   if (result.status !== 200) assert.fail("Synthetic journal command did not succeed");
@@ -149,7 +168,7 @@ function add(store: WindowsJournalStore, owner: string, reading: { at: string; v
 }
 
 describe.skipIf(process.platform !== "win32")("native Windows journal store", () => {
-  it("invalidates an already prepared reply and keeps a lost scope latched until held reopen", () => {
+  it("invalidates a prepared reply and requires proven continuity after a scope loss", async () => {
     const f = fixture();
     f.store.setHold(false);
     health(f.store);
@@ -158,6 +177,9 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
       at: new Date(base - 1000).toISOString().replace(".000", ""),
       value: "48.019",
     });
+    const authority = holdAuthority(f.store, f.owner);
+    expect(f.store.setHold(false)).toBe(true);
+    health(f.store);
     const prepared = success(f.store, f.owner);
     expect(prepared.state.readings).toEqual([reading]);
     f.setScopeCheck(() => {
@@ -171,16 +193,20 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
     f.reopen();
     expect(success(f.store, f.owner).state.readings).toEqual([]);
     expect(f.store.confirm(f.owner, prepared.stamp, prepared.expiresAt)).toBe(false);
-    f.store.setHold(false);
+    expect(f.store.setHold(false)).toBe(false);
+    expect(await f.store.releaseColdHold(f.owner, (digest) => digest === authority)).toBe(true);
     health(f.store);
     expect(success(f.store, f.owner).state.readings).toEqual([reading]);
   });
 
-  it("rolls back a private update if scope is lost after the write but before commit", () => {
+  it("rolls back a private update if scope is lost after the write but before commit", async () => {
     const f = fixture();
     f.store.setHold(false);
     health(f.store);
     const before = allow(f.store, f.owner, "goal");
+    const authority = holdAuthority(f.store, f.owner);
+    expect(f.store.setHold(false)).toBe(true);
+    health(f.store);
     let checks = 0;
     f.setScopeCheck(() => {
       if (++checks === 2) throw new Error("Synthetic late scope loss");
@@ -195,7 +221,7 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
     expect(checks).toBe(2);
     f.setScopeCheck(() => {});
     f.reopen();
-    f.store.setHold(false);
+    expect(await f.store.releaseColdHold(f.owner, (digest) => digest === authority)).toBe(true);
     health(f.store);
     const after = success(f.store, f.owner).state;
     expect(after.goalChoice.revision).toBe(before.goalChoice.revision);
@@ -211,7 +237,7 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
     expect(() => f.store.command(f.owner, { action: "read" })).toThrow("store scope unavailable");
   });
 
-  it("starts held, keeps choices separate and reopens without automatic access", () => {
+  it("starts held, keeps choices separate and reopens without automatic access", async () => {
     const f = fixture();
     const initial = success(f.store, f.owner);
     expect(initial.maintenancePaused).toBe(true);
@@ -259,24 +285,26 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
       ).toBe(false);
     }
     const old = success(f.store, f.owner);
+    const authority = holdAuthority(f.store, f.owner);
     f.reopen();
     const held = success(f.store, f.owner);
     expect(held.state.goal).toBeNull();
     expect(held.state.readings).toEqual([]);
     expect(f.store.confirm(f.owner, old.stamp, old.expiresAt)).toBe(false);
+    expect(await f.store.releaseColdHold(f.owner, (digest) => digest === authority)).toBe(true);
+    expect(success(f.store, f.owner).maintenancePaused).toBe(true);
     success(f.store, f.owner, {
       action: "disable",
       feature: "readings",
       revision: held.state.readingsChoice.revision,
     });
-    f.store.setHold(false);
     health(f.store);
     const current = success(f.store, f.owner).state;
     expect(current.goal?.grams).toBe("4231.987");
     expect(current.readings).toEqual([]);
   });
 
-  it("reopens a replayed checkpoint held without exporting or copying stale readings", () => {
+  it("refuses to release a replayed checkpoint, despite successful maintenance", async () => {
     const f = fixture();
     f.store.setHold(false);
     health(f.store);
@@ -323,6 +351,10 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
     assert.ok(withdrawnAuthority);
     expect(f.store.prepareArchiveRestore(f.owner)?.authority).not.toBe(withdrawnAuthority);
     expect(f.store.restore(f.owner, oldArchive, undefined)).toBeUndefined();
+    expect(f.store.setHold(false)).toBe(false);
+    expect(await f.store.releaseColdHold(f.owner, (digest) => digest === withdrawnAuthority)).toBe(
+      false,
+    );
     const heldLease = f.store.beginMaintenance()!;
     expect(f.store.capture(f.owner, heldLease)).toBeUndefined();
     expect(f.store.pruneMaintenance(heldLease)).toBe(0);
@@ -330,9 +362,95 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
     expect(f.store.passMaintenance(heldLease)).toBe(true);
     expect(success(f.store, f.owner).maintenancePaused).toBe(true);
     expect(success(f.store, f.owner).state.readings).toEqual([]);
+    expect(
+      f.store.command(f.owner, {
+        action: "export",
+        goalRevision: reopened.state.goalChoice.revision,
+        readingsRevision: reopened.state.readingsChoice.revision,
+      }).status,
+    ).toBe(403);
   });
 
-  it("restores only missing data that has a current permit, not expired, edited or deleted records", () => {
+  it("binds verified cold release to the owner and the exact held revision", async () => {
+    const f = fixture();
+    expect(f.store.setHold(false)).toBe(true);
+    health(f.store);
+    allow(f.store, f.owner, "readings");
+    const reading = add(f.store, f.owner, { at: "2026-12-03T10:42:00Z", value: "1.015" });
+    const authority = holdAuthority(f.store, f.owner);
+    f.reopen();
+    health(f.store);
+    let checks = 0;
+    const verify = (digest: string) => {
+      checks++;
+      return digest === authority;
+    };
+    expect(await f.store.releaseColdHold(f.peer, verify)).toBe(false);
+    expect(checks).toBe(0);
+    expect(
+      await f.store.releaseColdHold(f.owner, () => {
+        throw new Error("Synthetic proof unavailable");
+      }),
+    ).toBe(false);
+    expect(
+      await f.store.releaseColdHold(f.owner, (digest) => {
+        expect(f.store.setHold(true)).toBe(true);
+        return verify(digest);
+      }),
+    ).toBe(false);
+    expect(checks).toBe(1);
+    expect(f.store.prepareArchiveRestore(f.owner)?.authority).toBe(authority);
+    expect(success(f.store, f.owner).state.readings).toEqual([]);
+    expect(await f.store.releaseColdHold(f.owner, verify)).toBe(true);
+    expect(success(f.store, f.owner).maintenancePaused).toBe(true);
+    expect(success(f.store, f.owner).state.readings).toEqual([]);
+    health(f.store);
+    expect(success(f.store, f.owner).state.readings).toEqual([reading]);
+  });
+
+  it("never serves or archives a replayed goal with a newer verified control", async () => {
+    const f = fixture();
+    expect(f.store.setHold(false)).toBe(true);
+    health(f.store);
+    const first = allow(f.store, f.owner, "goal");
+    const saved = success(f.store, f.owner, {
+      action: "setGoal",
+      revision: first.goalChoice.revision,
+      goal: { period: "meal", grams: "111.021" },
+    }).state;
+    const old = f.contentEnvelope();
+    try {
+      success(f.store, f.owner, {
+        action: "disable",
+        feature: "goal",
+        revision: saved.goalChoice.revision,
+      });
+      const current = allow(f.store, f.owner, "goal");
+      const revised = success(f.store, f.owner, {
+        action: "setGoal",
+        revision: current.goalChoice.revision,
+        goal: { period: "meal", grams: "222.069" },
+      }).state;
+      const authority = holdAuthority(f.store, f.owner);
+      f.replaceContent(old);
+      expect(await f.store.releaseColdHold(f.owner, (digest) => digest === authority)).toBe(true);
+      health(f.store);
+      expect(success(f.store, f.owner).state.goal).toBeNull();
+      const exported = success(f.store, f.owner, {
+        action: "export",
+        goalRevision: revised.goalChoice.revision,
+        readingsRevision: revised.readingsChoice.revision,
+      }).state;
+      expect(exported.goal).toBeNull();
+      const lease = f.store.beginMaintenance()!;
+      expect(f.store.pruneMaintenance(lease)).toBe(0);
+      expect(f.store.capture(f.owner, lease)?.state.goal).toBeNull();
+    } finally {
+      old.fill(0);
+    }
+  });
+
+  it("restores only missing data that has a current permit, not expired, edited or deleted records", async () => {
     const f = fixture();
     f.store.setHold(false);
     health(f.store);
@@ -373,10 +491,11 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
       reading: { ...edited.reading, value: "1.005" },
     });
     f.advance(2 * hour);
+    health(f.store);
     f.store.setHold(true);
     const beforeLoss = f.store.prepareArchiveRestore(f.owner);
     assert.ok(beforeLoss);
-    f.loseContent();
+    f.replaceContent();
     const reopened = f.store.prepareArchiveRestore(f.owner);
     assert.ok(reopened);
     expect(reopened.authority).toBe(beforeLoss.authority);
@@ -393,7 +512,9 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
     const restore = () => f.store.restore(f.owner, archive, f.store.prepareArchiveRestore(f.owner));
     expect(restore()).toEqual({ goals: 1, readings: 1 });
     expect(restore()).toEqual({ goals: 0, readings: 0 });
-    f.store.setHold(false);
+    expect(
+      await f.store.releaseColdHold(f.owner, (digest) => digest === beforeLoss.authority),
+    ).toBe(true);
     health(f.store);
     expect(success(f.store, f.owner).state.readings).toEqual([valid]);
     f.store.setHold(true);
@@ -410,7 +531,7 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
 
   it("holds before queuing and requires a durable purge before acknowledging Auth deletion", async () => {
     const f = fixture();
-    f.store.setHold(false);
+    expect(f.store.setHold(false)).toBe(true);
     health(f.store);
     allow(f.store, f.owner, "readings");
     add(f.store, f.owner, { at: "2026-12-03T10:42:00Z", value: "1.006" });
@@ -454,11 +575,12 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
     expect(f.store.purgeErasure(f.owner, randomUUID())).toBe(false);
     expect(f.store.holdErasure(f.peer)).toBeUndefined();
     expect(f.store.command(f.owner, { action: "read" }).status).toBe(403);
-    f.store.setHold(false);
+    expect(f.store.setHold(false)).toBe(false);
+    expect(await f.store.releaseColdHold(f.owner, () => true)).toBe(false);
     expect(f.store.beginMaintenance()).toBeUndefined();
   });
 
-  it("keeps earlier choices and archives blocked without preventing withdrawal or a separate fresh opt-in", () => {
+  it("keeps earlier choices and archives blocked without preventing withdrawal or a separate fresh opt-in", async () => {
     const f = fixture();
     f.store.setHold(false);
     health(f.store);
@@ -475,10 +597,11 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
     const old = f.store.capture(f.owner, lease);
     assert.ok(old);
     expect(old.noticeVersion).toBe(1);
+    const authority = holdAuthority(f.store, f.owner);
 
     f.reopen(2);
     expect(f.store.restore(f.owner, old, f.store.prepareArchiveRestore(f.owner))).toBeUndefined();
-    f.store.setHold(false);
+    expect(await f.store.releaseColdHold(f.owner, (digest) => digest === authority)).toBe(true);
     health(f.store);
     const { state: redacted } = success(f.store, f.owner);
     expect(redacted.goalChoice.needsReview && redacted.readingsChoice.needsReview).toBe(true);
