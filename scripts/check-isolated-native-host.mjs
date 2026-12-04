@@ -23,7 +23,8 @@ import { nativeJournalUnboundQuery } from "./lib/owned-native-journal-dormant.mj
 assert.equal(process.platform, "win32");
 const [revision, digest, mode] = process.argv.slice(2);
 const verifyRecovery = mode === "--verify-packaged-recovery";
-const verifyWitness = mode === "--verify-packaged-witness" || verifyRecovery;
+const verifyLifetime = mode === "--verify-packaged-lifetime";
+const verifyWitness = mode === "--verify-packaged-witness" || verifyRecovery || verifyLifetime;
 const verifyColdRelease = mode === "--verify-cold-release" || verifyWitness;
 const verifyAdmission = mode === "--verify-host-admission" || verifyColdRelease;
 assert.ok(
@@ -122,15 +123,18 @@ function launch(
   {
     selectedPowerShellDigest = powershellDigest,
     dotnetDiagnostics = "0",
-    witnessRoot = verifyWitness ? witnessFixture : null,
+    packagePath = bundle,
+    manifestDigest = digest,
+    fixtureRoot = fixture,
+    witnessRoot = verifyWitness ? witnessPathFor(fixtureRoot) : null,
   } = {},
 ) {
   const child = spawn(
     ps,
     [
-      ...argumentsFor(bundle),
+      ...argumentsFor(packagePath, manifestDigest),
       "-FixtureRoot",
-      fixture,
+      fixtureRoot,
       ...(witnessRoot ? ["-FixtureWitnessRoot", witnessRoot] : []),
       "-NodePath",
       node,
@@ -203,6 +207,12 @@ function launch(
     send,
     close,
     waitForExit,
+    async stopLauncherOnly() {
+      assert.equal(child.exitCode, null);
+      assert.equal(child.signalCode, null);
+      assert.ok(child.kill("SIGKILL"));
+      assert.notEqual(await waitForExit(), 0);
+    },
     reported: (event) => frames.some((item) => item.event === event),
   };
 }
@@ -460,7 +470,80 @@ function Get-NativeJournalLocalDumpView([bool]$Use64BitView, [string[]]$Images) 
   }
 }
 
-try {
+function fixtureProcessAlive(pid) {
+  assert.ok(Number.isInteger(pid) && pid > 0);
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error.code === "ESRCH") return false;
+    throw error;
+  }
+}
+
+async function waitForFixtureTreeExit(pids, timeoutMs) {
+  const end = performance.now() + timeoutMs;
+  while (pids.some(fixtureProcessAlive)) {
+    assert.ok(performance.now() < end, "Disposable worker survived launcher exit");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+async function assertJobStopsUncooperativeFixtureTree() {
+  const control = join(out, "dev11-native-host-fixture-" + randomUUID().replaceAll("-", ""));
+  const manifest = JSON.parse(await readFile(join(bundle, "manifest.json"), "utf8"));
+  // Neither process can handle pipe EOF while this bounded synthetic wait runs.
+  const script = String.raw`
+    import { spawn } from "node:child_process";
+    import { once } from "node:events";
+    import { createRequire } from "node:module";
+    import { createInterface } from "node:readline";
+    createRequire(import.meta.url)("./journal-wer.node");
+    const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+    const input = lines[Symbol.asyncIterator]();
+    process.stdout.write("winesnap-native-wer-ready-v1\n");
+    if ((await input.next()).value !== '{"probe":"launcher-loss"}') throw new Error("fixture only");
+    lines.close();
+    const worker = spawn(process.execPath, ["--eval",
+      "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,24000)"],
+      { windowsHide: true, stdio: "ignore" });
+    await once(worker, "spawn");
+    worker.unref();
+    await new Promise((resolve) => process.stdout.write(JSON.stringify({ event: "blocked",
+      host: process.pid, worker: worker.pid, at: Date.now() }) + "\n", resolve));
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,24000);
+    process.stdin.destroy();
+  `;
+  manifest.files.find(({ path }) => path === "host.mjs").sha256 = sha(script);
+  const serialized = JSON.stringify(manifest);
+  let probe;
+  let pids = [];
+  try {
+    prepareHostGuardControl(control);
+    await writeFile(join(clone, "host.mjs"), script);
+    await writeFile(join(clone, "manifest.json"), serialized);
+    probe = launch(
+      { probe: "launcher-loss" },
+      { packagePath: clone, manifestDigest: sha(serialized), fixtureRoot: control },
+    );
+    const blocked = await probe.next((frame) => frame.event === "blocked");
+    pids = [blocked.host, blocked.worker];
+    assert.ok(Number.isInteger(blocked.at) && Math.abs(Date.now() - blocked.at) < 3000);
+    assert.notEqual(pids[0], pids[1]);
+    assert.ok(pids.every(fixtureProcessAlive));
+    await Promise.all([probe.stopLauncherOnly(), waitForFixtureTreeExit(pids, 5000)]);
+    assert.deepEqual(await readdir(join(control, "store")), []);
+    assert.deepEqual(await readdir(join(witnessPathFor(control), "key")), []);
+  } finally {
+    await probe?.close();
+    await waitForFixtureTreeExit(pids, 25_000);
+    for (const file of ["host.mjs", "manifest.json"])
+      await writeFile(join(clone, file), await readFile(join(bundle, file)));
+    await cleanupHostGuardControl(control, ["session.lock"]);
+  }
+}
+
+async function rehearse() {
   assert.equal(verify(bundle).verified, true);
   const packageVersion = JSON.parse(await readFile(join(bundle, "manifest.json"), "utf8")).version;
   assert.equal(packageVersion === 6, verifyWitness);
@@ -471,13 +554,24 @@ try {
     ["lib/owned-native-journal-copy-scope.ps1", "scripts/lib/owned-native-journal-copy-scope.ps1"],
     ["run-owned-native-journal-archive.ps1", "scripts/run-owned-native-journal-archive.ps1"],
   ]);
-  for (const [file, path] of source) {
-    const bytes = execFileSync("git.exe", ["cat-file", "blob", `${revision}:${path}`], {
+  const gitSource = (path) =>
+    execFileSync("git.exe", ["cat-file", "blob", `${revision}:${path}`], {
       cwd: root,
       timeout: 12_000,
       windowsHide: true,
     });
-    assert.equal(sha(await readFile(join(bundle, file))), sha(bytes));
+  for (const [file, path] of source)
+    assert.equal(sha(await readFile(join(bundle, file))), sha(gitSource(path)));
+  if (verifyLifetime) {
+    for (const path of [
+      "scripts/run-owned-native-journal-host.ps1",
+      "scripts/lib/owned-windows-runtime.ps1",
+    ])
+      assert.equal(
+        sha((await readFile(join(root, path), "utf8")).replaceAll("\r\n", "\n")),
+        sha(gitSource(path).toString().replaceAll("\r\n", "\n")),
+      );
+    report.rehearsedExactCheckoutLauncherAndJobSource = true;
   }
   native("$null=New-OwnedJournalDirectory $env:WSJ_PATH", clone);
   native("$null=New-OwnedJournalDirectory $env:WSJ_PATH", join(clone, "lib"));
@@ -496,6 +590,12 @@ try {
   report.nativeWerBinaryTamperingRefused = true;
   await assertWerReadbackBeforePrivateInput();
   report.unrestrictedNativeHostRefusedBeforeFrame = true;
+  if (verifyLifetime) {
+    report.phase = "verify_job_against_uncooperative_worker_tree";
+    console.log("DEV11 " + report.phase);
+    await assertJobStopsUncooperativeFixtureTree();
+    report.launcherLossStoppedUncooperativeHostAndWorker = true;
+  }
   await assertCopyScopeBeforeSession();
   report.unverifiedCloudCopyScopeRefusedBeforeSession = true;
   await assertLocalDumpScopeBeforeSession();
@@ -742,6 +842,49 @@ try {
     reading,
   });
   assert.equal(added.status, 200);
+  if (verifyLifetime) {
+    report.phase = "terminate_only_disposable_launcher_with_active_journal";
+    console.log("DEV11 " + report.phase);
+    const fixtureReadings = (value) => value.state.readings.map((item) => item.reading);
+    assert.deepEqual(fixtureReadings(await added.json()), [reading]);
+    await host.stopLauncherOnly();
+    host = undefined;
+    await assert.rejects(
+      () => read(),
+      (error) => error.cause?.code === "ECONNREFUSED",
+    );
+    report.launcherLossClosedActiveFixtureListener = true;
+    report.phase = "verify_held_reopen_after_launcher_loss";
+    console.log("DEV11 " + report.phase);
+    host = launch({ ...options, initialize: false });
+    ({ port } = await host.next((message) => message.event === "ready"));
+    await checkedMaintenance();
+    const paused = await read();
+    assert.equal(paused.status, 200);
+    const hidden = await paused.json();
+    assert.equal(hidden.maintenancePaused, true);
+    assert.deepEqual(fixtureReadings(hidden), []);
+    const blockedExport = await call(port, "export", token, {
+      action: "export",
+      goalRevision: hidden.state.goalChoice.revision,
+      readingsRevision: hidden.state.readingsChoice.revision,
+    });
+    assert.equal(blockedExport.status, 403);
+    assert.equal(await blockedExport.text(), "");
+    host.send("fixture-resume");
+    await host.next((message) => message.event === "fixture-resume");
+    const beforeTick = await read();
+    assert.equal(beforeTick.status, 200);
+    assert.equal((await beforeTick.json()).maintenancePaused, true);
+    await checkedMaintenance();
+    const recovered = await read();
+    assert.equal(recovered.status, 200);
+    assert.deepEqual(fixtureReadings(await recovered.json()), [reading]);
+    assert.equal(await host.close(), 0);
+    host = undefined;
+    report.launcherLossReopenedHeldUntilWitnessAndFreshTick = true;
+    return;
+  }
   report.phase = "archive_and_export_witnessed_reading";
   await host.next((m) => m.event === "maintenance" && m.archiveWritten);
   const names = await readdir(join(fixture, "vault", "archives"));
@@ -1145,6 +1288,10 @@ try {
     host = undefined;
     report.retiredOwnerExpiredArchiveAfterOrdinaryReceiptAgedOut = true;
   }
+}
+
+try {
+  await rehearse();
   report.completed = true;
   report.phase = "complete";
 } catch (error) {

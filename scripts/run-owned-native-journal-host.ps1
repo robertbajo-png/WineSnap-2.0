@@ -16,6 +16,7 @@ $protectedFiles = @('dev11-native-erasure.sql','host.mjs','journal-wer.node','li
 $copyCheckedFiles = @('dev11-native-erasure.sql','host.mjs','journal-wer.node','lib/owned-native-journal-copy-scope.ps1','lib/owned-native-journal-wer.ps1','lib/owned-private-journal-vault.ps1','run-owned-native-journal-archive.ps1')
 $handles = [Collections.Generic.List[IO.FileStream]]::new()
 $child = $null
+$job = $null
 function Lock-HostFile([string]$Path, [int]$Limit) {
   $safe = Assert-OwnedJournalPrivate $Path $false
   $stream = [IO.File]::Open($safe, 'Open', 'Read', 'Read')
@@ -47,6 +48,20 @@ function Lock-HostSession([string]$Directory) {
   if ([IO.File]::Exists($entry)) { $null = Assert-OwnedJournalPrivate $entry $false }
   $handles.Add([IO.File]::Open($entry,'OpenOrCreate','ReadWrite','None'))
   $null = Assert-OwnedJournalPrivate $entry $false
+}
+
+function New-JournalHostProcessJob {
+  # Reuse the trusted checkout's job definition without loading the installed helper.
+  $path = Assert-OwnedJournalPath (Join-Path $PSScriptRoot 'lib/owned-windows-runtime.ps1')
+  $tokens = $null; $errors = $null
+  $ast = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
+  if ($errors.Count) { throw 'Journal job helper source did not parse.' }
+  $functions = @($ast.FindAll({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Initialize-OwnedProcessJob'},$true))
+  if ($functions.Count -ne 1) { throw 'Unexpected journal job helper.' }
+  $strings = @($functions[0].Body.FindAll({param($n)$n -is [Management.Automation.Language.StringConstantExpressionAst] -and $n.StringConstantType -eq 'SingleQuotedHereString'},$true))
+  if ($strings.Count -ne 1) { throw 'Unexpected journal job helper source.' }
+  Add-Type -TypeDefinition $strings[0].Value
+  return [WineSnapOwned.ProcessJob]::new()
 }
 
 try {
@@ -128,14 +143,16 @@ try {
   if ($witness) { $start.Environment['WINESNAP_NATIVE_HOST_WITNESS_ROOT'] = $witness }
   $start.Environment['WINESNAP_NATIVE_HOST_POWERSHELL'] = $powershell
   $start.ArgumentList.Add((Join-Path $package 'host.mjs'))
+  $job = New-JournalHostProcessJob
   $child = [Diagnostics.Process]::Start($start)
+  $job.Assign($child.Handle)
   $null = $child.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
   $ready = $child.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(15)).GetAwaiter().GetResult()
   if ($ready -cne 'winesnap-native-wer-ready-v1' -or (Get-NativeJournalWerState $child) -cne 'no_heap') {
     $child.StandardInput.Close()
     throw 'The journal host did not verify its WER heap policy.'
   }
-  # The pinned host produces no more stdout until this first private frame arrives.
+  # Only forward private input after containment and WER readback both succeed.
   $inputCopy = [Console]::OpenStandardInput().CopyToAsync($child.StandardInput.BaseStream)
   $outputCopy = $child.StandardOutput.BaseStream.CopyToAsync([Console]::OpenStandardOutput())
   $inputOpen = $true
@@ -147,9 +164,14 @@ try {
   exit $child.ExitCode
 } catch { exit 1 }
 finally {
-  if ($child) {
-    if (-not $child.HasExited) { $child.Kill($true); $null = $child.WaitForExit(5000) }
-    $child.Dispose()
+  if ($job) { $job.Dispose() }
+  try {
+    if ($child -and -not $child.WaitForExit(200)) {
+      $child.Kill($true)
+      $null = $child.WaitForExit(5000)
+    }
+  } finally {
+    if ($child) { $child.Dispose() }
+    foreach ($handle in $handles) { $handle.Dispose() }
   }
-  foreach ($handle in $handles) { $handle.Dispose() }
 }
