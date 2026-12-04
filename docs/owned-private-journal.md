@@ -2608,7 +2608,9 @@ The installer checks a clean, reviewed checkout, the exact predecessor web
 image, the 42-migration ledger, the current non-web containers, a paused
 connector, and a freshly restored encrypted archive matched to its bytes,
 installation and predecessor. Both backup/restore reports must affirm
-exclusion of the private schemas. It builds the pinned web revision with
+exclusion of the private schemas. The restore must also report verified
+absence of its temporary resources; an older report without this check
+does not qualify. It builds the pinned web revision with
 the existing owned profile and a forced-off browser flag. Both revisions
 below use only the maintenance-guarded journal database calls.
 
@@ -2646,6 +2648,24 @@ container or catalog is never silently replaced. After real use, disable
 access first and prefer a forward repair with independent control intact.
 Loss of that control is a fail-closed case, not authorization to recover
 contents anyway.
+
+#### Positive Proof of Restore Cleanup
+
+After scoped removal, the Windows restore wrapper requires Docker to
+reply successfully that no container (including stopped ones) or network
+matches the restore invocation's reserved names or its run label. An
+inventory error or a remaining resource prevents the wrapper from
+reporting a completed restore. The DEV-11 installer also rejects an
+older report without `cleanupInventoryVerified: true`, even when its
+ordinary backup, restore and file digest otherwise match.
+
+`scripts/check-owned-restore-inventory.ps1` verified a simulated Docker
+outage and exercised the actual Docker inventory with a stopped container,
+an expected network name and a renamed network with the run label. It
+removed only its own fixtures and then verified absence. The check did
+not open an installed backup, start a service or copy any account data.
+It does not verify physical erasure, off-device copies or the host's
+separate storage and crash protections.
 
 ### Installed Dormant Checkpoint
 

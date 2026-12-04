@@ -69,6 +69,7 @@ function evidence() {
         checkedAt: "2026-11-28T12:04:00Z",
         archiveVersion: 2,
         cleanupCompleted: true,
+        cleanupInventoryVerified: true,
         isolatedOwnedRestoreVerified: true,
         runningInstallationStopped: false,
         sourceDatabaseConnected: false,
@@ -137,6 +138,17 @@ describe("dormant journal delivery safety", () => {
     current.reports.backup.backupWebImage = journalExportPriorWebImage;
     expect(() => requireJournalRecovery(current, archive, refresh, now)).not.toThrow();
   });
+
+  it.each([undefined, false, "true"])(
+    "requires positive Docker inventory proof after isolated recovery (%s)",
+    (verified) => {
+      const current = evidence();
+      current.reports.restore.cleanupInventoryVerified = verified;
+      expect(() => requireJournalRecovery(current, archive, binding, now)).toThrow(
+        "cleanup inventory is not verified",
+      );
+    },
+  );
 
   it("does not silently adopt a manually created or partially removed schema", () => {
     const absent = { schemas: 0, roleExists: false, bridgeExists: false, triggerCount: 0 };

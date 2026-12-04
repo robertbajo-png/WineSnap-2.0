@@ -196,6 +196,10 @@ describe("owned backup recovery scope and validation", () => {
     expect(wrapper).toContain("$start.Environment.Clear()");
     expect(wrapper).not.toMatch(/prune|Set-Content.*\.sql/);
     expect(wrapper).toContain("owned-backup-rehearsal|$id|$prefix");
+    expect(wrapper).toContain("Test-OwnedRestoreInventoryEmpty -Run $id");
+    expect(wrapper).toContain(
+      "$report.cleanupCompleted=$clean -and $report.cleanupInventoryVerified",
+    );
   });
 });
 

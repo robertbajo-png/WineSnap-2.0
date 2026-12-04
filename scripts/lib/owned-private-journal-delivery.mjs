@@ -75,6 +75,11 @@ export function requireJournalRecovery(observation, backup, evidence, now = Date
   requireMealPhotoRecovery(observation, backup, evidence, now);
   assert.equal(observation.reports.backup.backupIncludesPrivateJournal, false);
   assert.equal(observation.reports.restore.ordinaryJournalExclusionVerified, true);
+  assert.equal(
+    observation.reports.restore.cleanupInventoryVerified,
+    true,
+    "Isolated restore cleanup inventory is not verified",
+  );
 }
 
 // No account IDs or journal content are returned.

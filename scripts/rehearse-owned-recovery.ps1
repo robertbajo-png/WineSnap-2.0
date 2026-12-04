@@ -3,13 +3,14 @@ $ErrorActionPreference='Stop'
 if(-not $IsWindows){throw 'PowerShell 7 on Windows is required.'}
 $root=Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'lib/owned-windows-runtime.ps1')
+. (Join-Path $PSScriptRoot 'lib/owned-restore-inventory.ps1')
 $directory=Get-OwnedRuntimeDirectory
 $backups=Join-Path $directory 'backups'
 $docker=Join-Path $env:LOCALAPPDATA 'Programs/DockerDesktop/resources/bin/docker.exe'
 $node=Join-Path $HOME '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node.exe'
 $id=[guid]::NewGuid().ToString('N').Substring(0,16)
 $prefix="winesnap-owned-restore-$id"
-$report=[ordered]@{project='winesnap-owned-local';completed=$false;productionTouched=$false;hostedTestTouched=$false;cleanupCompleted=$false;portableRecoveryVerified=$false}
+$report=[ordered]@{project='winesnap-owned-local';completed=$false;productionTouched=$false;hostedTestTouched=$false;cleanupCompleted=$false;cleanupInventoryVerified=$false;portableRecoveryVerified=$false}
 $plain=$null;$process=$null;$phase='private_archive'
 $operationLock=$null
 $acquired=$false
@@ -91,8 +92,17 @@ try {
         if($LASTEXITCODE -ne 0){$clean=$false}
       }else{$clean=$false}
     }
-    $report.cleanupCompleted=$clean
-    if(-not $clean){$report.completed=$false}
+    $report.cleanupInventoryVerified=Test-OwnedRestoreInventoryEmpty -Run $id -ListDocker {
+      param([string[]]$Arguments)
+      $rows=& $docker --host npipe:////./pipe/dockerDesktopLinuxEngine @Arguments 2>$null
+      if($LASTEXITCODE -ne 0){throw 'Restore inventory unavailable.'}
+      $rows
+    }
+    $report.cleanupCompleted=$clean -and $report.cleanupInventoryVerified
+    if(-not $report.cleanupCompleted){
+      $report.completed=$false
+      if(-not $report.failure){$report.failure='owned_restore_cleanup_not_verified'}
+    }
     $report.checkedAt=[DateTime]::UtcNow.ToString('o')
     $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $directory 'restore-status.json') -Encoding utf8
   }

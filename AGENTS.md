@@ -1087,7 +1087,10 @@ latest compatible encrypted archive, or `-BackupFile` with an exact archive
 basename. It must never restore over the installed stack, expose ports, mount
 permanent data, load provider keys or replay migrations. All clone resources
 must match the random invocation's `owned-backup-rehearsal` labels and are
-removed afterward. This is not portable/off-device or production recovery.
+removed afterward. Final inventory must confirm no matching containers or
+network by name or invocation label. DEV-11 rejects reports without a positive
+`cleanupInventoryVerified` result. This is not portable/off-device or
+production recovery.
 
 `node scripts/check-owned-operations.mjs` is a manual, read-only Windows check of
 supervisor health, maintenance, bounded status reports and retained archive names.
