@@ -48,7 +48,7 @@ const revision = randomUUID();
 const hour = 3_600_000;
 let now = Date.now() - hour;
 let store: WindowsJournalStore | undefined;
-let attestation: () => boolean = () => false;
+let attestation: (authority: string) => boolean = () => false;
 let created = false;
 const report: Record<string, unknown> = { synthetic: true, phase: "setup" };
 
@@ -215,13 +215,15 @@ try {
     installation,
     owner,
     currentStore: () => store,
-    verifyCurrentControl: () => attestation(),
+    verifyCurrentControl: (authority) => attestation(authority),
   });
   const [expired] = await readdir(archiveDir);
   assert.ok(expired);
   report.phase = "retire_without_store";
   store = open(true);
-  attestation = () => true;
+  const emptyAnchor = store.prepareArchiveRestore(owner);
+  assert.ok(emptyAnchor);
+  attestation = (authority) => authority === emptyAnchor.authority;
   assert.equal((await archives.restore(expired)).completed, false);
   store.close();
   store = undefined;
@@ -315,13 +317,36 @@ try {
 
   report.phase = "selective_recovery";
   assert.equal((await archives.restore(archive)).completed, false);
+  store.setHold(true);
+  const beforeLoss = store.prepareArchiveRestore(owner);
+  assert.ok(beforeLoss);
   loseContent();
+  const reopened = store.prepareArchiveRestore(owner);
+  assert.ok(reopened);
+  assert.equal(reopened.authority, beforeLoss.authority);
+  assert.notEqual(reopened.stamp, beforeLoss.stamp);
   assert.equal((await archives.restore(archive)).completed, false);
   let checks = 0;
-  attestation = () => ++checks === 1;
+  attestation = (authority) => authority === beforeLoss.authority && ++checks === 1;
   assert.equal((await archives.restore(archive)).completed, false);
   assert.equal(checks, 2);
-  attestation = () => true; // This fixture removed only the content slot; the permit slot stayed current.
+  checks = 0;
+  attestation = (authority) => {
+    if (authority !== beforeLoss.authority || !store) return false;
+    if (++checks === 2) {
+      store.setHold(false);
+      store.setHold(true);
+    }
+    return true;
+  };
+  assert.equal((await archives.restore(archive)).completed, false);
+  assert.equal(checks, 2);
+  const heldAgain = store.prepareArchiveRestore(owner);
+  assert.ok(heldAgain);
+  assert.equal(heldAgain.authority, beforeLoss.authority);
+  assert.notEqual(heldAgain.stamp, reopened.stamp);
+  report.staleRestoreRefusedDespiteUnchangedDurableAuthority = true;
+  attestation = (authority) => authority === beforeLoss.authority;
   assert.deepEqual(await archives.restore(archive), { completed: true, goals: 1, readings: 1 });
   assert.deepEqual(await archives.restore(archive), { completed: true, goals: 0, readings: 0 });
   assert.equal(command().maintenancePaused, true);
@@ -335,6 +360,11 @@ try {
     feature: "readings",
     revision: command().state.readingsChoice.revision,
   });
+  assert.equal((await archives.restore(archive)).completed, false);
+  const afterWithdrawal = store.prepareArchiveRestore(owner);
+  assert.ok(afterWithdrawal);
+  assert.notEqual(afterWithdrawal.authority, beforeLoss.authority);
+  attestation = (authority) => authority === afterWithdrawal.authority;
   assert.deepEqual(await archives.restore(archive), { completed: true, goals: 0, readings: 0 });
   assert.ok(store.holdErasure(owner));
   assert.equal((await archives.restore(archive)).completed, false);
@@ -344,6 +374,10 @@ try {
 } catch (error) {
   report.completed = false;
   report.errorKind = error instanceof Error ? error.name : "unknown";
+  if (error instanceof Error)
+    report.checkLine = Number(
+      /check-isolated-native-archive\.ts:(\d+)/.exec(error.stack ?? "")?.[1] ?? 0,
+    );
 } finally {
   report.cleaned = await cleanup().then(
     () => true,

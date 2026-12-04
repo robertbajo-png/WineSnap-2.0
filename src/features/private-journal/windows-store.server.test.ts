@@ -291,6 +291,7 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
     expect(f.store.passMaintenance(lease)).toBe(true);
 
     const checkpoint = f.checkpoint();
+    let withdrawnAuthority: string | undefined;
     try {
       const withdrawn = success(f.store, f.owner, {
         action: "disable",
@@ -298,6 +299,9 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
         revision: original.state.readingsChoice.revision,
       }).state;
       expect(withdrawn.readingsChoice.enabled).toBe(false);
+      const current = f.store.prepareArchiveRestore(f.owner);
+      assert.ok(current);
+      withdrawnAuthority = current.authority;
       f.advance(hour);
       f.reopenCheckpoint(checkpoint);
     } finally {
@@ -316,7 +320,9 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
         readingsRevision: reopened.state.readingsChoice.revision,
       }).status,
     ).toBe(403);
-    expect(f.store.restore(f.owner, oldArchive, "unknown")).toBeUndefined();
+    assert.ok(withdrawnAuthority);
+    expect(f.store.prepareArchiveRestore(f.owner)?.authority).not.toBe(withdrawnAuthority);
+    expect(f.store.restore(f.owner, oldArchive, undefined)).toBeUndefined();
     const heldLease = f.store.beginMaintenance()!;
     expect(f.store.capture(f.owner, heldLease)).toBeUndefined();
     expect(f.store.pruneMaintenance(heldLease)).toBe(0);
@@ -367,24 +373,26 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
       reading: { ...edited.reading, value: "1.005" },
     });
     f.advance(2 * hour);
+    f.store.setHold(true);
+    const beforeLoss = f.store.prepareArchiveRestore(f.owner);
+    assert.ok(beforeLoss);
     f.loseContent();
-    expect(f.store.restore(f.owner, archive, "unknown")).toBeUndefined();
-    expect(f.store.restore(f.peer, archive, "verified-current-control")).toBeUndefined();
+    const reopened = f.store.prepareArchiveRestore(f.owner);
+    assert.ok(reopened);
+    expect(reopened.authority).toBe(beforeLoss.authority);
+    expect(reopened.stamp).not.toBe(beforeLoss.stamp);
+    expect(f.store.prepareArchiveRestore(f.peer)).toBeUndefined();
+    expect(f.store.restore(f.owner, archive, undefined)).toBeUndefined();
+    expect(f.store.restore(f.peer, archive, reopened)).toBeUndefined();
+    expect(f.store.restore(f.owner, archive, beforeLoss)).toBeUndefined();
+    expect(f.store.restore(f.owner, archive, { ...reopened })).toBeUndefined();
     expect(
-      f.store.restore(
-        f.owner,
-        { ...archive, installation: randomUUID() },
-        "verified-current-control",
-      ),
+      f.store.restore(f.owner, { ...archive, installation: randomUUID() }, reopened),
     ).toBeUndefined();
-    expect(f.store.restore(f.owner, archive, "verified-current-control")).toEqual({
-      goals: 1,
-      readings: 1,
-    });
-    expect(f.store.restore(f.owner, archive, "verified-current-control")).toEqual({
-      goals: 0,
-      readings: 0,
-    });
+    expect(f.store.restore(f.owner, archive, reopened)).toBeUndefined();
+    const restore = () => f.store.restore(f.owner, archive, f.store.prepareArchiveRestore(f.owner));
+    expect(restore()).toEqual({ goals: 1, readings: 1 });
+    expect(restore()).toEqual({ goals: 0, readings: 0 });
     f.store.setHold(false);
     health(f.store);
     expect(success(f.store, f.owner).state.readings).toEqual([valid]);
@@ -395,12 +403,9 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
       feature: "readings",
       revision: paused.readingsChoice.revision,
     });
-    expect(f.store.restore(f.owner, archive, "verified-current-control")).toEqual({
-      goals: 0,
-      readings: 0,
-    });
+    expect(restore()).toEqual({ goals: 0, readings: 0 });
     f.advance(7 * 24 * hour);
-    expect(f.store.restore(f.owner, archive, "verified-current-control")).toBeUndefined();
+    expect(restore()).toBeUndefined();
   });
 
   it("holds before queuing and requires a durable purge before acknowledging Auth deletion", async () => {
@@ -472,7 +477,7 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
     expect(old.noticeVersion).toBe(1);
 
     f.reopen(2);
-    expect(f.store.restore(f.owner, old, "verified-current-control")).toBeUndefined();
+    expect(f.store.restore(f.owner, old, f.store.prepareArchiveRestore(f.owner))).toBeUndefined();
     f.store.setHold(false);
     health(f.store);
     const { state: redacted } = success(f.store, f.owner);

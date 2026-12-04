@@ -36,8 +36,8 @@ type ArchiveOptions = {
   installation: string;
   owner: string;
   currentStore: () => WindowsJournalStore | undefined;
-  // Supplied by the trusted operator: both active owner and continuity of the current permits.
-  verifyCurrentControl: () => boolean | Promise<boolean>;
+  // Compare with independent trusted evidence of the active owner and current permits.
+  verifyCurrentControl: (authorityDigest: string) => boolean | Promise<boolean>;
 };
 
 function archivePipe(powershell: string, worker: string) {
@@ -189,15 +189,18 @@ export function createWindowsJournalArchive({
       let plaintext: Buffer | undefined;
       try {
         const store = currentStore();
-        if (!store?.canRestore(owner) || (await verifyCurrentControl()) !== true) return refused;
+        if (!store) return refused;
+        const anchor = store.prepareArchiveRestore(owner);
+        if (!anchor || (await verifyCurrentControl(anchor.authority)) !== true) return refused;
         const frame = await exchange({ ...binding, action: "read", archive }, () => true);
         plaintext = Buffer.from(recovery.parse(frame).bytes, "base64");
         if (!plaintext.length || plaintext.length > payloadLimit) return refused;
-        if ((await verifyCurrentControl()) !== true || currentStore() !== store) return refused;
+        if ((await verifyCurrentControl(anchor.authority)) !== true || currentStore() !== store)
+          return refused;
         const source: unknown = JSON.parse(
           new TextDecoder("utf-8", { fatal: true }).decode(plaintext),
         );
-        const result = store.restore(owner, source, "verified-current-control");
+        const result = store.restore(owner, source, anchor);
         return result ? { completed: true as const, ...result } : refused;
       } catch {
         return refused;

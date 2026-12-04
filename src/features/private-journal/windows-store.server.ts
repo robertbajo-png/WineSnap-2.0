@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -58,6 +58,7 @@ type Control = z.infer<typeof controlSchema>;
 type Content = z.infer<typeof contentSchema>;
 type State = { control: Control; content: Content };
 type Slot = "control" | "content";
+type RestoreAnchor = Readonly<{ stamp: string; authority: string }>;
 type CommandResult =
   | {
       status: 200;
@@ -219,9 +220,29 @@ export function openWindowsJournalStore({
   let closed = false;
   let scopeLost = false;
   let boundFiles: ReturnType<typeof nativeIdentity>[] = [];
+  const restoreAnchors = new WeakSet<RestoreAnchor>();
   const clock = () => expires.parse(now());
   const aad = (slot: Slot) =>
     Buffer.from(`winesnap-native-journal:1:${installation}:${owner}:${slot}`);
+
+  function restoreAuthority(control: Control) {
+    // The durable authority can survive loss of content and a verified held reopen.
+    return createHash("sha256")
+      .update("winesnap-native-journal-restore-authority-v1\n")
+      .update(
+        JSON.stringify([
+          installation,
+          owner,
+          noticeVersion,
+          control.goal,
+          control.goalSaved,
+          control.readings,
+          control.permits,
+          control.erasure,
+        ]),
+      )
+      .digest("hex");
+  }
 
   function write(slot: Slot, value: unknown) {
     const iv = randomBytes(12);
@@ -541,13 +562,17 @@ export function openWindowsJournalStore({
         });
       });
     },
-    canRestore(actor: string) {
-      if (actor !== owner) return false;
+    prepareArchiveRestore(actor: string): RestoreAnchor | undefined {
+      if (actor !== owner) return;
       assertOpenScope();
-      return restoreHeld(readControl());
+      const control = readControl();
+      if (!restoreHeld(control)) return;
+      const anchor = Object.freeze({ stamp: control.stamp, authority: restoreAuthority(control) });
+      restoreAnchors.add(anchor);
+      return anchor;
     },
-    restore(actor: string, source: unknown, continuity: "verified-current-control" | "unknown") {
-      if (actor !== owner || continuity !== "verified-current-control") return;
+    restore(actor: string, source: unknown, anchor: RestoreAnchor | undefined) {
+      if (actor !== owner || !anchor || !restoreAnchors.delete(anchor)) return;
       const archive = archiveSchema.safeParse(source);
       if (
         !archive.success ||
@@ -558,11 +583,19 @@ export function openWindowsJournalStore({
       )
         return;
       return transaction(() => {
-        const state = load(true);
-        const { control, content } = state;
+        const control = readControl();
         const at = clock();
         const captured = Date.parse(archive.data.capturedAt);
-        if (!restoreHeld(control) || captured > at || captured <= at - 7 * 24 * hour) return;
+        if (
+          !restoreHeld(control) ||
+          control.stamp !== anchor.stamp ||
+          restoreAuthority(control) !== anchor.authority ||
+          captured > at ||
+          captured <= at - 7 * 24 * hour
+        )
+          return;
+        const state = load(true, control);
+        const { content } = state;
         prune(state, at);
         const incoming = archive.data.state;
         let goals = 0;

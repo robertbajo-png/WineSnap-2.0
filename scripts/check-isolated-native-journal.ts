@@ -666,7 +666,7 @@ try {
   const archiveNames = await readdir(join(archiveRoot, "archives"));
   assert.equal(archiveNames.length, 1);
   store.setHold(true);
-  assert.equal(store.canRestore(owner.id), true);
+  assert.ok(store.prepareArchiveRestore(owner.id));
   assert.deepEqual(await archive.restore(archiveNames[0]), { completed: false });
   report.unknownControlContinuityRefusedRestore = true;
   store.setHold(false);
