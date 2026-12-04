@@ -20,9 +20,12 @@ import {
 import { nativeJournalUnboundQuery } from "./lib/owned-native-journal-dormant.mjs";
 
 assert.equal(process.platform, "win32");
-const [revision, digest] = process.argv.slice(2);
+const [revision, digest, mode] = process.argv.slice(2);
+const verifyAdmission = mode === "--verify-host-admission";
 assert.ok(
-  process.argv.length === 4 && /^[a-f0-9]{40}$/.test(revision) && /^[a-f0-9]{64}$/.test(digest),
+  (process.argv.length === 4 || (process.argv.length === 5 && verifyAdmission)) &&
+    /^[a-f0-9]{40}$/.test(revision) &&
+    /^[a-f0-9]{64}$/.test(digest),
 );
 const root = await realpath(fileURLToPath(new URL("../", import.meta.url)));
 const out = await realpath(join(root, "dist"));
@@ -554,6 +557,41 @@ try {
     assert.deepEqual(await readdir(join(fixture, "store")), []);
   }
   report.wrongPowerShellOrDiagnosticsRefusedBeforeOpeningStore = true;
+  if (verifyAdmission) {
+    report.phase = "verify_owner_before_store_initialization";
+    const refusedBeforeStore = async () => {
+      assert.equal(await launch(options).close(), 1);
+      assert.deepEqual(await readdir(join(fixture, "store")), []);
+      assert.ok(!(await readdir(fixture)).includes("session.lock"));
+    };
+    // Keep the correct SQL binding, but present only user-writable metadata.
+    await sql(`UPDATE auth.users
+      SET raw_app_meta_data=raw_app_meta_data - 'winesnap_dev11_fixture',
+        raw_user_meta_data=pg_catalog.jsonb_build_object('winesnap_dev11_fixture','${run}')
+      WHERE id='${owner.id}';`);
+    try {
+      await refusedBeforeStore();
+      report.userMarkedOwnerRefusedBeforeStoreOpened = true;
+    } finally {
+      await sql(`UPDATE auth.users
+        SET raw_app_meta_data=raw_app_meta_data || pg_catalog.jsonb_build_object('winesnap_dev11_fixture','${run}'),
+          raw_user_meta_data=raw_user_meta_data - 'winesnap_dev11_fixture'
+        WHERE id='${owner.id}';`);
+    }
+    report.phase = "refuse_initialization_during_pending_erasure";
+    await sql(`INSERT INTO winesnap_native_erasure.pending(owner,operation)
+      VALUES ('${owner.id}','${randomUUID()}');`);
+    try {
+      await refusedBeforeStore();
+      report.partialErasureFenceRefusedBeforeStoreOpened = true;
+      await sql(`INSERT INTO public.privacy_erasure_receipts(user_id) VALUES ('${owner.id}');`);
+      await refusedBeforeStore();
+      report.pendingErasureRefusedFreshStore = true;
+    } finally {
+      await sql(`DELETE FROM public.privacy_erasure_receipts WHERE user_id='${owner.id}';
+        DELETE FROM winesnap_native_erasure.pending WHERE owner='${owner.id}';`);
+    }
+  }
   report.phase = "scheduled_archive";
   if (scopedAccess) {
     const wrongOwner = launch({ ...options, owner: peer.id });
@@ -745,17 +783,52 @@ try {
   await sql(
     "ALTER FUNCTION winesnap_native_erasure.fixture_purge_unavailable(uuid,uuid,uuid) RENAME TO purge_confirmed;",
   );
+  if (verifyAdmission) {
+    report.phase = "refuse_mismatched_local_erasure_operation";
+    const expected = await sql(
+      `SELECT operation FROM winesnap_native_erasure.pending WHERE owner='${owner.id}';`,
+    );
+    assert.match(expected, /^[a-f0-9-]{36}$/);
+    await sql(`UPDATE winesnap_native_erasure.pending SET operation='${randomUUID()}'
+      WHERE owner='${owner.id}';`);
+    try {
+      assert.equal(await launch({ ...options, initialize: false }).close(), 1);
+      assert.equal(await claim(), "f");
+      report.mismatchedErasureOperationRefusedBeforeService = true;
+    } finally {
+      await sql(`UPDATE winesnap_native_erasure.pending SET operation='${expected}'
+        WHERE owner='${owner.id}';`);
+    }
+  }
   host = launch({ ...options, initialize: false });
   const restartedPort = (await host.next((m) => m.event === "ready")).port;
   await host.next((m) => m.event === "maintenance" && m.erasureReady);
   assert.equal(await claim(), "t");
   assert.equal((await call(restartedPort, "journal", token, { action: "read" })).status, 401);
+  if (verifyAdmission) {
+    const status = await call(restartedPort, "account-erasure", token, {
+      action: "check_delete_account",
+    });
+    assert.equal(status.status, 200);
+    assert.deepEqual(await status.json(), { complete: false, queued: true });
+  }
   assert.ok([200, 204].includes((await backend.removeAccount(owner.id)).status));
   assert.equal(await sql(`SELECT count(*) FROM public.wines WHERE user_id='${peer.id}';`), "1");
   assert.deepEqual(await readdir(join(fixture, "vault", "archives")), names);
   assert.equal(await host.close(), 0);
   host = undefined;
   report.scheduledErasureRetryAfterReopen = true;
+  if (verifyAdmission) {
+    report.phase = "restart_after_fixture_auth_removed";
+    host = launch({ ...options, initialize: false });
+    const closedAccountPort = (await host.next((m) => m.event === "ready")).port;
+    await host.next((m) => m.event === "maintenance" && m.erasureReady);
+    assert.equal((await call(closedAccountPort, "journal", token, { action: "read" })).status, 401);
+    assert.deepEqual(await readdir(join(fixture, "vault", "archives")), names);
+    assert.equal(await host.close(), 0);
+    host = undefined;
+    report.retiredOwnerOnlyCleanedMatchingExistingJournal = true;
+  }
   report.completed = true;
   report.phase = "complete";
 } catch (error) {

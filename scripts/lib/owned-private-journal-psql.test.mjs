@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { createNativeErasureCommands } from "./owned-native-journal-erasure.mjs";
 import { createPinnedJournalExecutor } from "./owned-private-journal-psql.mjs";
 
 const runId = "a".repeat(16);
@@ -118,4 +119,30 @@ it("requires the owned label and exact local data volume for an owned pin", asyn
   run.mockResolvedValueOnce(Buffer.from(JSON.stringify(value)));
   await expect(execute("SELECT 1;")).rejects.toThrow();
   expect(run).toHaveBeenCalledTimes(3);
+});
+
+const operation = "854fbaf3-315a-43df-ae05-201afa48f72a";
+it.each([
+  ['{"state":"active","operation":null}\n', { state: "active", operation: null }],
+  [JSON.stringify({ state: "erasing", operation }), { state: "erasing", operation }],
+  ["\n", undefined],
+  [JSON.stringify({ state: "erasing", operation: null }), undefined],
+  [JSON.stringify({ state: "active", operation }), undefined],
+  [JSON.stringify({ state: "erasing", operation, owner: "unexpected" }), undefined],
+])("accepts only exact read-only fixture admission metadata (%s)", async (output, expected) => {
+  const run = vi
+    .fn()
+    .mockResolvedValueOnce(Buffer.from(JSON.stringify(inspected())))
+    .mockResolvedValueOnce(Buffer.from(output));
+  const scoped = createNativeErasureCommands({
+    pin,
+    owner: operation,
+    installation: pin.journalId,
+    isolated: true,
+    run,
+  });
+  expect(await scoped.fixtureHostAdmission()).toEqual(expected);
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(run.mock.calls[1][1]).toMatch(/BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;/);
+  expect(run.mock.calls[1][1]).not.toMatch(/raw_user_meta_data|INSERT|UPDATE|DELETE FROM/);
 });

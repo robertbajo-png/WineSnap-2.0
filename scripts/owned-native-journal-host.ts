@@ -109,8 +109,10 @@ try {
       isolated: true,
       run: undefined,
     });
-    if (!(await commands.verifyBinding())) throw refuse();
+    const admission = await commands.fixtureHostAdmission();
+    if (!admission || (options.initialize && admission.state !== "active")) throw refuse();
     const directory = join(root, "store");
+    if (options.initialize === existsSync(join(directory, "journal-native.sqlite"))) throw refuse();
     const vaultRoot = join(root, "vault");
     const keyRoot = join(root, "key");
     const exportRoot = join(root, "exports");
@@ -166,8 +168,6 @@ try {
       true,
     );
     try {
-      if (options.initialize === existsSync(join(directory, "journal-native.sqlite")))
-        throw refuse();
       store = openWindowsJournalStore({
         directory,
         owner,
@@ -183,6 +183,14 @@ try {
     } finally {
       sealed.fill(0);
     }
+    const confirmed = await commands.fixtureHostAdmission();
+    if (
+      !confirmed ||
+      confirmed.state !== admission.state ||
+      confirmed.operation !== admission.operation ||
+      (admission.state === "erasing" && store.erasureState(owner)?.id !== admission.operation)
+    )
+      throw refuse();
     const archive = createWindowsJournalArchive({
       powershell: ps,
       worker: archiveWorker,
@@ -240,6 +248,11 @@ try {
       if (line === '{"action":"stop"}') break;
       if (line === '{"action":"fixture-release"}') {
         // Never enabled by the installed app or exposed over HTTP.
+        if (
+          (await commands.fixtureHostAdmission())?.state !== "active" ||
+          store.erasureState(owner)
+        )
+          throw refuse();
         store.setHold(false);
         reply({ event: "fixture-release" });
       } else throw refuse();
