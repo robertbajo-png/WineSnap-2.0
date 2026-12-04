@@ -153,7 +153,8 @@ public static class WineSnapFormsFixtureWindow {
   $line = $null
   Assert-FormsCheck ($launch.Count -eq 4 -and $launch.ContainsKey('portionEstimate') -and
     $launch.kind -ceq 'launch' -and $launch.protocol -ceq 'winesnap-native-forms-fixture-v3' -and
-    $launch.step -is [string] -and $launch.step -cin @('owner','without_estimate','held','parent_exit'))
+    $launch.step -is [string] -and
+    $launch.step -cin @('owner','without_estimate','held','parent_exit','sign_out','switch_account'))
   $portion = $launch.portionEstimate
   if ($null -ne $portion) {
     Assert-FormsCheck (($portion -is [int] -or $portion -is [long] -or $portion -is [double] -or $portion -is [decimal]) -and

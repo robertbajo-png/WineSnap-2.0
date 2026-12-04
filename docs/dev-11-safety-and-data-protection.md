@@ -539,6 +539,14 @@ termination of the disposable launcher. A future installed launcher must
 still end the corresponding private view on account changes and sign-out.
 This result does not verify operating-system crash or copy protection.
 
+The [Auth-scoped rehearsal](owned-private-journal.md#auth-scoped-forms-revocation)
+now exercises local sign-out and owner-to-peer replacement with the real
+SDK and disposable Auth. The prior viewer closes and a prepared owner
+reply is not released. An installed launcher must retain this boundary.
+Independently verify that a terminated server session cannot open or
+release journal data with an unexpired access token. This is not a
+change to general sign-out or to the hosted app.
+
 The [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
 adds a verified retry after an observed group exit, including an exit of
 the launcher while the viewer survives. If the viewer or Windows stops

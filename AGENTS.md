@@ -205,6 +205,13 @@ bound launcher handle to clear the private controls, refuse further use
 and close before expiry. The 42-migration journey passed with cleanup.
 This is not installed logout or Windows crash/copy evidence; see
 `docs/owned-private-journal.md#windows-forms-launcher-exit`.
+The isolated Forms client now observes actual Auth state. Local sign-out
+and owner-to-peer replacement cleared and closed the old native form;
+a prepared owner reply was withheld on account change. The same
+disposable client continued as the peer without opening a journal.
+This does not verify installed wiring or reject unexpired tokens from
+terminated server sessions. See
+`docs/owned-private-journal.md#auth-scoped-forms-revocation`.
 The retirement rehearsal requires a matching group-exit event before
 sealing a receipt. A new process recovered the closed fixture; missing,
 copied and redirected states did not authorize deletion. A surviving viewer

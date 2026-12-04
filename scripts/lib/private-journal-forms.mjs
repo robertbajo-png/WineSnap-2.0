@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createClient } from "@supabase/supabase-js";
 import { versionSchema } from "../../src/features/kitchen/domain.ts";
 import { confirmedCarbsPerPortion, estimateRecipe } from "../../src/features/nutrition/domain.ts";
 import { privateJournalExportName } from "./owned-private-journal-export.mjs";
@@ -13,6 +14,7 @@ import { openPrivateJournalFormsScratch } from "./private-journal-export-fixture
 import {
   createPrivateJournalFormsSession,
   privateJournalFormsFrames,
+  watchPrivateJournalFormsAccount,
 } from "./private-journal-forms-session.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -23,9 +25,10 @@ const pwsh = join(
 );
 const pageOrigin = "http://127.0.0.1:5291";
 
-async function runForms(session, launch, temp, runtimeDigest, report) {
+async function runForms(session, launch, temp, runtimeDigest, report, { account, ready } = {}) {
+  account?.throwIfAborted();
   report.formsPhase = "launch";
-  const exerciseLauncherExit = launch.step === "parent_exit";
+  const exerciseLauncherExit = launch.step === "parent_exit" || account !== undefined;
   const args = ["-NoProfile", "-NonInteractive", "-STA", "-File", worker];
   if (exerciseLauncherExit) args.push("-LaunchExitProbe");
   const child = spawn(pwsh, args, {
@@ -64,24 +67,34 @@ async function runForms(session, launch, temp, runtimeDigest, report) {
     );
   let result;
   let code;
+  let waitingForExit = false;
   let requestedLauncherExit = false;
+  let suppressedReplies = 0;
   let exitTimeout;
+  function stopLauncher() {
+    if (requestedLauncherExit) return;
+    requestedLauncherExit = true;
+    report.formsPhase = "launcher_exit_requested";
+    session.close();
+    if (!child.kill()) {
+      child.stdout.destroy(new Error("Unable to stop the disposable launcher"));
+      return;
+    }
+    exitTimeout = setTimeout(
+      () => child.stdout.destroy(new Error("Forms launcher-exit report timed out")),
+      9000,
+    ).unref();
+  }
+  account?.addEventListener("abort", stopLauncher, { once: true });
   try {
     await send(launch);
     for await (const frame of privateJournalFormsFrames(child.stdout)) {
       assert.ok(!result, "Unexpected Forms message after report");
       if (frame?.kind === "parent_exit_ready") {
-        assert.ok(
-          exerciseLauncherExit && !requestedLauncherExit && Object.keys(frame).length === 1,
-        );
-        requestedLauncherExit = true;
-        report.formsPhase = "launcher_exit_requested";
-        session.close();
-        assert.equal(child.kill(), true, "Unable to stop the disposable launcher");
-        exitTimeout = setTimeout(
-          () => child.stdout.destroy(new Error("Forms launcher-exit report timed out")),
-          9000,
-        ).unref();
+        assert.ok(exerciseLauncherExit && !waitingForExit && Object.keys(frame).length === 1);
+        waitingForExit = true;
+        if (account) await ready();
+        else stopLauncher();
       } else if (frame?.kind === "result") {
         assert.ok(
           Object.keys(frame).length === 2 && frame.report && typeof frame.report === "object",
@@ -90,11 +103,19 @@ async function runForms(session, launch, temp, runtimeDigest, report) {
         session.close();
         child.stdin.end();
       } else {
-        await send(await session.respond(frame));
+        let reply;
+        try {
+          reply = await session.respond(frame);
+        } catch (error) {
+          if (!account?.aborted || !requestedLauncherExit) throw error;
+        }
+        if (account?.aborted) suppressedReplies++;
+        else await send(reply);
       }
     }
     code = await completion;
   } finally {
+    account?.removeEventListener("abort", stopLauncher);
     clearTimeout(exitTimeout);
     session.close();
     child.stdin.destroy();
@@ -116,8 +137,9 @@ async function runForms(session, launch, temp, runtimeDigest, report) {
       report.formsFailureSite = result.failureSite;
   }
   if (exerciseLauncherExit) {
-    assert.ok(requestedLauncherExit && exitSignal === "SIGTERM" && code === null);
+    assert.ok(waitingForExit && requestedLauncherExit && exitSignal === "SIGTERM" && code === null);
     assert.equal(result.clearedAndClosedAfterLauncherExit, true);
+    assert.equal(suppressedReplies, launch.step === "switch_account" ? 1 : 0);
   } else {
     assert.equal(code, 0);
   }
@@ -137,6 +159,81 @@ async function runForms(session, launch, temp, runtimeDigest, report) {
   if (result.detachedSystemConsoleHelperObserved === true)
     report.formsDetachedSystemConsoleHelperObserved = true;
   return result;
+}
+
+async function verifyFormsAccountScope({ backend, owner, peer, verifyViewer, post, show, report }) {
+  const origin = "http://winesnap-forms-auth.invalid";
+  const { auth } = createClient(origin, backend.anon, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: {
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        const target = new URL(request.url);
+        const route = target.pathname + target.search;
+        assert.ok(target.origin === origin && request.method === "POST");
+        assert.ok(
+          ["/auth/v1/token?grant_type=password", "/auth/v1/logout?scope=local"].includes(route),
+        );
+        return backend.request("auth", route.slice("/auth/v1".length), {
+          method: request.method,
+          headers: Object.fromEntries(request.headers),
+          body: request.body ? await request.text() : undefined,
+        });
+      },
+    },
+  });
+  const watched = watchPrivateJournalFormsAccount({ auth, owner: owner.id, verify: verifyViewer });
+  async function login({ email, password, id }) {
+    const { data, error } = await auth.signInWithPassword({ email, password });
+    assert.ok(!error && data.user?.id === id && data.session);
+  }
+  async function logout() {
+    const { error } = await auth.signOut({ scope: "local" });
+    assert.ok(!error);
+  }
+  try {
+    assert.equal(await watched.open(post), undefined);
+    await login(owner);
+    const signingOut = await watched.open(post);
+    assert.ok(signingOut);
+    await show("sign_out", signingOut.session, { account: signingOut.signal, ready: logout });
+    assert.ok(signingOut.signal.aborted);
+    assert.equal((await auth.getSession()).data.session, null);
+    assert.equal(await watched.open(post), undefined);
+    report.formsActualSignOutClosedIdleView = true;
+
+    await login(owner);
+    let holdRead = false;
+    let prepared = false;
+    const switching = await watched.open(async (path, token, body, signal) => {
+      const response = await post(path, token, body, signal);
+      if (!holdRead) return response;
+      assert.equal(path, "journal");
+      assert.equal(body.action, "read");
+      assert.equal(response.status, 200);
+      const payload = await response.json();
+      assert.ok(payload.state?.goal && payload.state.readings.length > 0);
+      prepared = true;
+      // Retain a completed synthetic reply in memory across the real account change.
+      await login(peer);
+      return Response.json(payload);
+    });
+    assert.ok(switching);
+    await show("switch_account", switching.session, {
+      account: switching.signal,
+      ready: () => {
+        holdRead = true;
+      },
+    });
+    assert.ok(prepared && switching.signal.aborted);
+    assert.ok((await auth.getSession()).data.session?.user.id === peer.id);
+    assert.equal(await watched.open(post), undefined);
+    report.formsActualAccountSwitchClosedViewAndDroppedLateReply = true;
+    await logout();
+  } finally {
+    watched.close();
+    await auth.dispose();
+  }
 }
 
 async function prepareRecipePortion({ backend, owner, peer, report }) {
@@ -252,7 +349,11 @@ export async function verifyPrivateJournalForms({
   report,
 }) {
   assert.equal(process.platform, "win32");
-  const open = (authorize) => createPrivateJournalFormsSession({ authorize, post });
+  const open = (authorize) =>
+    createPrivateJournalFormsSession({
+      authorize,
+      post: (path, body, signal) => post(path, owner.token, body, signal),
+    });
   assert.equal(await open(() => verifyViewer(peer.token)), undefined);
   assert.equal(await open(() => verifyViewer(ordinaryToken)), undefined);
   assert.equal(await open(() => verifyWrongInstallation(owner.token)), undefined);
@@ -263,17 +364,20 @@ export async function verifyPrivateJournalForms({
     const runtimeDigest = createHash("sha256")
       .update(await readFile(pwsh))
       .digest("hex");
-    async function run(step, portionEstimate = recipe.portionEstimate) {
-      const session = await open(() => verifyViewer(owner.token));
-      assert.ok(session, "Owner and installation are not active");
+    async function show(step, session, options, portionEstimate = recipe.portionEstimate) {
       try {
         const launch = session.launch(step, portionEstimate);
         report.formsStep = step;
         console.log(`DEV11 Windows Forms ${step}`);
-        return await runForms(session, launch, scratch.directory, runtimeDigest, report);
+        return await runForms(session, launch, scratch.directory, runtimeDigest, report, options);
       } finally {
         session.close();
       }
+    }
+    async function run(step, portionEstimate = recipe.portionEstimate) {
+      const session = await open(() => verifyViewer(owner.token));
+      assert.ok(session, "Owner and installation are not active");
+      return show(step, session, undefined, portionEstimate);
     }
 
     const ownerView = await run("owner");
@@ -309,6 +413,7 @@ export async function verifyPrivateJournalForms({
     report.formsPortionComparisonStayedPrivate = true;
     await run("parent_exit");
     report.formsStoppedAndClearedOnParentExit = true;
+    await verifyFormsAccountScope({ backend, owner, peer, verifyViewer, post, show, report });
     hold();
     const held = await run("held");
     assert.equal(held.withdrawalWhileHeld, true);

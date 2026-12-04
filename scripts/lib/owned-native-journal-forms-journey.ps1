@@ -16,7 +16,7 @@ function Invoke-FormsJournalJourney([string]$Step) {
   $report.phase = 'read_state'
   Read-FormsFixtureState
   Assert-FormsCheck ($ui.lastStatus -eq 200)
-  if ($Step -ceq 'parent_exit') {
+  if ($Step -cin @('parent_exit','sign_out','switch_account')) {
     $report.phase = 'wait_for_parent_exit'
     $ui.tabs.SelectedIndex = 1
     $ui.history.SelectedIndex = 0
@@ -24,7 +24,7 @@ function Invoke-FormsJournalJourney([string]$Step) {
       $ui.history.Items.Count -and $ui.comparison.Text -and $ui.portionEstimate -and
       $ui.form.IsHandleCreated -and -not $formsLauncher.HasExited)
     $freshUntil = $ui.deadline
-    $sequence = $script:formsRequestSequence
+    $sequence = $script:formsRequestSequence + [int]($Step -ceq 'switch_account')
     $ui.form.add_FormClosing({
       $ui.clearedBeforeClosing = $ui.sessionEnded -and -not $ui.tabs.Enabled -and
         $null -eq $ui.state -and $null -eq $ui.portionEstimate -and -not $ui.grams.Text -and
@@ -32,6 +32,7 @@ function Invoke-FormsJournalJourney([string]$Step) {
       Submit-FormsAction 'journal' @{ action='read' }
     })
     Write-FormsFrame @{ kind='parent_exit_ready' }
+    if ($Step -ceq 'switch_account') { Read-FormsFixtureState }
     $wait = [Diagnostics.Stopwatch]::StartNew()
     while (-not $ui.sessionEnded -and $wait.ElapsedMilliseconds -lt 4000) {
       [Windows.Forms.Application]::DoEvents()

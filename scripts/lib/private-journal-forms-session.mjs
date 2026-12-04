@@ -4,7 +4,14 @@ import {
 } from "./owned-private-journal-export.mjs";
 
 const paths = new Set(["journal", "export", "account-erasure"]);
-const steps = new Set(["owner", "without_estimate", "held", "parent_exit"]);
+const steps = new Set([
+  "owner",
+  "without_estimate",
+  "held",
+  "parent_exit",
+  "sign_out",
+  "switch_account",
+]);
 const emptyStatuses = new Set([204, 400, 401, 403, 404, 409, 429, 503]);
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -113,6 +120,52 @@ export async function createPrivateJournalFormsSession({ authorize, post, signal
       } finally {
         busy = false;
       }
+    },
+  };
+}
+
+export function watchPrivateJournalFormsAccount({ auth, owner, verify }) {
+  let observed;
+  let started = false;
+  let stopped = false;
+  function revoke() {
+    const previous = observed;
+    observed = undefined;
+    previous?.lifetime.abort();
+  }
+  const {
+    data: { subscription },
+  } = auth.onAuthStateChange((event, session) => {
+    if (stopped || (started && event === "INITIAL_SESSION")) return;
+    started = true;
+    const token =
+      event !== "SIGNED_OUT" &&
+      session?.user?.id === owner &&
+      typeof session.access_token === "string" &&
+      /^[a-zA-Z0-9._-]{20,4096}$/.test(session.access_token)
+        ? session.access_token
+        : undefined;
+    if (observed?.token === token) return;
+    revoke();
+    if (!stopped && token) observed = { token, lifetime: new AbortController() };
+  });
+  return {
+    async open(post) {
+      if (!observed) return;
+      const { token, lifetime } = observed;
+      const { signal } = lifetime;
+      const session = await createPrivateJournalFormsSession({
+        authorize: () => verify(token),
+        post: (path, body, requestSignal) => post(path, token, body, requestSignal),
+        signal,
+      });
+      if (session && !signal.aborted) return { session, signal };
+    },
+    close() {
+      if (stopped) return;
+      stopped = true;
+      revoke();
+      subscription.unsubscribe();
     },
   };
 }

@@ -542,8 +542,12 @@ try {
           ...isolated,
           installation: randomUUID(),
         }),
-        post: (path: Parameters<typeof call>[0], body: object, signal: AbortSignal) =>
-          call(path, token, body, pageOrigin, signal),
+        post: (
+          path: Parameters<typeof call>[0],
+          actor: string,
+          body: object,
+          signal: AbortSignal,
+        ) => call(path, actor, body, pageOrigin, signal),
         exports,
         priorExport: receipt.file,
         hold: () => store!.setHold(true),

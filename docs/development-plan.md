@@ -1204,6 +1204,14 @@ DEV-11 or real measurements.
   controls, refused another request and closed before reply expiry.
   The full 42-migration journey passed and cleaned up. This is not
   installed sign-out, OS crash, dump or independent-copy evidence.
+- **Auth loss now closes the isolated native view while its client stays active:**
+  [the account-scope rehearsal](owned-private-journal.md#auth-scoped-forms-revocation)
+  used actual local sign-out and a GoTrue owner-to-peer switch.
+  The idle form cleared on sign-out; the account switch withheld a
+  prepared owner reply and the old form closed. The peer could not
+  open the journal. The 42-migration suite verified cleanup. Server
+  validation of already issued tokens after sign-out and the final
+  installed launcher remain separate gates.
 - **Deferred test-profile retirement passed:** the [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
   recovered the exact protected profile in a new process after a matched
   WebView2 shutdown and a sealed receipt. It held an unverified profile,

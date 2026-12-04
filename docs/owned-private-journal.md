@@ -1382,6 +1382,37 @@ does not test sign-out in an installed launcher, a frozen UI thread, a
 Windows crash or what independent diagnostic and backup systems retain.
 Do not install this probe or use it for real data.
 
+### Auth-Scoped Forms Revocation
+
+The private session fixture now watches the trusted parent's actual
+[Supabase Auth state](https://supabase.com/docs/reference/javascript/auth-onauthstatechange).
+It admits only the current fixture owner after the existing server-side
+identity and installation check. A sign-out, another account, or a
+replacement token ends the prior viewer scope. Duplicate events carrying
+the same token do not end it. An old initial event or a verification
+that completes after a transition cannot re-open the old scope. The
+token and proof are still kept out of the Forms worker.
+
+The `--forms` run used an in-memory SDK client against disposable GoTrue
+and PostgreSQL with 42 migrations. Actual local sign-out ended the
+viewer-specific launcher and the idle form erased its controls and
+closed. In a separate owner-to-peer sign-in, a valid owner read had
+already completed at the bridge but was held before transmission.
+The scope ended before that reply could be sent; the worker cleared
+and closed with no further request. The same SDK client remained
+usable for the peer, which could not open the owner's journal. Fresh
+owner access, withdrawal while held, and the erasure retry still passed.
+All accounts and runtime artifacts were disposable.
+
+These are client-scope and native view guarantees in an isolated
+launcher. They do not prove installed Windows wiring, logout in
+another browser or on another device, or server invalidation of an
+already issued access token. Supabase documents that such tokens can
+remain valid until expiry and recommends a separate session check for
+especially sensitive actions. Review that check at journal admission
+and reply release before real use, without changing ordinary Auth
+semantics. See [Supabase session verification after sign-out](https://supabase.com/docs/guides/auth/sessions#how-to-ensure-an-access-token-jwt-cannot-be-used-after-a-user-signs-out).
+
 ### Native Journal Journey in WebView2
 
 Run the app journey from the local repository:

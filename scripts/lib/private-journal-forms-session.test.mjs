@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createPrivateJournalFormsSession,
   privateJournalFormsFrames,
+  watchPrivateJournalFormsAccount,
 } from "./private-journal-forms-session.mjs";
 
 const request = (seq = 1, path = "journal", body = { action: "read" }) => ({
@@ -124,6 +125,80 @@ describe("private Forms session", () => {
     const session = await send(async () => Response.json({ state: "x".repeat(262144) }));
     session.launch("owner", null);
     await expect(session.respond(request())).resolves.toMatchObject({ status: 503, body: null });
+  });
+});
+
+describe("private Forms account scope", () => {
+  const first = { user: { id: "owner" }, access_token: "synthetic-first-account-token" };
+  const renewed = { ...first, access_token: "synthetic-renewed-account-token" };
+  const peer = { user: { id: "peer" }, access_token: "synthetic-peer-account-token" };
+
+  function watch(verify = vi.fn(async () => true)) {
+    let change;
+    const unsubscribe = vi.fn();
+    const auth = {
+      onAuthStateChange(callback) {
+        change = callback;
+        return { data: { subscription: { unsubscribe } } };
+      },
+    };
+    return {
+      watched: watchPrivateJournalFormsAccount({ auth, owner: "owner", verify }),
+      emit: (event, session) => change(event, session),
+      unsubscribe,
+      verify,
+    };
+  }
+
+  it("uses only the current verified owner token and closes when the account changes", async () => {
+    const { watched, emit, verify, unsubscribe } = watch();
+    const post = vi.fn(async () => Response.json({ state: { synthetic: true } }));
+    await expect(watched.open(post)).resolves.toBeUndefined();
+    emit("INITIAL_SESSION", first);
+    const view = await watched.open(post);
+    expect(verify).toHaveBeenCalledExactlyOnceWith(first.access_token);
+    expect(view.session.launch("owner", 12)).not.toHaveProperty("token");
+    emit("SIGNED_IN", first);
+    expect(view.signal.aborted).toBe(false);
+    await view.session.respond(request());
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+      "journal",
+      first.access_token,
+      { action: "read" },
+      expect.any(AbortSignal),
+    );
+    emit("SIGNED_IN", peer);
+    expect(view.signal.aborted).toBe(true);
+    await expect(view.session.respond(request(2))).rejects.toThrow();
+    await expect(watched.open(post)).resolves.toBeUndefined();
+    watched.close();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it("ignores an old initial event after sign-out and closes on same-user session replacement", async () => {
+    const { watched, emit } = watch();
+    emit("SIGNED_IN", first);
+    const active = await watched.open(vi.fn());
+    emit("TOKEN_REFRESHED", renewed);
+    expect(active.signal.aborted).toBe(true);
+    const replacement = await watched.open(vi.fn());
+    expect(replacement.signal.aborted).toBe(false);
+    emit("SIGNED_OUT", null);
+    expect(replacement.signal.aborted).toBe(true);
+    emit("INITIAL_SESSION", first);
+    await expect(watched.open(vi.fn())).resolves.toBeUndefined();
+    watched.close();
+  });
+
+  it("refuses an admission completed after the owner has signed out", async () => {
+    const decision = Promise.withResolvers();
+    const { watched, emit } = watch(() => decision.promise);
+    emit("INITIAL_SESSION", first);
+    const pending = watched.open(vi.fn());
+    emit("SIGNED_OUT", null);
+    decision.resolve(true);
+    await expect(pending).resolves.toBeUndefined();
+    watched.close();
   });
 });
 
