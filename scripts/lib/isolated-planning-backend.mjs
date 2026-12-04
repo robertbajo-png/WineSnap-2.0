@@ -1244,9 +1244,14 @@ export function isolatedPlanningBackend(
         network: networkId,
       };
     },
-    journalDeliveryFixture(prior = journalPriorWebImage, nativeDormant = false) {
+    journalDeliveryFixture(prior = journalPriorWebImage, nativeDormant = false, rehearsalRevision) {
       assert.ok(privateJournal && mealPhotos && networkId);
-      const { webRevision } = journalDeliveryTransition(prior, nativeDormant);
+      const transition = journalDeliveryTransition(prior, nativeDormant);
+      if (rehearsalRevision !== undefined) {
+        assert.equal(nativeDormant, true);
+        assert.match(rehearsalRevision, /^[a-f0-9]{40}$/);
+      }
+      const webRevision = rehearsalRevision ?? transition.webRevision;
       return {
         installation: run + run,
         readWeb: readRehearsalWeb,

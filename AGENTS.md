@@ -225,6 +225,11 @@ but no private schemas or native binding did. The journal denied the
 restored scope and the delivery guard refused to treat the surviving
 SQL fence as an empty installation. See
 `docs/owned-private-journal.md#ordinary-recovery-with-an-older-auth-session`.
+The newer dormant pair from `69a73dc` has an exact isolated web,
+Windows manifest and rollback proof. Use `--native-dormant-candidate`
+only with the isolated builder and verifier. The approved updater
+still rejects this synthetic image and has not been repinned.
+See `docs/owned-private-journal.md#same-source-dormant-delivery-candidate`.
 The retirement rehearsal requires a matching group-exit event before
 sealing a receipt. A new process recovered the closed fixture; missing,
 copied and redirected states did not authorize deletion. A surviving viewer

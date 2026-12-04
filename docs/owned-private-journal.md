@@ -799,6 +799,41 @@ Never install the synthetic host, recover a journal from a whole-host
 backup, or use the old SQL path. Any eventual active-journal rollback
 must preserve the erasure fence and accepted requests.
 
+### Same-Source Dormant Delivery Candidate
+
+The server-session check and the dormant web have now been rehearsed
+from the same source `69a73dc9175d1e2362fc2366d63459f8c434c141`.
+The seven-file native manifest is
+`8c9dbe948253c42251907d9f888040e9e16b2c0a2e2e7fc5941c42ffa8e11303`.
+The networkless rehearsal used web image
+`sha256:a7ab33637890d2272368dc9d36908976280de12a0d8eb048af68733d0045085b`.
+It was built from Git with a synthetic browser key and bears the
+rehearsal-candidate label. It is not a deployable user image.
+
+The two commands below only handle the synthetic candidate:
+
+```powershell
+node scripts/build-isolated-private-journal-web.mjs --native-dormant-candidate
+node scripts/check-isolated-private-journal-delivery.mjs --native-dormant-candidate
+```
+
+In the 42-migration fixture, the approved delivery guard rejected the new
+pair. The rehearsal-only guard accepts just its networkless, unmounted
+test containers without published ports. It also rejected mixed manifests
+and sources before switching. A wrong source after startup and a forced
+web failure both returned to the exact previous image, with an ordinary
+write preserved across rollback. The successful retry applied no DDL,
+left all non-web services unchanged and did not start the native host.
+Both ingress modes denied private routes. The separate restore reproduced
+79 ordinary relations and verified ordinary account erasure. All
+disposable resources were removed.
+
+The existing `2793a3d` installer pin and retained baseline are unchanged.
+Only a separate owner-approved maintenance window, reviewed versions
+and a fresh exact backup with isolated restore can authorize a real
+dormant refresh. Even that refresh does not enroll or activate either
+private choice.
+
 ### Installation-Bound Access and Notice Versions
 
 The newer Windows source verifies the exact owner and journal installation

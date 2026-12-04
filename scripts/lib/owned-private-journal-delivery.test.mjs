@@ -12,6 +12,7 @@ import {
   journalLabelKey,
   journalPriorWebImage,
   journalWebRevision,
+  rehearseNativeDormantCandidate,
   requireJournalRecovery,
 } from "./owned-private-journal-delivery.mjs";
 import {
@@ -25,6 +26,11 @@ import {
   requireNativeDormantBuildLabels,
 } from "./owned-native-journal-dormant.mjs";
 import { ownedWebBuildFlags } from "./owned-web-build.mjs";
+import {
+  candidateBuildLabels,
+  candidateManifest,
+  journalCandidateStartup,
+} from "./private-journal-dormant-candidate.mjs";
 
 const installation = "1".repeat(32);
 const archive = "owned-20261128-120000000.dpapi";
@@ -272,6 +278,47 @@ describe("dormant journal delivery safety", () => {
     await expect(nativeDormantStartup(web, verify)).rejects.toThrow("Unreviewed");
     expect(verify).toHaveBeenCalledTimes(2);
   });
+
+  it("only verifies the candidate with the isolated review checks, never with the approved pin", async () => {
+    const web = {
+      Config: {
+        Labels: { [journalLabelKey]: journalDeliveryLabel, ...candidateBuildLabels },
+        Env: ["VITE_PRIVATE_JOURNAL_ENABLED=false"],
+      },
+    };
+    const verify = vi.fn(async () => {});
+    expect(() => requireNativeDormantBuildLabels(web.Config.Labels)).toThrow("reviewed pair");
+    await expect(nativeDormantStartup(web, verify)).rejects.toThrow("Unreviewed");
+    expect(verify).not.toHaveBeenCalled();
+    expect(await journalCandidateStartup(web, verify)).toBe("bundle_verified_dormant");
+    expect(verify).toHaveBeenCalledExactlyOnceWith(candidateManifest);
+    web.Config.Env[0] = "VITE_PRIVATE_JOURNAL_ENABLED=true";
+    expect(() => journalCandidateStartup(web, verify)).toThrow("activation settings");
+    expect(verify).toHaveBeenCalledOnce();
+  });
+
+  it.each([{ NetworkMode: "bridge" }, { PortBindings: { "3000/tcp": [{ HostPort: "5212" }] } }])(
+    "rejects a candidate rehearsal outside networkless test scope",
+    (overrides) => {
+      const run = "1".repeat(16);
+      const guard = vi.fn();
+      const previous = {
+        Name: `/winesnap-planning-check-${run}-web`,
+        Config: {
+          Labels: { "winesnap.scope": "planning-database-check", "winesnap.planning-check": run },
+        },
+        HostConfig: { NetworkMode: "none", ...overrides },
+        Mounts: [],
+      };
+      expect(() =>
+        rehearseNativeDormantCandidate(
+          { previous, nativeDormant: true, guard },
+          candidateBuildLabels,
+        ),
+      ).toThrow();
+      expect(guard).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([undefined, "a".repeat(40)])(
     "refuses a current package paired with an absent or different web source (%s)",

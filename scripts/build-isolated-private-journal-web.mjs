@@ -11,19 +11,30 @@ import {
 } from "./lib/owned-private-journal-delivery.mjs";
 import { nativeDormantBuildLabels } from "./lib/owned-native-journal-dormant.mjs";
 import { ownedWebBuildFlags } from "./lib/owned-web-build.mjs";
+import {
+  candidateBuildLabels,
+  candidateMode,
+  candidateWebRevision,
+  verifyJournalCandidateBundle,
+} from "./lib/private-journal-dormant-candidate.mjs";
 
 assert.equal(process.platform, "win32");
 const mode = process.argv[2];
 assert.ok(
-  process.argv.length <= 3 && [undefined, "--protected-export", "--native-dormant"].includes(mode),
+  process.argv.length <= 3 &&
+    [undefined, "--protected-export", "--native-dormant", candidateMode].includes(mode),
 );
-const nativeDormant = mode === "--native-dormant";
-const { webRevision } = journalDeliveryTransition(
+const candidate = mode === candidateMode;
+const nativeDormant = mode === "--native-dormant" || candidate;
+const transition = journalDeliveryTransition(
   mode ? journalExportPriorWebImage : journalPriorWebImage,
   nativeDormant,
 );
+const webRevision = candidate ? candidateWebRevision : transition.webRevision;
+const labels = candidate ? candidateBuildLabels : nativeDormant ? nativeDormantBuildLabels : {};
 const root = await realpath(fileURLToPath(new URL("../", import.meta.url)));
 assert.ok(!/(?:^|[\\/])OneDrive[^\\/]*(?:[\\/]|$)/i.test(root));
+if (candidate) await verifyJournalCandidateBundle(root);
 const env = Object.fromEntries(
   [
     "PATH",
@@ -86,10 +97,7 @@ await command(
     "winesnap.rehearsal=dev11",
     "--label",
     "winesnap.rehearsal-source=" + webRevision,
-    ...Object.entries(nativeDormant ? nativeDormantBuildLabels : {}).flatMap(([key, value]) => [
-      "--label",
-      `${key}=${value}`,
-    ]),
+    ...Object.entries(labels).flatMap(([key, value]) => ["--label", `${key}=${value}`]),
     ...Object.entries(flags).flatMap(([key, value]) => ["--build-arg", `${key}=${value}`]),
     "--file",
     "Dockerfile",

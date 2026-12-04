@@ -6,11 +6,13 @@ import {
   requireMealPhotoRecovery,
 } from "./owned-meal-photo-delivery.mjs";
 import {
+  exactNativeDormantWebMarker,
   nativeDormantLabel,
   nativeDormantManifest,
   nativeDormantSourceLabel,
   nativeDormantWebMarker,
   nativeDormantWebRevision,
+  requireExactNativeDormantBuildLabels,
   requireNativeDormantBuildLabels,
 } from "./owned-native-journal-dormant.mjs";
 
@@ -194,31 +196,68 @@ COMMENT ON SCHEMA winesnap_dev11_control IS '${schemaMark}';
 COMMIT;`;
 }
 
+export function deliverDormantJournal(options) {
+  return replaceDormantJournal(options);
+}
+
+export function rehearseNativeDormantCandidate(options, labels) {
+  const run = options.previous.Config.Labels["winesnap.planning-check"];
+  assert.match(run, /^[a-f0-9]{16}$/);
+  const requireIsolatedWeb = (web) => {
+    assert.equal(web.Name, `/winesnap-planning-check-${run}-web`);
+    assert.equal(web.Config.Labels["winesnap.scope"], "planning-database-check");
+    assert.equal(web.Config.Labels["winesnap.planning-check"], run);
+    assert.equal(web.HostConfig.NetworkMode, "none");
+    assert.equal(Object.keys(web.HostConfig.PortBindings ?? {}).length, 0);
+    assert.equal(web.Mounts.length, 0);
+  };
+  requireIsolatedWeb(options.previous);
+  assert.equal(options.nativeDormant, true);
+  return replaceDormantJournal(
+    {
+      ...options,
+      async readWeb() {
+        const web = await options.readWeb();
+        if (web) requireIsolatedWeb(web);
+        return web;
+      },
+    },
+    {
+      marker: labels[nativeDormantLabel],
+      verifyLabels: (actual) => requireExactNativeDormantBuildLabels(actual, labels),
+      verifyStarted: (web) => exactNativeDormantWebMarker(web, labels),
+    },
+  );
+}
+
 // Use the same replacement and fallback sequence in the isolated rehearsal and on the owned host.
-export async function deliverDormantJournal({
-  previous,
-  nativeDormant = false,
-  guard,
-  build,
-  readCandidateLabels,
-  retain,
-  apply,
-  assess,
-  verifyBackend,
-  readWeb,
-  removeWeb,
-  startWeb,
-  verifyWeb,
-  tagWeb,
-  stage,
-  recovery,
-}) {
+async function replaceDormantJournal(
+  {
+    previous,
+    nativeDormant = false,
+    guard,
+    build,
+    readCandidateLabels,
+    retain,
+    apply,
+    assess,
+    verifyBackend,
+    readWeb,
+    removeWeb,
+    startWeb,
+    verifyWeb,
+    tagWeb,
+    stage,
+    recovery,
+  },
+  rehearsal,
+) {
   assert.match(previous.Id, containerId);
   assert.match(previous.Image, imageId);
   const { priorLabel, mayCreateSchema } = journalDeliveryTransition(previous.Image, nativeDormant);
   assert.equal(previous.Config.Labels[journalLabelKey], priorLabel);
   assert.equal(nativeDormantWebMarker(previous), undefined, "Native package already paired");
-  const candidateMarker = nativeDormant ? nativeDormantManifest : undefined;
+  const candidateMarker = nativeDormant ? (rehearsal?.marker ?? nativeDormantManifest) : undefined;
   const unchanged = (web) =>
     web?.Id === previous.Id &&
     web.Image === previous.Image &&
@@ -251,7 +290,10 @@ export async function deliverDormantJournal({
   const candidate = await build();
   assert.match(candidate, imageId);
   assert.notEqual(candidate, previous.Image);
-  if (nativeDormant) requireNativeDormantBuildLabels(await readCandidateLabels(candidate));
+  if (nativeDormant)
+    (rehearsal?.verifyLabels ?? requireNativeDormantBuildLabels)(
+      await readCandidateLabels(candidate),
+    );
   assert.equal((await requireGuard(false)).schema, initial.schema, "Journal changed during build");
   await retain(previous.Image);
   const plan = await requireGuard(true);
@@ -269,7 +311,7 @@ export async function deliverDormantJournal({
     await startWeb(candidate, journalDeliveryLabel);
     const installed = await readWeb();
     assert.equal(installed?.Image, candidate, "Candidate web image changed");
-    assert.equal(nativeDormantWebMarker(installed), candidateMarker);
+    assert.equal((rehearsal?.verifyStarted ?? nativeDormantWebMarker)(installed), candidateMarker);
     await verifyWeb(candidate, journalDeliveryLabel);
     await dormant();
     await tagWeb(candidate);

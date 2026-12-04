@@ -42,10 +42,29 @@ SELECT to_regnamespace('winesnap_native_erasure') IS NULL
 ROLLBACK;`;
 
 export function requireNativeDormantBuildLabels(labels) {
+  requireExactNativeDormantBuildLabels(labels, nativeDormantBuildLabels);
+}
+
+export function requireExactNativeDormantBuildLabels(labels, expected) {
   assert.ok(
-    Object.entries(nativeDormantBuildLabels).every(([key, value]) => labels?.[key] === value),
+    expected[nativeDormantLabel] &&
+      expected[nativeDormantSourceLabel] &&
+      Object.entries(expected).every(([key, value]) => labels?.[key] === value),
     "Native dormant build labels do not match the reviewed pair",
   );
+}
+
+export function exactNativeDormantWebMarker(web, expected) {
+  const labels = web?.Config?.Labels;
+  assert.equal(labels?.[nativeDormantLabel], expected[nativeDormantLabel]);
+  assert.equal(
+    labels?.[nativeDormantSourceLabel],
+    expected[nativeDormantSourceLabel],
+    "Native dormant web source does not match the reviewed pair",
+  );
+  requireExactNativeDormantBuildLabels(labels, expected);
+  assertNativeDormantRuntime(web);
+  return labels[nativeDormantLabel];
 }
 
 export function nativeDormantWebMarker(web) {
@@ -62,10 +81,16 @@ export function nativeDormantWebMarker(web) {
     marker === nativeDormantManifest ? nativeDormantWebRevision : undefined,
     "Native dormant web source does not match the reviewed pair",
   );
+  assertNativeDormantRuntime(web);
+  return marker;
+}
+
+function assertNativeDormantRuntime(web) {
+  const { Labels: labels, Env: env } = web.Config;
   assert.equal(labels["winesnap.private-journal"], "dev11-dormant");
-  assert.ok(Array.isArray(web.Config.Env));
+  assert.ok(Array.isArray(env));
   assert.ok(
-    web.Config.Env.every((setting) => {
+    env.every((setting) => {
       const equals = setting.indexOf("=");
       const key = setting.slice(0, equals).toUpperCase();
       if (/^(WINESNAP_OWNED_DEV11_|WINESNAP_NATIVE_HOST_)/.test(key)) return false;
@@ -75,12 +100,18 @@ export function nativeDormantWebMarker(web) {
     }),
     "Dormant native journal cannot accept activation settings",
   );
-  return marker;
 }
 
 export async function verifyStagedNativeJournal(root, marker = nativeDormantManifest) {
   const pin = dormantPins.get(marker);
   assert.ok(pin, "Unreviewed native journal package marker");
+  return verifyNativeJournalBundle(root, marker, pin);
+}
+
+export async function verifyNativeJournalBundle(root, marker, pin) {
+  assert.match(marker, /^[a-f0-9]{64}$/);
+  assert.match(pin.revision, /^[a-f0-9]{40}$/);
+  assert.ok([4, 7].includes(pin.files));
   const pwsh = join(
     homedir(),
     ".cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe",
@@ -125,6 +156,10 @@ export async function verifyStagedNativeJournal(root, marker = nativeDormantMani
 export async function nativeDormantStartup(web, verifyPackage) {
   const marker = nativeDormantWebMarker(web);
   if (marker === undefined) return;
+  return verifyNativeDormantStartupPackage(marker, verifyPackage);
+}
+
+export async function verifyNativeDormantStartupPackage(marker, verifyPackage) {
   try {
     await verifyPackage(marker);
     return "bundle_verified_dormant";

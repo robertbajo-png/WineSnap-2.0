@@ -1229,6 +1229,13 @@ DEV-11 or real measurements.
   unavailable and the delivery guard detected the partial SQL fence.
   Treat resumed native enrollment and ordinary Auth continuity as
   separate decisions after any future approved recovery.
+- **The newer dormant web and native package passed as an exact pair:**
+  [the same-source rehearsal](owned-private-journal.md#same-source-dormant-delivery-candidate)
+  built both from `69a73dc`. The rehearsal verified refusal of mixed
+  versions, exact rollback, preservation of ordinary writes, private
+  route denial and restore of 79 ordinary relations. The normal delivery
+  guard rejected this synthetic pair and still selects `2793a3d`.
+  No new image or package was installed.
 - **Deferred test-profile retirement passed:** the [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
   recovered the exact protected profile in a new process after a matched
   WebView2 shutdown and a sealed receipt. It held an unverified profile,

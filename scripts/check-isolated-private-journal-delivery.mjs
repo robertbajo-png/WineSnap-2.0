@@ -11,6 +11,7 @@ import {
   journalInstallationTransaction,
   journalLabelKey,
   journalPriorWebImage,
+  rehearseNativeDormantCandidate,
 } from "./lib/owned-private-journal-delivery.mjs";
 import {
   nativeDormantLabel,
@@ -25,20 +26,35 @@ import {
   assertOrdinaryJournalFree,
   ordinaryJournalExclusions,
 } from "./lib/owned-dev11-archive.mjs";
+import {
+  candidateBuildLabels,
+  candidateManifest,
+  candidateMode,
+  candidateWebRevision,
+  journalCandidateStartup,
+  verifyJournalCandidateBundle,
+} from "./lib/private-journal-dormant-candidate.mjs";
 
 assert.equal(process.platform, "win32");
 const mode = process.argv[2];
 assert.ok(
   process.argv.length <= 3 &&
-    [undefined, "--ordinary-recovery-only", "--protected-export", "--native-dormant"].includes(
-      mode,
-    ),
+    [
+      undefined,
+      "--ordinary-recovery-only",
+      "--protected-export",
+      "--native-dormant",
+      candidateMode,
+    ].includes(mode),
 );
 const archiveOnly = mode === "--ordinary-recovery-only";
-const nativeDormant = mode === "--native-dormant";
+const trial = mode === candidateMode;
+const nativeDormant = mode === "--native-dormant" || trial;
 const refresh = mode === "--protected-export" || nativeDormant;
 const base = refresh ? journalExportPriorWebImage : journalPriorWebImage;
-const { webRevision, priorLabel, mayCreateSchema } = journalDeliveryTransition(base, nativeDormant);
+const transition = journalDeliveryTransition(base, nativeDormant);
+const { priorLabel, mayCreateSchema } = transition;
+const webRevision = trial ? candidateWebRevision : transition.webRevision;
 const report = {
   checkedAt: new Date().toISOString(),
   synthetic: true,
@@ -56,7 +72,12 @@ const backend = isolatedPlanningBackend(report, {
   privateJournal: true,
 });
 const root = new URL("../", import.meta.url);
-const checkPackage = (marker) => verifyStagedNativeJournal(fileURLToPath(root), marker);
+const checkPackage = (marker) =>
+  (trial ? verifyJournalCandidateBundle : verifyStagedNativeJournal)(fileURLToPath(root), marker);
+const startup = (web, verifyPackage) =>
+  (trial && web.Config.Labels[nativeDormantLabel] !== undefined
+    ? journalCandidateStartup
+    : nativeDormantStartup)(web, verifyPackage);
 const sql = backend.journalFixtureSql;
 const stage = (phase) => {
   report.phase = phase;
@@ -79,7 +100,11 @@ async function rehearse() {
   await backend.boot();
   assert.equal(report.isolatedMigrationsApplied, 42);
   stage("verify_image_ids_and_baseline");
-  const fixture = backend.journalDeliveryFixture(base, nativeDormant);
+  const fixture = backend.journalDeliveryFixture(
+    base,
+    nativeDormant,
+    trial ? webRevision : undefined,
+  );
   report.appSource = webRevision;
   report.refreshOfDormantInstallation = refresh;
   const sources = [];
@@ -158,7 +183,11 @@ async function rehearse() {
     assert.equal(web.Config.Labels[journalLabelKey], label);
     assert.equal(
       web.Config.Labels[nativeDormantLabel],
-      nativeDormant && id === candidate ? nativeDormantManifest : undefined,
+      nativeDormant && id === candidate
+        ? trial
+          ? candidateManifest
+          : nativeDormantManifest
+        : undefined,
     );
     assert.equal(
       web.Config.Labels[nativeDormantSourceLabel],
@@ -185,15 +214,15 @@ async function rehearse() {
     if (nativeDormant) {
       assert.equal((await backend.requestWeb("/api/dev11/account-erasure", "POST")).status, 404);
       assert.equal(
-        await nativeDormantStartup(web, checkPackage),
+        await startup(web, checkPackage),
         id === candidate ? "bundle_verified_dormant" : undefined,
       );
     }
   };
   const originalId = await fixture.startWeb(prior, priorLabel);
   await verifyWeb(prior, priorLabel);
-  const runner = async (mode) =>
-    deliverDormantJournal({
+  const runner = async (mode) => {
+    const options = {
       previous: await fixture.readWeb(),
       nativeDormant,
       async guard({ retained: required }) {
@@ -211,9 +240,11 @@ async function rehearse() {
       build: async () => candidate,
       async readCandidateLabels(id) {
         const labels = await fixture.readCandidateLabels(id);
-        return mode === "source_mismatch_before_switch"
-          ? { ...labels, [nativeDormantSourceLabel]: "a".repeat(40) }
-          : labels;
+        if (mode === "source_mismatch_before_switch")
+          return { ...labels, [nativeDormantSourceLabel]: "a".repeat(40) };
+        if (mode === "manifest_mismatch_before_switch")
+          return { ...labels, [nativeDormantLabel]: nativeDormantManifest };
+        return labels;
       },
       async retain(id) {
         retained = id;
@@ -253,7 +284,11 @@ async function rehearse() {
       recovery(state) {
         recovery = state;
       },
-    });
+    };
+    return trial && mode !== "approved_selection"
+      ? rehearseNativeDormantCandidate(options, candidateBuildLabels)
+      : deliverDormantJournal(options);
+  };
 
   if (refresh) {
     stage("reject_refresh_without_existing_schema");
@@ -295,6 +330,17 @@ async function rehearse() {
   }
 
   if (nativeDormant) {
+    if (trial) {
+      stage("approved_delivery_guard_refuses_the_rehearsal_pair");
+      await assert.rejects(runner("approved_selection"), /build labels do not match/);
+      stage("reject_a_mixed_manifest_before_web_switch");
+      await assert.rejects(runner("manifest_mismatch_before_switch"), /build labels do not match/);
+      assert.equal((await fixture.readWeb()).Id, originalId);
+      assert.equal(retained, undefined);
+      assert.equal(applied, 0);
+      report.approvedDeliveryGuardRefusedCandidate = true;
+      report.mixedManifestRefusedBeforeSwitch = true;
+    }
     stage("refuse_mismatched_candidate_before_web_switch");
     await assert.rejects(runner("source_mismatch_before_switch"), /build labels do not match/);
     assert.equal((await fixture.readWeb()).Id, originalId);
@@ -343,9 +389,9 @@ async function rehearse() {
   assert.equal((await fixture.readWeb()).Config.Labels[journalLabelKey], journalDeliveryLabel);
   if (nativeDormant) {
     const web = await fixture.readWeb();
-    assert.equal(await nativeDormantStartup(web, checkPackage), "bundle_verified_dormant");
+    assert.equal(await startup(web, checkPackage), "bundle_verified_dormant");
     assert.equal(
-      await nativeDormantStartup(web, async () => {
+      await startup(web, async () => {
         throw new Error("synthetic missing bundle");
       }),
       "bundle_unverified_dormant",
