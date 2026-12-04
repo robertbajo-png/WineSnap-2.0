@@ -1932,6 +1932,15 @@ at publication was injected in the archive run above, not in this run.
 node scripts/check-isolated-native-host.mjs 3bd9a3571a48aa6dc5c6ed55037abeb937e4c10b 9b3e3451f108195c32457c040b824913adb7dce78313e8b04ff039ed026529d3 --verify-packaged-empty-restart
 ```
 
+A separate run of the same command with `--verify-packaged-recovery`
+restored one still-permitted fixture measurement without starting a
+listener. A fresh process kept it hidden until the witness and a new
+maintenance check passed. The one-shot restore refused the peer, an
+older control ledger and pending erasure. After withdrawal, the same
+archive recovered zero values. Exact dormant rollback preserved ordinary
+writes and the pending erasure; scheduled retry completed that request.
+The 42-migration fixture and its Windows and witness files were removed.
+
 This is not retroactive deletion of an already authorized archive or
 an independent copy. Those remain subject to the recovery checks and
 expiry policy. No whole-host interruption or real witness placement

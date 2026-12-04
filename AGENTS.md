@@ -192,7 +192,9 @@ only through a current, single-use store check. Already published or
 independently copied files are a separate retention and recovery issue.
 The exact `3bd9a35` package also passed scheduled archive, held expiry,
 protected export and empty restart after withdrawal on 42 disposable
-migrations. It did not change the installed app or qualify real use.
+migrations. A separate run restored a still-permitted reading, excluded
+the withdrawn reading and rejected an older control or pending erasure.
+Neither run changed the installed app or qualified real use.
 The earlier dormant web rehearsal and staged version-5 package used the same
 source `2793a3d`. The updated guard requires the exact web source beside
 the package digest before and after the switch. Simulated source drift
