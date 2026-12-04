@@ -1,28 +1,24 @@
 $ErrorActionPreference = 'Stop'
 $report = [ordered]@{ synthetic=$true; realUseQualified=$false; completed=$false; phase='scope' }
-$http = $null; $auth = $null; $ui = $null
+$launch = $null; $ui = $null
+$script:formsRequestSequence = 0
+
+function Write-FormsFrame([System.Collections.IDictionary]$Frame) {
+  [Console]::WriteLine((ConvertTo-Json -InputObject $Frame -Depth 8 -Compress))
+  [Console]::Out.Flush()
+}
 
 function Invoke-FormsRequest([ValidateSet('journal','export','account-erasure')][string]$Path, [hashtable]$Body) {
-  $uri = 'http://127.0.0.1:' + $auth.port + '/api/dev11/' + $Path
-  $request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post, $uri)
-  $response = $null
-  try {
-    $request.Headers.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $auth.token)
-    $request.Headers.Add('Origin', 'http://127.0.0.1:5291')
-    $request.Headers.Add('x-winesnap-viewer-proof', $auth.proof)
-    $request.Content = [Net.Http.StringContent]::new((ConvertTo-Json $Body -Depth 6 -Compress), [Text.Encoding]::UTF8, 'application/json')
-    $response = $http.Send($request)
-    if (-not $response.Headers.CacheControl.NoStore) { throw 'Unexpected journal response.' }
-    $value = $null
-    if ($response.IsSuccessStatusCode) {
-      if ($response.Content.Headers.ContentType.MediaType -cne 'application/json') { throw 'Unexpected journal response.' }
-      $value = ConvertFrom-Json -InputObject ($response.Content.ReadAsStringAsync().GetAwaiter().GetResult()) -AsHashtable -Depth 10 -DateKind String
-    }
-    return @{ status=[int]$response.StatusCode; body=$value }
-  } finally {
-    if ($response) { $response.Dispose() }
-    $request.Dispose()
+  $seq = ++$script:formsRequestSequence
+  Write-FormsFrame @{ kind='request'; seq=$seq; path=$Path; body=$Body }
+  $line = [Console]::ReadLine()
+  if (-not $line -or $line.Length -gt (256KB + 2048)) { throw 'Unavailable journal pipe response.' }
+  $reply = ConvertFrom-Json -InputObject $line -AsHashtable -Depth 12 -DateKind String
+  if ($reply.Count -ne 4 -or -not $reply.ContainsKey('body') -or $reply.kind -cne 'reply' -or
+    $reply.seq -ne $seq -or $reply.status -notin @(200,202,204,400,401,403,404,409,429,503)) {
+    throw 'Unexpected journal pipe response.'
   }
+  return @{ status=$reply.status; body=$reply.body }
 }
 
 function Assert-FormsCheck([bool]$Condition) {
@@ -96,43 +92,26 @@ public static class WineSnapFormsFixtureWindow {
 }
 '@
   Assert-FormsCheck ([WineSnapFormsFixtureWindow]::DetachOwnConsole())
+  [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
+  [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
   Confirm-FormsProcess
   $report.detachedConsoleWithPipes = $true
 
   $report.phase = 'fixture_input'
   $line = [Console]::ReadLine()
-  Assert-FormsCheck ($line -and $line.Length -le 5400)
-  $auth = ConvertFrom-Json -InputObject $line -Depth 3 -AsHashtable
+  Assert-FormsCheck ($line -and $line.Length -le 512)
+  $launch = ConvertFrom-Json -InputObject $line -Depth 3 -AsHashtable
   $line = $null
-  Assert-FormsCheck ($auth.Count -eq 7 -and $auth.ContainsKey('portionEstimate') -and
-    $auth.protocol -ceq 'winesnap-native-forms-fixture-v2' -and
-    $auth.step -is [string] -and $auth.step -cin @('owner','peer','without_estimate','held') -and
-    $auth.run -is [string] -and $auth.run -cmatch '^[a-f0-9]{16}$' -and
-    $auth.proof -is [string] -and $auth.proof -cmatch '^[a-f0-9]{64}$' -and
-    ($auth.port -is [int] -or $auth.port -is [long]) -and
-    $auth.port -ge 20000 -and $auth.port -le 65535 -and
-    $auth.token -is [string] -and
-    $auth.token -cmatch '^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$')
-  $portion = $auth.portionEstimate
+  Assert-FormsCheck ($launch.Count -eq 4 -and $launch.ContainsKey('portionEstimate') -and
+    $launch.kind -ceq 'launch' -and $launch.protocol -ceq 'winesnap-native-forms-fixture-v3' -and
+    $launch.step -is [string] -and $launch.step -cin @('owner','without_estimate','held'))
+  $portion = $launch.portionEstimate
   if ($null -ne $portion) {
     Assert-FormsCheck (($portion -is [int] -or $portion -is [long] -or $portion -is [double] -or $portion -is [decimal]) -and
       [double]::IsFinite([double]$portion) -and $portion -ge 0)
   }
-  $payload = $auth.token.Split('.')[1].Replace('-', '+').Replace('_', '/')
-  $payload += '=' * ((4 - $payload.Length % 4) % 4)
-  $identity = ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload))) -Depth 5 -AsHashtable
-  $kind = if ($auth.step -ceq 'peer') { 'peer' } else { 'owner' }
-  Assert-FormsCheck ($identity.email -ceq ('planning-' + $kind + '-' + $auth.run + '@example.test') -and
-    $identity.role -ceq 'authenticated' -and $identity.app_metadata.winesnap_dev11_fixture -ceq $auth.run)
-  $identity = $null; $payload = $null
-
   $report.phase = 'native_controls'
   Add-Type -AssemblyName System.Windows.Forms
-  $handler = [Net.Http.HttpClientHandler]::new()
-  $handler.UseProxy = $false; $handler.UseCookies = $false; $handler.AllowAutoRedirect = $false
-  $http = [Net.Http.HttpClient]::new($handler)
-  $http.Timeout = [TimeSpan]::FromSeconds(43)
-  $http.MaxResponseContentBufferSize = 256KB
   $report.phase = 'build_forms'
   . (Join-Path $PSScriptRoot 'lib/owned-native-journal-forms.ps1')
   $ui = New-FormsJournal $portion
@@ -143,7 +122,7 @@ public static class WineSnapFormsFixtureWindow {
   $null = [WineSnapFormsFixtureWindow]::ShowWindow($ui.form.Handle, 4)
   [Windows.Forms.Application]::DoEvents()
   . (Join-Path $PSScriptRoot 'lib/owned-native-journal-forms-journey.ps1')
-  Invoke-FormsJournalJourney $auth.step
+  Invoke-FormsJournalJourney $launch.step
   Confirm-FormsProcess
   $report.nativeFormsControls = $ui.tabs -is [Windows.Forms.TabControl]
   $report.werHostRestricted = $true
@@ -164,8 +143,7 @@ public static class WineSnapFormsFixtureWindow {
     $ui.form.Dispose()
     $ui.timer.Dispose()
   }
-  if ($http) { $http.Dispose() }
-  if ($auth) { $auth.Clear() }
+  if ($launch) { $launch.Clear() }
 }
-$report | ConvertTo-Json -Depth 4 -Compress
+Write-FormsFrame @{ kind='result'; report=$report }
 if (-not $report.completed) { exit 1 }

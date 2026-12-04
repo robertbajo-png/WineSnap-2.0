@@ -1188,6 +1188,15 @@ DEV-11 or real measurements.
   goal. Hold, expiry and peer denial hid the result. The ordinary export
   contained the recipes but no private goal or comparison. No installed
   launcher was wired and no real data or mobile device was used.
+- **The isolated Windows form no longer receives the Auth token:** the
+  [parent-scoped session](owned-private-journal.md#parent-scoped-forms-session)
+  checks the fixture owner and exact active installation before launch.
+  The peer, a user-marked account and a mismatched installation were
+  denied. Three bounded actions use one inherited pipe pair per process,
+  without exposing a viewer listener, port, proof or token. Late replies
+  and replays were refused in focused tests. The full Forms journey passed
+  using 42 disposable migrations, including export and held withdrawal.
+  No real owner launcher, Windows setting or activation was changed.
 - **Deferred test-profile retirement passed:** the [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
   recovered the exact protected profile in a new process after a matched
   WebView2 shutdown and a sealed receipt. It held an unverified profile,

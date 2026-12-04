@@ -1269,15 +1269,13 @@ process boundary before and after the private journey. The flag readback
 is specific to this process and does not verify actual crash collection
 or eliminate the Windows system's separate copy mechanisms.
 
-The form uses the same loopback journal, Auth verification and protected
-file writer, not a second store. The viewer's test-claim filter rejected
-an input with only a user-set fixture marker before it opened a form. This
-filter is not authentication; the existing local Auth check still verifies
-the signed session. The client does not follow redirects, use a system
-proxy or save cookies. Each disposable viewer process gets a new
-proof; absent and previous proofs were refused. Only a protected export
-receipt returns to the form. The body with the private journal never goes
-to the ordinary web application, a browser or an AI endpoint in this test.
+The form uses the same journal, Auth verification and protected file
+writer, not a second store. The original viewer used the test Auth token
+and a per-viewer loopback proof. The
+[parent-scoped session](#parent-scoped-forms-session) replaces that transport
+for this fixture. Only a protected export receipt returns to the form.
+The private journal does not go to the ordinary web application, a browser
+or an AI endpoint in this test.
 
 Against 42 disposable migrations, the owner started with both choices off,
 made the choices independently and saved a synthesized goal and the three
@@ -1324,6 +1322,35 @@ test supplies it through Playwright; ordinary WineSnap supplies none.
 No installed opener, release setting, network route or live account was
 changed. This verifies the synthetic direction and boundary, not a
 reviewed native session launch or physical mobile behavior.
+
+### Parent-Scoped Forms Session
+
+The `--forms` rehearsal now keeps the fixture Auth token and journal proof
+in the parent. Before spawning a form, it checks the signed-in GoTrue
+identity, its server-controlled fixture marker, and the active binding to
+the exact owner and installation. The existing disposable backend denied
+the peer, an account marked only in user metadata, and the right owner
+against the wrong installation. The launch message contains the synthetic
+scenario and optional portion estimate, but no account ID, token, proof
+or port.
+
+The native form uses the inherited pipes, not HTTP. Each worker has one
+launch and sequential, size-limited requests for the journal, protected
+export and account erasure only. The parent uses the already running
+isolated test bridge; it does not open a new viewer listener. The existing
+runtime rechecks Auth, the exact binding and the store before releasing
+journal data. Export sends only the protected file receipt to the viewer.
+An ended scope rejects late replies; focused tests also reject replayed,
+oversized and unexpected frames. This does not undo a write already
+committed, or replace the view's own expiry checks.
+
+The full Forms run passed with 42 disposable migrations, the one-way
+recipe estimate, independent choices, separate measurement methods, export,
+held withdrawal and erasure. It cleaned its scratch directory and
+disposable backend. This is not a trusted opener for the real account,
+an installed process review, a parent-crash redaction test or proof of
+physical Android behavior. Keep the separately reviewed notice, exact
+Windows protections, backup scope and actual recovery gates in place.
 
 ### Native Journal Journey in WebView2
 

@@ -13,6 +13,7 @@ import { createWindowsJournalErasure } from "../src/features/private-journal/win
 import {
   createWindowsAccountErasureHandler,
   createWindowsJournalRuntime,
+  createWindowsJournalViewerBinding,
 } from "../src/features/private-journal/windows-runtime.server";
 import {
   openWindowsJournalStore,
@@ -388,6 +389,7 @@ try {
     account: string,
     body: object,
     origin = pageOrigin,
+    signal = AbortSignal.timeout(42_000),
   ) =>
     fetch(`http://127.0.0.1:${bridgeAddress.port}/api/dev11/${path}`, {
       method: "POST",
@@ -397,7 +399,8 @@ try {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(42_000),
+      signal,
+      redirect: "error",
     });
   report.phase = "live_fixture_identity";
   let initial: Response | undefined;
@@ -486,7 +489,11 @@ try {
   assert.deepEqual(Object.keys(receipt), ["file"]);
   assert.deepEqual((await exports.read(receipt.file)).readings[0].reading, reading);
   revokeOnWrite = true;
-  assert.equal((await call("export", token, input)).status, 409);
+  try {
+    assert.equal((await call("export", token, input)).status, 409);
+  } finally {
+    revokeOnWrite = false;
+  }
   await exports.read(receipt.file);
   report.localAuthAndProtectedExportPassed = true;
 
@@ -527,12 +534,16 @@ try {
     if (forms) {
       await verifyPrivateJournalForms({
         backend,
-        fixtureRun,
         owner: { ...owner, token },
         peer: { ...peer, token: peerToken },
-        proof,
-        runtime,
-        eraseAccount,
+        ordinaryToken,
+        verifyViewer: createWindowsJournalViewerBinding(isolated),
+        verifyWrongInstallation: createWindowsJournalViewerBinding({
+          ...isolated,
+          installation: randomUUID(),
+        }),
+        post: (path: Parameters<typeof call>[0], body: object, signal: AbortSignal) =>
+          call(path, token, body, pageOrigin, signal),
         exports,
         priorExport: receipt.file,
         hold: () => store!.setHold(true),

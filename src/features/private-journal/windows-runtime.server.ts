@@ -106,9 +106,29 @@ function fixtureIdentity({
   };
 }
 
+function fixtureOwner({ owner, ...options }: IdentityConfig & { owner: string }) {
+  const identity = fixtureIdentity(options);
+  if (!identity) return;
+  uuid.parse(owner);
+  return async (token: string) => {
+    const user = await identity.user(token);
+    if (user?.id === owner && (await identity.access(token)) === "active") return user.id;
+  };
+}
+
+export function createWindowsJournalViewerBinding(options: IdentityConfig & { owner: string }) {
+  const verify = fixtureOwner(options);
+  return async (token: string) => {
+    try {
+      return verify !== undefined && (await verify(token)) === options.owner;
+    } catch {
+      return false;
+    }
+  };
+}
+
 export function createWindowsJournalRuntime({
   proof,
-  owner,
   store,
   ...options
 }: IdentityConfig & {
@@ -116,15 +136,8 @@ export function createWindowsJournalRuntime({
   owner: string;
   store: Pick<WindowsJournalStore, "command" | "confirm">;
 }) {
-  const identity = fixtureIdentity(options);
-  if (!identity) return async () => journalUnavailable();
-  uuid.parse(owner);
-
-  const verify = async (token: string) => {
-    const user = await identity.user(token);
-    if (user?.id === owner && (await identity.access(token)) === "active") return user.id;
-  };
-
+  const verify = fixtureOwner(options);
+  if (!verify) return async () => journalUnavailable();
   return createJournalHandler({
     proof,
     ownerForToken: verify,

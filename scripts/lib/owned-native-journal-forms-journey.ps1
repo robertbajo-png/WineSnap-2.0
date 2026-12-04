@@ -15,13 +15,6 @@ function Set-FormsFixtureReading([int]$Method, [string]$Number, [string]$At, [in
 function Invoke-FormsJournalJourney([string]$Step) {
   $report.phase = 'read_state'
   Read-FormsFixtureState
-  if ($Step -ceq 'peer') {
-    Assert-FormsCheck ($ui.lastStatus -eq 401 -and -not $ui.state -and -not $ui.export.Enabled -and
-      -not $ui.goalEnable.Enabled -and -not $ui.readingAdd.Enabled -and -not $ui.history.Items.Count -and -not $ui.grams.Text -and
-      -not $ui.comparison.Text -and -not $ui.comparisonVerdict)
-    $report.peerDenied = $true
-    return
-  }
   Assert-FormsCheck ($ui.lastStatus -eq 200)
   if ($Step -ceq 'without_estimate') {
     Assert-FormsCheck (-not $ui.paused -and $ui.state.goalChoice.enabled -and $ui.state.goal.period -ceq 'meal' -and

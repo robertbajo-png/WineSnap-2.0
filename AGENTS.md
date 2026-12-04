@@ -193,6 +193,12 @@ process. Its one-way recipe sequel forwards only a verified per-portion
 estimate; neither goal nor result returns to the ordinary view or export.
 These tests do not install a launcher or prove actual crash and backup
 protections. See `docs/owned-private-journal.md#one-way-recipe-portion-handoff`.
+The isolated Forms parent now verifies the fixture owner and exact active
+installation before opening a view. The worker uses one inherited pipe
+pair and receives no Auth token, proof or port. Peer, user-marked and
+wrong-installation accounts were denied before launch; the 42-migration
+journey passed. This does not qualify an installed owner launcher or the
+host protections. See `docs/owned-private-journal.md#parent-scoped-forms-session`.
 The retirement rehearsal requires a matching group-exit event before
 sealing a receipt. A new process recovered the closed fixture; missing,
 copied and redirected states did not authorize deletion. A surviving viewer

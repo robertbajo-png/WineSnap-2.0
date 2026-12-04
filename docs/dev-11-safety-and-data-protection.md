@@ -525,6 +525,14 @@ for missing data, compare a single portion to a daily goal, or infer
 ketosis. The real launcher must preserve this review boundary and bind
 the handoff to the current authorized viewer before any installed use.
 
+The [parent-scoped Forms session](owned-private-journal.md#parent-scoped-forms-session)
+now verifies the fixture identity and active installation before opening
+the form. The form receives no Auth token; its inherited pipes allow only
+the existing journal, export receipt and erasure operations. An installed
+opener must still be reviewed for actual owner binding, logout and parent
+loss. This synthetic result does not qualify real enrollment or the host's
+crash, paging or backup protection.
+
 The [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
 adds a verified retry after an observed group exit, including an exit of
 the launcher while the viewer survives. If the viewer or Windows stops

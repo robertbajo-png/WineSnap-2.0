@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
-import { once } from "node:events";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { versionSchema } from "../../src/features/kitchen/domain.ts";
 import { confirmedCarbsPerPortion, estimateRecipe } from "../../src/features/nutrition/domain.ts";
-import { openDev11Loopback, privateJournalViewerHeader } from "./owned-dev11-loopback.mjs";
 import { privateJournalExportName } from "./owned-private-journal-export.mjs";
 import { createPlanningDatabaseFixture } from "./planning-database-browser.mjs";
 import { openPrivateJournalFormsScratch } from "./private-journal-export-fixture.mjs";
+import {
+  createPrivateJournalFormsSession,
+  privateJournalFormsFrames,
+} from "./private-journal-forms-session.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const worker = fileURLToPath(new URL("../check-owned-native-journal-forms.ps1", import.meta.url));
@@ -21,7 +23,7 @@ const pwsh = join(
 );
 const pageOrigin = "http://127.0.0.1:5291";
 
-async function runForms(input, temp, runtimeDigest, report) {
+async function runForms(session, launch, temp, runtimeDigest, report) {
   const child = spawn(pwsh, ["-NoProfile", "-NonInteractive", "-STA", "-File", worker], {
     cwd: temp,
     windowsHide: true,
@@ -42,20 +44,41 @@ async function runForms(input, temp, runtimeDigest, report) {
       WINESNAP_FORMS_RUNTIME_SHA256: runtimeDigest,
     },
   });
-  const chunks = [];
-  let bytes = 0;
-  child.stdout.on("data", (part) => {
-    bytes += part.length;
-    if (bytes <= 8192) chunks.push(part);
-  });
-  child.stdin.on("error", () => {});
-  const completion = once(child, "close");
-  child.stdin.end(
-    JSON.stringify({ protocol: "winesnap-native-forms-fixture-v2", ...input }) + "\n",
-  );
-  const [code] = await completion;
-  assert.ok(bytes > 0 && bytes <= 8192, "Viewer fixture report unavailable");
-  const result = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  const completion = new Promise((resolve) => child.once("close", resolve));
+  child.once("exit", session.close);
+  child.once("error", session.close);
+  child.stdin.on("error", session.close);
+  const send = (frame) =>
+    new Promise((resolve, reject) =>
+      child.stdin.write(JSON.stringify(frame) + "\n", (error) =>
+        error ? reject(error) : resolve(),
+      ),
+    );
+  let result;
+  let code;
+  try {
+    await send(launch);
+    for await (const frame of privateJournalFormsFrames(child.stdout)) {
+      assert.ok(!result, "Unexpected Forms message after report");
+      if (frame?.kind === "result") {
+        assert.ok(
+          Object.keys(frame).length === 2 && frame.report && typeof frame.report === "object",
+        );
+        result = frame.report;
+        session.close();
+        child.stdin.end();
+      } else {
+        await send(await session.respond(frame));
+      }
+    }
+    code = await completion;
+  } finally {
+    session.close();
+    child.stdin.destroy();
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await completion;
+  }
+  assert.ok(result, "Viewer fixture report unavailable");
   report.formsPhase = /^[a-z_]{1,60}$/.test(result.phase ?? "") ? result.phase : "unknown";
   if (code !== 0 && /^0x[0-9a-f]{8}$/i.test(result.failureCode ?? "")) {
     report.formsFailureCode = result.failureCode;
@@ -185,73 +208,43 @@ async function prepareRecipePortion({ backend, owner, peer, report }) {
 
 export async function verifyPrivateJournalForms({
   backend,
-  fixtureRun,
   owner,
   peer,
-  proof,
-  runtime,
-  eraseAccount,
+  ordinaryToken,
+  verifyViewer,
+  verifyWrongInstallation,
+  post,
   exports,
   priorExport,
   hold,
   report,
 }) {
   assert.equal(process.platform, "win32");
-  assert.match(fixtureRun, /^[a-f0-9]{16}$/);
+  const open = (authorize) => createPrivateJournalFormsSession({ authorize, post });
+  assert.equal(await open(() => verifyViewer(peer.token)), undefined);
+  assert.equal(await open(() => verifyViewer(ordinaryToken)), undefined);
+  assert.equal(await open(() => verifyWrongInstallation(owner.token)), undefined);
+  report.formsPeerUnmarkedAndWrongInstallationDeniedBeforeLaunch = true;
   const recipe = await prepareRecipePortion({ backend, owner, peer, report });
   const scratch = await openPrivateJournalFormsScratch(join(root, "dist"));
   try {
     const runtimeDigest = createHash("sha256")
       .update(await readFile(pwsh))
       .digest("hex");
-    let previousProof;
-    async function run(step, token, portionEstimate = recipe.portionEstimate) {
-      const currentProof = randomBytes(32).toString("hex");
-      const bridge = await openDev11Loopback({
-        proof,
-        localHandler: runtime,
-        eraseAccount,
-        pageOrigin,
-        port: 0,
-        writeExport: exports.write,
-        viewerProof: currentProof,
-      });
+    async function run(step, portionEstimate = recipe.portionEstimate) {
+      const session = await open(() => verifyViewer(owner.token));
+      assert.ok(session, "Owner and installation are not active");
       try {
-        const { port } = bridge.address();
-        for (const stale of [undefined, previousProof].filter((value, i) => value || i === 0)) {
-          const denied = await fetch(`http://127.0.0.1:${port}/api/dev11/journal`, {
-            method: "POST",
-            headers: {
-              Origin: pageOrigin,
-              Authorization: `Bearer ${token}`,
-              "Content-Type": "application/json",
-              ...(stale ? { [privateJournalViewerHeader]: stale } : {}),
-            },
-            body: '{"action":"read"}',
-            redirect: "error",
-            signal: AbortSignal.timeout(6000),
-          });
-          assert.equal(denied.status, 404);
-          await denied.body?.cancel();
-        }
+        const launch = session.launch(step, portionEstimate);
         report.formsStep = step;
         console.log(`DEV11 Windows Forms ${step}`);
-        return await runForms(
-          { port, proof: currentProof, step, run: fixtureRun, token, portionEstimate },
-          scratch.directory,
-          runtimeDigest,
-          report,
-        );
+        return await runForms(session, launch, scratch.directory, runtimeDigest, report);
       } finally {
-        const closed = once(bridge, "close");
-        bridge.close();
-        bridge.closeAllConnections();
-        await closed;
-        previousProof = currentProof;
+        session.close();
       }
     }
 
-    const ownerView = await run("owner", owner.token);
+    const ownerView = await run("owner");
     for (const key of [
       "independentChoices",
       "invalidReadingDenied",
@@ -278,19 +271,17 @@ export async function verifyPrivateJournalForms({
     );
     assert.ok(exported.readings.every(({ reading }) => Number.isFinite(Date.parse(reading.at))));
     report.formsOwnerJourneyAndProtectedExport = true;
-    assert.equal((await run("peer", peer.token)).peerDenied, true);
-    report.formsPeerDenied = true;
-    const unavailable = await run("without_estimate", owner.token, recipe.missingPortion);
+    const unavailable = await run("without_estimate", recipe.missingPortion);
     assert.equal(unavailable.missingPortionDidNotCompare, true);
     await recipe.verifyOrdinaryExport();
     report.formsPortionComparisonStayedPrivate = true;
     hold();
-    const held = await run("held", owner.token);
+    const held = await run("held");
     assert.equal(held.withdrawalWhileHeld, true);
     assert.equal(held.erasureReceiptConfirmed, true);
     assert.equal(held.comparisonHiddenWhileHeld, true);
     report.formsHeldWithdrawalAndErasureQueued = true;
-    report.formsViewerProofRotated = true;
+    report.formsParentOnlyAuthenticationPassed = true;
     report.formsVerifiedWerOwnProcessWithoutObservedChildRenderer = true;
     report.isolatedFormsPassed = true;
   } finally {
