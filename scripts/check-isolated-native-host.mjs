@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { isolatedPlanningBackend } from "./lib/isolated-planning-backend.mjs";
 import {
@@ -21,7 +22,8 @@ import { nativeJournalUnboundQuery } from "./lib/owned-native-journal-dormant.mj
 
 assert.equal(process.platform, "win32");
 const [revision, digest, mode] = process.argv.slice(2);
-const verifyWitness = mode === "--verify-packaged-witness";
+const verifyRecovery = mode === "--verify-packaged-recovery";
+const verifyWitness = mode === "--verify-packaged-witness" || verifyRecovery;
 const verifyColdRelease = mode === "--verify-cold-release" || verifyWitness;
 const verifyAdmission = mode === "--verify-host-admission" || verifyColdRelease;
 assert.ok(
@@ -183,8 +185,7 @@ function launch(
     throw new Error("Expected scheduled fixture report timed out");
   };
   const send = (action) => child.stdin.write(JSON.stringify({ action }) + "\n");
-  const close = async () => {
-    if (!terminal) child.stdin.end('{"action":"stop"}\n');
+  const waitForExit = async () => {
     const timer = setTimeout(() => child.kill(), 40_000);
     try {
       return await exited;
@@ -193,7 +194,17 @@ function launch(
       lines.close();
     }
   };
-  return { next, send, close, reported: (event) => frames.some((item) => item.event === event) };
+  const close = () => {
+    if (!terminal) child.stdin.end('{"action":"stop"}\n');
+    return waitForExit();
+  };
+  return {
+    next,
+    send,
+    close,
+    waitForExit,
+    reported: (event) => frames.some((item) => item.event === event),
+  };
 }
 
 async function signIn(account) {
@@ -755,6 +766,28 @@ try {
   );
   report.pinnedHostScheduledArchiveAndExport = true;
 
+  async function restoreFromArchive(archive, expected, overrides = {}) {
+    const recovery = launch({
+      ...options,
+      initialize: false,
+      ...overrides,
+      restoreFixtureArchive: archive,
+    });
+    try {
+      assert.equal(await recovery.waitForExit(), expected ? 0 : 1);
+      assert.equal(recovery.reported("ready"), false);
+      assert.equal(recovery.reported("maintenance"), false);
+      if (expected) {
+        assert.deepEqual(await recovery.next((m) => m.event === "fixture-restored"), {
+          event: "fixture-restored",
+          ...expected,
+        });
+      } else assert.equal(recovery.reported("fixture-restored"), false);
+    } finally {
+      await recovery.close();
+    }
+  }
+
   if (scopedAccess === "windows_journal_session_access") {
     report.phase = "pinned_host_session_termination";
     const departing = await signIn(owner);
@@ -835,6 +868,33 @@ try {
   if (verifyColdRelease) {
     report.phase = "reopened_host_refuses_unsigned_release";
     assert.equal(await host.close(), 0);
+    if (verifyRecovery) {
+      report.phase = "refuse_invalid_one_shot_restore";
+      await restoreFromArchive("../" + names[0]);
+      await restoreFromArchive(names[0], undefined, { owner: peer.id });
+      await restoreFromArchive(names[0], undefined, { initialize: true });
+      report.packagedRestoreRefusedTraversalPeerAndInitialization = true;
+      report.phase = "recover_missing_fixture_content_from_sealed_archive";
+      const localFile = join(fixture, "store", "journal-native.sqlite");
+      assert.equal((await realpath(localFile)).toLowerCase(), localFile.toLowerCase());
+      assert.deepEqual(await readdir(dirname(localFile)), [basename(localFile)]);
+      const local = new DatabaseSync(localFile);
+      try {
+        assert.equal(local.prepare("DELETE FROM journal WHERE slot='content'").run().changes, 1);
+        assert.deepEqual(
+          local
+            .prepare("SELECT slot FROM journal")
+            .all()
+            .map(({ slot }) => slot),
+          ["control"],
+        );
+      } finally {
+        local.close();
+      }
+      await restoreFromArchive(names[0], { goals: 0, readings: 1 });
+      report.packagedRestoreRecoveredOnlyFixtureContentWithoutService = true;
+      report.phase = "reopened_host_refuses_unsigned_release";
+    }
     const reopen = async () => {
       host = launch({ ...options, initialize: false });
       ({ port } = await host.next((m) => m.event === "ready"));
@@ -904,10 +964,18 @@ try {
         const refused = launch({ ...options, initialize: false });
         assert.equal(await refused.close(), 1);
         assert.equal(refused.reported("ready"), false);
+        if (verifyRecovery) {
+          await restoreFromArchive(names[0]);
+          report.packagedRestoreRefusedReplayedControl = true;
+        }
         assert.equal(sha(await readFile(witnessFile)), beforeReplay);
         report.olderJournalRefusedWithoutModifyingWitness = true;
         report.phase = "reopen_current_witnessed_withdrawal";
         await writeFile(file, withdrawn);
+        if (verifyRecovery) {
+          await restoreFromArchive(names[0], { goals: 0, readings: 0 });
+          report.packagedRestoreDidNotResurrectWithdrawnReading = true;
+        }
         await reopen();
         await checkedMaintenance();
         const response = await read();
@@ -969,6 +1037,12 @@ try {
   assert.equal(await host.close(), 0);
   host = undefined;
   await assert.rejects(() => read());
+  if (verifyRecovery) {
+    report.phase = "refuse_archive_restore_for_pending_erasure";
+    await restoreFromArchive(names[0]);
+    assert.equal(await claim(), "f");
+    report.packagedRestoreRefusedPendingErasure = true;
+  }
   report.phase = "verify_restarted_dormant_web";
   const rolledBackWeb = await baseline.startWeb(journalExportPriorWebImage, journalDeliveryLabel);
   assert.notEqual(priorWeb, rolledBackWeb);

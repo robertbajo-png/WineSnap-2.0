@@ -8,7 +8,7 @@ import type { WindowsJournalStore } from "./windows-store.server";
 
 const payloadLimit = 256 * 1024;
 const frameLimit = 360 * 1024;
-const archiveName = /^journal-\d{8}-\d{9}\.wsj$/;
+export const windowsJournalArchiveName = /^journal-\d{8}-\d{9}\.wsj$/;
 const captureRequest = z.strictObject({ request: z.literal("capture") });
 const childReport = z.strictObject({
   report: z.strictObject({
@@ -184,7 +184,7 @@ export function createWindowsJournalArchive({
 
     async restore(archive: string) {
       const refused = { completed: false as const };
-      if (busy || !archiveName.test(archive)) return refused;
+      if (busy || !windowsJournalArchiveName.test(archive)) return refused;
       busy = true;
       let plaintext: Buffer | undefined;
       try {

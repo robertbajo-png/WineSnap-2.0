@@ -10,7 +10,10 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { uuid } from "../src/features/private-journal/domain";
-import { createWindowsJournalArchive } from "../src/features/private-journal/windows-archive.server";
+import {
+  createWindowsJournalArchive,
+  windowsJournalArchiveName,
+} from "../src/features/private-journal/windows-archive.server";
 import {
   openWindowsControlWitness,
   type WindowsControlWitness,
@@ -50,6 +53,7 @@ const binding = z.strictObject({
   }),
   initialize: z.boolean(),
   intervalMs: z.number().int().min(2500).max(30_000),
+  restoreFixtureArchive: z.string().regex(windowsJournalArchiveName).optional(),
 });
 
 const refuse = () => new Error("Native host fixture refused");
@@ -105,12 +109,13 @@ try {
     const first = await input.next();
     if (first.done || first.value.length > 8192) throw refuse();
     const options = binding.parse(JSON.parse(first.value));
-    const { owner, installation, pin, intervalMs } = options;
+    const { owner, installation, pin, intervalMs, restoreFixtureArchive } = options;
     const port = new URL(options.authOrigin).port;
     if (
       pin.journalId !== installation ||
       pin.backendId !== options.fixtureRun.repeat(2) ||
-      Number(port) < 20_000
+      Number(port) < 20_000 ||
+      (restoreFixtureArchive !== undefined && options.initialize)
     )
       throw refuse();
     const commands = createNativeErasureCommands({
@@ -121,7 +126,11 @@ try {
       run: undefined,
     });
     const admission = await commands.fixtureHostAdmission();
-    if (!admission || (options.initialize && admission.state !== "active")) throw refuse();
+    if (
+      !admission ||
+      ((options.initialize || restoreFixtureArchive !== undefined) && admission.state !== "active")
+    )
+      throw refuse();
     const directory = join(root, "store");
     if (options.initialize === existsSync(join(directory, "journal-native.sqlite"))) throw refuse();
     const vaultRoot = join(root, "vault");
@@ -238,6 +247,8 @@ try {
       (admission.state === "erasing" && store.erasureState(owner)?.id !== admission.operation)
     )
       throw refuse();
+    const activeFixtureOwner = async () =>
+      (await commands.fixtureHostAdmission())?.state === "active";
     const archive = createWindowsJournalArchive({
       powershell: ps,
       worker: archiveWorker,
@@ -245,69 +256,79 @@ try {
       installation,
       owner,
       currentStore: () => store,
-      verifyCurrentControl: () => false,
+      verifyCurrentControl: async (authority) =>
+        restoreFixtureArchive !== undefined &&
+        (await activeFixtureOwner()) &&
+        witness?.isCurrent(authority) === true,
     });
-    const erasure = createWindowsJournalErasure({
-      ...commands,
-      owner,
-      currentStore: () => store,
-    });
-    const identity = {
-      fixtureBuildKey: "sb_publishable_runtime_check_not_a_real_key",
-      fixtureRun: options.fixtureRun,
-      authOrigin: options.authOrigin,
-      anonKey: options.anonKey,
-      proof: randomBytes(32).toString("hex"),
-      enabled: true,
-      installation,
-      owner,
-    };
-    const writeExport = await preparePrivateJournalExportWriter(
-      exportRoot,
-      async (path, signal) => {
-        signal.throwIfAborted();
-        verifyPath(path, true);
-      },
-    );
-    server = await openDev11Loopback({
-      proof: identity.proof,
-      port: 0,
-      pageOrigin: "http://127.0.0.1:5291",
-      writeExport,
-      localHandler: createWindowsJournalRuntime({ ...identity, store }),
-      eraseAccount: createWindowsAccountErasureHandler({ ...identity, owner, erasure }),
-      upstream: undefined,
-    });
-    const address = server.address();
-    if (!address || typeof address === "string") throw refuse();
-    reply({ event: "ready", port: address.port });
-    stopMaintenance = startWindowsJournalMaintenance({
-      retryErasure: erasure.retry,
-      tickArchive: archive.tick,
-      intervalMs,
-      retryMs: intervalMs,
-      report: (result) => reply({ event: "maintenance", ...result }),
-    });
-    for (;;) {
-      const message = await input.next();
-      if (message.done) break;
-      const line = message.value;
-      if (line === '{"action":"stop"}') break;
-      if (line === '{"action":"fixture-release"}') {
-        // Never enabled by the installed app or exposed over HTTP.
-        if ((await commands.fixtureHostAdmission())?.state !== "active" || !store.setHold(false))
-          throw refuse();
-        reply({ event: "fixture-release" });
-      } else if (line === '{"action":"fixture-resume"}') {
-        if (
-          options.initialize ||
-          (await commands.fixtureHostAdmission())?.state !== "active" ||
-          !store.setHold(true) ||
-          !(await store.releaseColdHold(owner))
-        )
-          throw refuse();
-        reply({ event: "fixture-resume" });
-      } else throw refuse();
+    if (restoreFixtureArchive !== undefined) {
+      // One-shot fixture recovery cannot open an HTTP listener or resume journal access.
+      const restored = await archive.restore(restoreFixtureArchive);
+      if (!restored.completed || !(await activeFixtureOwner()) || !store.verifyWitnessedHold(owner))
+        throw refuse();
+      reply({ event: "fixture-restored", goals: restored.goals, readings: restored.readings });
+    } else {
+      const erasure = createWindowsJournalErasure({
+        ...commands,
+        owner,
+        currentStore: () => store,
+      });
+      const identity = {
+        fixtureBuildKey: "sb_publishable_runtime_check_not_a_real_key",
+        fixtureRun: options.fixtureRun,
+        authOrigin: options.authOrigin,
+        anonKey: options.anonKey,
+        proof: randomBytes(32).toString("hex"),
+        enabled: true,
+        installation,
+        owner,
+      };
+      const writeExport = await preparePrivateJournalExportWriter(
+        exportRoot,
+        async (path, signal) => {
+          signal.throwIfAborted();
+          verifyPath(path, true);
+        },
+      );
+      server = await openDev11Loopback({
+        proof: identity.proof,
+        port: 0,
+        pageOrigin: "http://127.0.0.1:5291",
+        writeExport,
+        localHandler: createWindowsJournalRuntime({ ...identity, store }),
+        eraseAccount: createWindowsAccountErasureHandler({ ...identity, owner, erasure }),
+        upstream: undefined,
+      });
+      const address = server.address();
+      if (!address || typeof address === "string") throw refuse();
+      reply({ event: "ready", port: address.port });
+      stopMaintenance = startWindowsJournalMaintenance({
+        retryErasure: erasure.retry,
+        tickArchive: archive.tick,
+        intervalMs,
+        retryMs: intervalMs,
+        report: (result) => reply({ event: "maintenance", ...result }),
+      });
+      for (;;) {
+        const message = await input.next();
+        if (message.done) break;
+        const line = message.value;
+        if (line === '{"action":"stop"}') break;
+        if (line === '{"action":"fixture-release"}') {
+          // Never enabled by the installed app or exposed over HTTP.
+          if (!(await activeFixtureOwner()) || !store.setHold(false)) throw refuse();
+          reply({ event: "fixture-release" });
+        } else if (line === '{"action":"fixture-resume"}') {
+          if (
+            options.initialize ||
+            !(await activeFixtureOwner()) ||
+            !store.setHold(true) ||
+            !(await store.releaseColdHold(owner))
+          )
+            throw refuse();
+          reply({ event: "fixture-resume" });
+        } else throw refuse();
+      }
     }
   } finally {
     lines.close();
