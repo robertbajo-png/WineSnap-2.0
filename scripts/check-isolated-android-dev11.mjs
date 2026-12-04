@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { openAndroidMirror } from "./lib/android-emulator-mirror.mjs";
 import { isolatedPlanningBackend } from "./lib/isolated-planning-backend.mjs";
 import {
   journalDeliveryLabel,
@@ -15,16 +16,19 @@ import { createPlanningDatabaseFixture } from "./lib/planning-database-browser.m
 import { candidateWebRevision } from "./lib/private-journal-dormant-candidate.mjs";
 
 assert.equal(process.platform, "win32");
-assert.equal(process.argv.length, 2);
+const demo = process.argv[2] === "--demo";
+assert.equal(process.argv.length, demo ? 3 : 2);
 const root = await realpath(fileURLToPath(new URL("../", import.meta.url)));
 assert.ok(!/(?:^|[\\/])OneDrive[^\\/]*(?:[\\/]|$)/i.test(root));
 const serial = "emulator-5580";
 const avd = "ScentSnap_API35";
-const pkg = "se.boleoai.winesnap.dev11probe";
+const pkg = demo ? "se.boleoai.winesnap.emulatordemo" : "se.boleoai.winesnap.dev11probe";
 const preview = "se.boleoai.winesnap.emulator";
 const activity = preview + ".PreviewActivity";
 const base = "http://127.0.0.1:5329";
 const fixtureOrigin = "http://127.0.0.1:54323";
+const demoPort = 5333;
+const demoMs = 30 * 60 * 1000;
 const key = "sb_publishable_runtime_check_not_a_real_key";
 const journalPaths = ["/api/dev11/journal", "/api/dev11/export", "/api/dev11/account-erasure"];
 const sdk = join(process.env.LOCALAPPDATA, "Android/Sdk");
@@ -35,6 +39,7 @@ const powershell = join(
 const exec = promisify(execFile);
 const report = {
   checkedAt: new Date().toISOString(),
+  demo,
   synthetic: true,
   physicalDevice: false,
   androidFileDownloadVerified: false,
@@ -103,11 +108,31 @@ function limited(promise, seconds = 20) {
   return Promise.race([promise, expiry]).finally(() => clearTimeout(timeout));
 }
 
+async function keepDemoOpen(page) {
+  let end;
+  const done = new Promise((resolve) => {
+    end = resolve;
+  });
+  const expiry = setTimeout(end, demoMs);
+  page.once("close", end);
+  process.once("SIGINT", end);
+  process.once("SIGTERM", end);
+  try {
+    await done;
+  } finally {
+    clearTimeout(expiry);
+    page.off("close", end);
+    process.off("SIGINT", end);
+    process.off("SIGTERM", end);
+  }
+}
+
 let apk,
   probeDigest,
   previewDigest,
   installed = false,
   device,
+  closeMirror,
   restorePreview = false;
 try {
   await checkIsolatedDevice();
@@ -141,7 +166,7 @@ try {
         "-NonInteractive",
         "-File",
         join(root, "scripts/build-android-emulator-preview.ps1"),
-        "-JournalProbe",
+        demo ? "-Demo" : "-JournalProbe",
       ],
       60000,
     ),
@@ -151,7 +176,9 @@ try {
   apk = await realpath(build.Apk);
   assert.match(
     relative(root, apk).replaceAll("\\", "/"),
-    /^dist\/android-dev11-probe-[a-f0-9]{32}\/WineSnap-DEV11-Probe\.apk$/,
+    demo
+      ? /^dist\/android-demo-[a-f0-9]{32}\/WineSnap-Demo\.apk$/
+      : /^dist\/android-dev11-probe-[a-f0-9]{32}\/WineSnap-DEV11-Probe\.apk$/,
   );
   probeDigest = createHash("sha256")
     .update(await readFile(apk))
@@ -223,7 +250,9 @@ try {
     mealPhotos: true,
     relayWeb: backend.requestWeb,
   });
-  const wines = ["Syntetiskt mobilvin A", "Syntetiskt mobilvin B"];
+  const wines = demo
+    ? ["Rött exempelvin", "Annat testkontos vin"]
+    : ["Syntetiskt mobilvin A", "Syntetiskt mobilvin B"];
   const accounts = [fixture.owner, fixture.peer];
   for (const [index, account] of accounts.entries()) {
     const saved = await backend.admin("/wines", {
@@ -274,13 +303,60 @@ try {
     page.evaluate(
       () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
     );
-  for (const [index, account] of accounts.entries()) {
-    stage(index === 0 ? "owner_login_and_mobile_boundary" : "peer_login_and_mobile_boundary");
+  const signIn = async (account) => {
     await go("/login");
     await page.locator("#email").fill(account.email);
     await page.locator("#password").fill(account.password);
     await page.getByRole("button", { name: "Logga in", exact: true }).click();
     await page.waitForURL(base + "/");
+  };
+  if (demo) {
+    stage("verify_interactive_demo");
+    const profile = await backend.admin("/profiles?id=eq." + fixture.owner.id + "&select=id", {
+      method: "PATCH",
+      headers: { "content-type": "application/json", prefer: "return=representation" },
+      body: JSON.stringify({ onboarded_at: new Date().toISOString() }),
+    });
+    assert.equal(profile.status, 200);
+    assert.deepEqual(await profile.json(), [{ id: fixture.owner.id }]);
+    const recipeName = "Rostad tomatpasta (demo)";
+    await signIn(fixture.owner);
+    await fixture.recipe(fixture.owner, recipeName);
+    await go("/kitchen#recipes");
+    await page.getByText(recipeName, { exact: true }).first().waitFor();
+    assert.equal(await validateWidth(), true);
+    assert.equal(await page.locator('option[value="private-journal"]').count(), 0);
+    await go("/cellar");
+    await page.getByText(wines[0], { exact: true }).waitFor();
+    assert.equal(await page.getByText(wines[1], { exact: true }).count(), 0);
+    assert.equal(await validateWidth(), true);
+    await go("/");
+    await page.locator('a[href="/kitchen"]').first().waitFor({ state: "attached" });
+    assert.equal(page.url(), base + "/");
+    assert.equal(await validateWidth(), true);
+    assert.equal(report.realFixtureLogins, 1);
+    for (const field of ["externalRequests", "fixtureErrors", "pageErrors"])
+      assert.equal(report[field], 0);
+    await checkIsolatedDevice();
+    const capture = async () => {
+      if (new URL(page.url()).origin !== base) throw new Error("Demo WebView left its test origin");
+      return page.screenshot({ scale: "css", timeout: 5000 });
+    };
+    const frame = await capture();
+    await writeFile(join(dirname(apk), "demo.png"), frame, { flag: "wx" });
+    closeMirror = await openAndroidMirror(demoPort, capture);
+    report.demoVerifiedViews = ["home", "kitchen", "cellar"];
+    report.viewer = `http://127.0.0.1:${demoPort}/`;
+    report.demoExpiresAt = new Date(Date.now() + demoMs).toISOString();
+    await writeFile(join(dirname(apk), "demo-ready.json"), JSON.stringify(report, null, 2) + "\n", {
+      flag: "wx",
+    });
+    stage("interactive_demo_ready");
+    await keepDemoOpen(page);
+  }
+  for (const [index, account] of (demo ? [] : accounts).entries()) {
+    stage(index === 0 ? "owner_login_and_mobile_boundary" : "peer_login_and_mobile_boundary");
+    await signIn(account);
     await go("/kitchen#private-journal");
     await page.getByRole("option", { name: "Receptens näring" }).waitFor({ state: "attached" });
     assert.equal(await page.locator('option[value="private-journal"]').count(), 0);
@@ -336,19 +412,25 @@ try {
     await signOut.click();
     await signOut.waitFor({ state: "hidden" });
   }
-  assert.equal(report.realFixtureLogins, 2);
-  for (const field of ["externalRequests", "mutations", "fixtureErrors", "pageErrors"])
-    assert.equal(report[field], 0);
-  await checkIsolatedDevice();
-  report.directJournalAndErasureDenied = true;
-  report.ordinaryOwnerExportsIsolated = true;
-  report.mobileLayoutFits = true;
+  if (!demo) {
+    assert.equal(report.realFixtureLogins, 2);
+    for (const field of ["externalRequests", "mutations", "fixtureErrors", "pageErrors"])
+      assert.equal(report[field], 0);
+    await checkIsolatedDevice();
+    report.directJournalAndErasureDenied = true;
+    report.ordinaryOwnerExportsIsolated = true;
+    report.mobileLayoutFits = true;
+  }
   report.completed = true;
 } catch (error) {
   report.failure = error.name;
   report.failureLine = /check-isolated-android-dev11\.mjs:(\d+):/.exec(error.stack)?.[1];
 } finally {
   let cleanup = true;
+  if (closeMirror)
+    await closeMirror().catch(() => {
+      cleanup = false;
+    });
   if (device)
     await limited(device.close(), 5).catch(() => {
       cleanup = false;

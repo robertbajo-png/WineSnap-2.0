@@ -115,6 +115,10 @@ routes stayed closed. The repeat verified the exact `147bd28` dormant
 candidate and preserved the original preview. Don't reuse it for physical
 devices, installed Windows activity or real-use acceptance. See
 `docs/android-emulator-preview.md` and the canonical verification checkpoint.
+Its separate `--demo` mode opens Home, Kitchen and Cellar with a disposable
+signed-in account. Use only its app-scoped read-only Codex mirror and the
+existing read-only emulator; never attach the demo to the installed runtime,
+real credentials or external services. It is not mobile release acceptance.
 The December 4 native fixture also compared the ordinary export before and
 with both synthetic private values active. Ordinary account data was
 unchanged; only local journal and bodyless identity traffic was accepted,

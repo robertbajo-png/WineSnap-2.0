@@ -35,6 +35,13 @@ AGENTS.md still apply. This document contains no credentials or private user dat
 
 **P0:** [January 2027 Mobile Launch](mobile-launch-january-2027.md) supersedes earlier parked-mobile and local-Windows-only decisions. The current DEV-01–DEV-12 entries below remain historically accurate **Windows/local work evidence**; they are not mobile acceptance. Track `MOB-xx` deliverables independently and begin now. **Android-first, cross-platform by design (owner approved 2026-12-03):** target Android core by Dec 15 and Android QA by Dec 22; validate the iOS build path and first test build by Dec 10, maintain iOS compatibility throughout, and finish iOS QA by Dec 29. Both apps must be ready by 2027-01-15; target submissions by 2027-01-05 subject to independent review and explicit owner approval, and public availability by Jan 15 subject to store review and account requirements. Follow the updated mobile directive for the exact sequence and blockers; no unverified publication claims. Do not equate test builds or opened store review with a published app.
 
+**December 4 emulator preview:** [WineSnap Demo](android-emulator-preview.md#interactive-android-demo)
+opened Home, Kitchen and Cellar in Android WebView using only synthetic data.
+It can be viewed alongside the conversation in Codex. The disposable APK
+does not replace the login preview or the owned Windows app; neither the
+private journal nor external services are enabled. Next mobile milestone
+remains the Capacitor/bundling and secure staging feasibility work.
+
 ## Starting Evidence
 
 | Area             | Actual baseline                                                                                         | Evidence                                                                 |

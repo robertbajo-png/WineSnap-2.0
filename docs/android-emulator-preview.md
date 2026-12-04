@@ -23,6 +23,36 @@ the existing API 35 emulator, and the actual emulator frame showed the
 WineSnap sign-in screen. No host configuration, owned installation, tunnel
 or old production was changed.
 
+## Interactive Android Demo
+
+On the existing read-only API 35 emulator, run:
+
+```powershell
+node --import tsx scripts/check-isolated-android-dev11.mjs --demo
+```
+
+This installs **WineSnap Demo** beside the login preview and launches a
+pre-signed-in synthetic account against a disposable database. Use the
+Android emulator window to interact. The
+[read-only Codex view](http://127.0.0.1:5333/) shows only the demo WebView,
+not the Android notification shade or other apps. The server binds to
+loopback and does not cache or store the live frames.
+
+The demo has no Android internet permission. It reuses the same pinned
+compiled web and allowlisted ADB relay as the boundary check below. It runs
+for up to 30 minutes or until the demo WebView closes, then verifies and
+removes only its own APK and test backend. The login preview is preserved.
+The installed Windows app and connectors are not used; live AI, native
+camera and private journal measurements are not part of this demo.
+
+**December 4:** the signed APK ran in Android WebView; the start page,
+example recipe in Kitchen and owner-only test wine in Cellar fit the mobile
+viewport. The Codex view returned a live PNG without caching and denied
+requests to write or retrieve an unmarked frame. An early demo shutdown
+removed its APK and test backend and preserved the login preview. This is
+an interactive local preview, not a native Android release or completion
+of the mobile packaging milestone.
+
 ## DEV-11 Android Boundary Check
 
 Run the automated probe from the local Windows checkout, with the exact

@@ -29,8 +29,9 @@ public final class PreviewActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
-        final boolean probe = "se.boleoai.winesnap.dev11probe".equals(getPackageName());
-        if (probe) {
+        final boolean isolated = "se.boleoai.winesnap.dev11probe".equals(getPackageName())
+            || "se.boleoai.winesnap.emulatordemo".equals(getPackageName());
+        if (isolated) {
             WebView.setWebContentsDebuggingEnabled(true);
             ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
                 @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
@@ -53,16 +54,16 @@ public final class PreviewActivity extends Activity {
 
             @Override public WebResourceResponse shouldInterceptRequest(WebView web, WebResourceRequest request) {
                 Uri url = request.getUrl();
-                if (pageOrigin(url) || (probe && !request.isForMainFrame() && isOrigin(url, "127.0.0.1", 54323))
+                if (pageOrigin(url) || (isolated && !request.isForMainFrame() && isOrigin(url, "127.0.0.1", 54323))
                     || "data".equals(url.getScheme()) || "blob".equals(url.getScheme())) return null;
                 return blocked();
             }
 
             private boolean pageOrigin(Uri url) {
-                return probe ? isOrigin(url, "127.0.0.1", 5329) : isOrigin(url, "10.0.2.2", 5328);
+                return isolated ? isOrigin(url, "127.0.0.1", 5329) : isOrigin(url, "10.0.2.2", 5328);
             }
         });
         setContentView(view);
-        view.loadUrl(probe ? "about:blank" : PREVIEW);
+        view.loadUrl(isolated ? "about:blank" : PREVIEW);
     }
 }

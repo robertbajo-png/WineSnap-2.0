@@ -1,7 +1,8 @@
-param([switch]$JournalProbe)
+param([switch]$JournalProbe, [switch]$Demo)
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Windows Android SDK is required for this local preview.' }
+if ($JournalProbe -and $Demo) { throw 'Select only one Android preview variant.' }
 . (Join-Path $PSScriptRoot 'lib/owned-private-journal-vault.ps1')
 $root = Assert-OwnedJournalPath (Split-Path -Parent $PSScriptRoot)
 $sdk = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, (Join-Path $env:LOCALAPPDATA 'Android/Sdk')) |
@@ -15,7 +16,7 @@ $tools = Join-Path $sdk 'build-tools/35.0.0'
 $android = Join-Path $sdk 'platforms/android-35/android.jar'
 $source = Join-Path $PSScriptRoot 'android-emulator-preview'
 if (-not [IO.File]::Exists($android) -or -not [IO.File]::Exists((Join-Path $tools 'aapt2.exe'))) { throw 'Existing API 35 build tools required.' }
-$variant = if ($JournalProbe) { 'android-dev11-probe' } else { 'android-emulator-preview' }
+$variant = if ($Demo) { 'android-demo' } elseif ($JournalProbe) { 'android-dev11-probe' } else { 'android-emulator-preview' }
 $out = Assert-OwnedJournalPath (Join-Path $root ('dist/' + $variant + '-' + [guid]::NewGuid().ToString('N')))
 $classes = Join-Path $out 'classes'
 $dex = Join-Path $out 'dex'
@@ -27,9 +28,9 @@ function Check-Build { if ($LASTEXITCODE -ne 0) { throw 'Android preview build s
 $classJar = Join-Path $out 'classes.jar'
 $base = Join-Path $out 'base.apk'
 $aligned = Join-Path $out 'aligned.apk'
-$apk = Join-Path $out $(if ($JournalProbe) { 'WineSnap-DEV11-Probe.apk' } else { 'WineSnap-Test.apk' })
-$manifest = Join-Path $source $(if ($JournalProbe) { 'ProbeManifest.xml' } else { 'AndroidManifest.xml' })
-$package = if ($JournalProbe) { 'se.boleoai.winesnap.dev11probe' } else { 'se.boleoai.winesnap.emulator' }
+$apk = Join-Path $out $(if ($Demo) { 'WineSnap-Demo.apk' } elseif ($JournalProbe) { 'WineSnap-DEV11-Probe.apk' } else { 'WineSnap-Test.apk' })
+$manifest = Join-Path $source $(if ($Demo) { 'DemoManifest.xml' } elseif ($JournalProbe) { 'ProbeManifest.xml' } else { 'AndroidManifest.xml' })
+$package = if ($Demo) { 'se.boleoai.winesnap.emulatordemo' } elseif ($JournalProbe) { 'se.boleoai.winesnap.dev11probe' } else { 'se.boleoai.winesnap.emulator' }
 $signing = Join-Path $out 'synthetic-signing.p12'
 & (Join-Path $java 'bin/javac.exe') --release 8 -classpath $android -d $classes (Join-Path $source 'PreviewActivity.java')
 Check-Build
