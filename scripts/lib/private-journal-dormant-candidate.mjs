@@ -13,8 +13,8 @@ import {
 
 // Rehearsal images remain distinct even when the installer selects the same source and manifest.
 export const candidateMode = "--native-dormant-candidate";
-export const candidateWebRevision = "69a73dc9175d1e2362fc2366d63459f8c434c141";
-export const candidateManifest = "8c9dbe948253c42251907d9f888040e9e16b2c0a2e2e7fc5941c42ffa8e11303";
+export const candidateWebRevision = "147bd28e8f22356342b74dda82d75783d699098d";
+export const candidateManifest = "2211888d6ba8e0f93c13a3561f8a9862b7b386d8e48f67f0a2bb788b30c2714d";
 const rehearsalLabels = (revision, manifest) =>
   Object.freeze({
     [nativeDormantLabel]: manifest,

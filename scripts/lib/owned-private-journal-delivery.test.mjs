@@ -394,15 +394,22 @@ describe("dormant journal delivery safety", () => {
       "e5f551e7ed255987f5505d8d8e02c7ec0b1956bb40a31290b80f276c2a2ca2eb",
       "2793a3db8c0909e02e8c72aceb97c466fbf2ae11",
     ],
+    [
+      "69a73dc owned build",
+      "8c9dbe948253c42251907d9f888040e9e16b2c0a2e2e7fc5941c42ffa8e11303",
+      "69a73dc9175d1e2362fc2366d63459f8c434c141",
+      "owned",
+    ],
   ])(
     "verifies the historical dormant pair (%s) without selecting it for refresh",
-    async (_, historical, source) => {
+    async (_, historical, source, build) => {
       const web = {
         Config: {
           Labels: {
             [journalLabelKey]: journalDeliveryLabel,
             [nativeDormantLabel]: historical,
             ...(source ? { [nativeDormantSourceLabel]: source } : {}),
+            ...(build ? { [nativeDormantBuildLabel]: build } : {}),
           },
           Env: ["VITE_PRIVATE_JOURNAL_ENABLED=false"],
         },

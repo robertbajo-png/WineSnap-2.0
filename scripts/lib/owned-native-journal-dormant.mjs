@@ -4,10 +4,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-export const nativeDormantWebRevision = "69a73dc9175d1e2362fc2366d63459f8c434c141";
+export const nativeDormantWebRevision = "147bd28e8f22356342b74dda82d75783d699098d";
 export const nativeDormantPackageRevision = nativeDormantWebRevision;
 export const nativeDormantManifest =
-  "8c9dbe948253c42251907d9f888040e9e16b2c0a2e2e7fc5941c42ffa8e11303";
+  "2211888d6ba8e0f93c13a3561f8a9862b7b386d8e48f67f0a2bb788b30c2714d";
 export const nativeDormantLabel = "winesnap.native-journal-stage";
 export const nativeDormantSourceLabel = "winesnap.native-journal-web-source";
 export const nativeDormantBuildLabel = "winesnap.native-journal-build";
@@ -23,6 +23,10 @@ const dormantPins = new Map([
     { revision: nativeDormantPackageRevision, files: 7, paired: true, owned: true },
   ],
   // The earlier reviewed pairings remain verifiable, but no new refresh selects them.
+  [
+    "8c9dbe948253c42251907d9f888040e9e16b2c0a2e2e7fc5941c42ffa8e11303",
+    { revision: "69a73dc9175d1e2362fc2366d63459f8c434c141", files: 7, paired: true, owned: true },
+  ],
   [
     "e5f551e7ed255987f5505d8d8e02c7ec0b1956bb40a31290b80f276c2a2ca2eb",
     { revision: "2793a3db8c0909e02e8c72aceb97c466fbf2ae11", files: 7, paired: true },

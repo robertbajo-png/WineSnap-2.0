@@ -1124,9 +1124,9 @@ DEV-11 or real measurements.
   restoring it did not reopen the old handle. Fresh verification starts
   held. The separately staged `147bd28` fixture passed scheduled archive,
   protected export, older-session restore refusal, dormant rollback with
-  ordinary writes, and erasure retry after reopening. The local installer
-  pin is unchanged. The tests did not change Windows settings, start a
-  live journal or verify actual crash and independent-copy behavior.
+  ordinary writes, and erasure retry after reopening. The tests did not
+  change Windows settings, start a live journal or verify actual crash and
+  independent-copy behavior. The separate same-source pairing is below.
 - **Configured or unverified LocalDumps settings now stop startup:** the
   [new check](owned-private-journal.md#localdumps-start-check) examines both
   registry views for the specific process names without reading any value
@@ -1248,7 +1248,7 @@ DEV-11 or real measurements.
   unavailable and the delivery guard detected the partial SQL fence.
   Treat resumed native enrollment and ordinary Auth continuity as
   separate decisions after any future approved recovery.
-- **The newer dormant web and native package passed as an exact pair:**
+- **The earlier dormant web and native package passed as an exact pair:**
   [the same-source rehearsal](owned-private-journal.md#same-source-dormant-delivery-candidate)
   built both from `69a73dc`. The rehearsal verified refusal of mixed
   versions, exact rollback, preservation of ordinary writes, private
@@ -1266,12 +1266,14 @@ DEV-11 or real measurements.
   No backups, Windows settings or installed services changed.
 - **The installer source is pinned without making the test image installable:**
   the [December 4 guarded selection](owned-private-journal.md#pinned-dormant-installer-candidate)
-  selects `69a73dc` and its staged manifest. The 42-migration isolated run
+  selects `147bd28` and its staged manifest, including the open-store
+  protection above. The isolated candidate and configured installer runs
   verified rejection before switching even when a rehearsal image had the
   matching pair and was presented with the owned-build label. Exact fallback,
-  preservation of ordinary writes and restore of 79 ordinary relations passed.
-  The installed baseline and paused tunnel remain unchanged. The next local
-  action requires an approved window and a fresh backup restored in isolation.
+  preservation of ordinary writes, no DDL, ingress denial and restore of 79
+  ordinary relations passed. `69a73dc` is historical only. The installed
+  baseline and paused tunnel remain unchanged. The next local action requires
+  an approved window and a fresh backup restored in isolation.
 - **Deferred test-profile retirement passed:** the [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
   recovered the exact protected profile in a new process after a matched
   WebView2 shutdown and a sealed receipt. It held an unverified profile,

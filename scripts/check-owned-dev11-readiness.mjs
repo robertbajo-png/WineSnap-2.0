@@ -30,7 +30,7 @@ import {
 } from "./lib/private-journal-dormant-candidate.mjs";
 import { readBoundedJson } from "./lib/release-readiness.mjs";
 
-const rehearsalImage = "sha256:a7ab33637890d2272368dc9d36908976280de12a0d8eb048af68733d0045085b";
+const rehearsalImage = "sha256:ad407e9f2711c65fb49b8f055399ecc760b4ab68ee8d95e40986cc2163a660e3";
 const destinations = ["store", "storeKey", "archiveVault", "export"];
 const protection = hostVolumeEvidence.pick({ status: true, evidence: true });
 const destination = z.object({

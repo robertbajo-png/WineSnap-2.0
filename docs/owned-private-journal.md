@@ -770,7 +770,7 @@ installed launcher or a restore of the whole computer.
 ### Guarded Dormant Delivery and Startup
 
 The dedicated `PrivateJournalUpdate` native-dormant option pairs the
-exact staged manifest with a web refresh from the same source `69a73dc`. It only
+exact staged manifest with a web refresh from the same source `147bd28`. It only
 accepts the known prior image `e08facb38737`, a clean reviewed checkout
 and a freshly restored encrypted ordinary backup tied to the same image
 and installation. The public tunnel must be paused. The legacy journal
@@ -829,7 +829,7 @@ must preserve the erasure fence and accepted requests.
 
 ### Same-Source Dormant Delivery Candidate
 
-The server-session check and the dormant web have now been rehearsed
+The earlier server-session check and dormant web were rehearsed
 from the same source `69a73dc9175d1e2362fc2366d63459f8c434c141`.
 The seven-file native manifest is
 `8c9dbe948253c42251907d9f888040e9e16b2c0a2e2e7fc5941c42ffa8e11303`.
@@ -858,14 +858,20 @@ disposable resources were removed.
 
 ### Pinned Dormant Installer Candidate
 
-**December 4:** the guarded installer now selects `69a73dc` and the
-matching seven-file manifest above. It must build a new owned image from
-that Git revision in the approved window. `2793a3d` remains a historical
-verification pin, not a selection for a new refresh. The installed
-`e08facb38737` baseline did not change.
+**December 4:** the guarded installer now selects
+`147bd28e8f22356342b74dda82d75783d699098d` and its seven-file manifest
+`2211888d6ba8e0f93c13a3561f8a9862b7b386d8e48f67f0a2bb788b30c2714d`.
+The same-source synthetic web image is
+`sha256:ad407e9f2711c65fb49b8f055399ecc760b4ab68ee8d95e40986cc2163a660e3`.
+It includes the source with the open-store ACL and identity checks. The
+installer must build a new owned image from that Git revision in an approved
+window. `69a73dc` and `2793a3d` remain historical verification pins, not
+selections for a new refresh. The installed `e08facb38737` baseline did not
+change.
 
-The separate `--native-dormant` rehearsal used the configured installer
-source and package while running the exact networkless test image.
+Both `--native-dormant-candidate` and `--native-dormant` rehearsals used
+this exact networkless test image and staged manifest. The second probe
+read the pair from the configured installer pin.
 The real delivery guard rejected that image before retaining or switching
 the previous container, even when the probe supplied the `owned` build
 label along with the matching source and manifest. The same replacement
@@ -1187,8 +1193,9 @@ fence. The dormant web rollback kept pending erasure fenced and allowed
 ordinary wine writes. Reopening the disposable host completed the scheduled
 erasure retry; the fixture files and database were removed. The harness
 waits for a fresh maintenance report for the post-restore read and does not
-retry mutations or export. This package is not installable. The dormant
-installer pin remains `69a73dc`.
+retry mutations or export. The synthetic host itself is not installable.
+See the [dormant pairing](#pinned-dormant-installer-candidate) for the
+separate preparation and rollback of its same-source web image.
 
 ### Process-Level Diagnostics Rehearsal
 
