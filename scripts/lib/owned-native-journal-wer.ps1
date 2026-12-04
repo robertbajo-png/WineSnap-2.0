@@ -142,3 +142,13 @@ function Get-NativeJournalWerState([Diagnostics.Process]$Process) {
     return [WineSnapNativeJournalWer]::Observe($Process.SafeHandle)
   } catch { return 'unknown' }
 }
+
+function Assert-NativeJournalWerScope {
+  $current = [Diagnostics.Process]::GetCurrentProcess()
+  try {
+    if ((Get-NativeJournalWerState $current) -cne 'no_heap' -or
+      -not (Get-NativeJournalLocalDumpScope @('pwsh.exe')).noObservedOverrides) {
+      throw 'The journal process diagnostic scope could not be verified.'
+    }
+  } finally { $current.Dispose() }
+}

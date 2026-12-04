@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+  copyFile,
   lstat,
   mkdir,
   readFile,
@@ -17,6 +18,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { journalDays } from "../src/features/private-journal/domain";
 import { createWindowsJournalArchive } from "../src/features/private-journal/windows-archive.server";
+import { journalPowerShellEnvironment } from "../src/features/private-journal/windows-diagnostics.server";
 import {
   openWindowsJournalStore,
   type WindowsJournalStore,
@@ -33,6 +35,7 @@ const vault = fileURLToPath(new URL("./lib/owned-private-journal-vault.ps1", imp
 const copyScope = fileURLToPath(
   new URL("./lib/owned-native-journal-copy-scope.ps1", import.meta.url),
 );
+const wer = fileURLToPath(new URL("./lib/owned-native-journal-wer.ps1", import.meta.url));
 const out = resolve("dist");
 await mkdir(out, { recursive: true });
 assert.equal((await realpath(out)).toLowerCase(), out.toLowerCase());
@@ -42,6 +45,10 @@ const archiveRoot = join(directory, "vault");
 const keyRoot = join(directory, "store-key");
 const archiveDir = join(archiveRoot, "archives");
 const filename = join(directory, "journal-native.sqlite");
+const scopeRoot = join(directory, "scope-probe");
+const scopeLib = join(scopeRoot, "lib");
+const scopeWorker = join(scopeRoot, "run-owned-native-journal-archive.ps1");
+const scopeReceipt = join(scopeRoot, "recheck.txt");
 const installation = randomUUID();
 const owner = randomUUID();
 const revision = randomUUID();
@@ -161,6 +168,78 @@ function loseContent() {
   store = open();
 }
 
+async function prepareArchiveScopeProbe() {
+  native("$null=New-OwnedJournalDirectory $env:FIXTURE_PATH", scopeRoot);
+  native("$null=New-OwnedJournalDirectory $env:FIXTURE_PATH", scopeLib);
+  await copyFile(worker, scopeWorker);
+  await copyFile(vault, join(scopeLib, "owned-private-journal-vault.ps1"));
+  await copyFile(copyScope, join(scopeLib, "owned-native-journal-copy-scope.ps1"));
+  await writeFile(
+    join(scopeLib, "owned-native-journal-wer.ps1"),
+    (await readFile(wer, "utf8")) +
+      `
+# This private fixture copy injects an unknown readback at one exact handoff.
+$script:ScopeProbeRead = 0
+$script:ScopeProbeReceipt = Join-Path (Split-Path -Parent $PSScriptRoot) 'recheck.txt'
+$script:OriginalWerRead = (Get-Command Get-NativeJournalWerState -CommandType Function).ScriptBlock
+function Get-NativeJournalWerState([Diagnostics.Process]$Process) {
+  $callers = (Get-PSCallStack).FunctionName
+  if ('Read-NativeJournalFrame' -in $callers) { $script:ScopeProbeRead++ }
+  if (($env:FIXTURE_ARCHIVE_SCOPE -ceq 'capture' -and $script:ScopeProbeRead -eq 2) -or
+    ($env:FIXTURE_ARCHIVE_SCOPE -ceq 'restore' -and 'Send-NativeJournalFrame' -in $callers)) {
+    [IO.File]::WriteAllText($script:ScopeProbeReceipt, $env:FIXTURE_ARCHIVE_SCOPE)
+    return 'unknown'
+  }
+  & $script:OriginalWerRead $Process
+}
+`,
+    { flag: "wx" },
+  );
+}
+
+async function archiveScopeProbe(step: "capture" | "restore", archive?: string) {
+  assert.equal(archive === undefined, step === "capture");
+  const binding = { protocol: "winesnap-native-archive-v2", root: archiveRoot, installation };
+  const frames = archive
+    ? [{ ...binding, action: "read", archive }]
+    : [
+        { ...binding, action: "tick", prunedReadings: 0 },
+        {
+          bytes: Buffer.from(
+            JSON.stringify({
+              version: 1,
+              format: "owned-windows-native",
+              installation,
+              owner,
+              capturedAt: new Date().toISOString(),
+              state: { goal: { period: "meal", grams: "313.333" }, readings: [] },
+            }),
+          ).toString("base64"),
+        },
+      ];
+  const result = await new Promise<{ code: string | number | undefined; text: string }>(
+    (resolve) => {
+      const child = execFile(
+        pwsh,
+        ["-NoProfile", "-NonInteractive", "-File", scopeWorker],
+        {
+          env: { ...journalPowerShellEnvironment(), FIXTURE_ARCHIVE_SCOPE: step },
+          timeout: 15_000,
+          maxBuffer: 400 * 1024,
+          windowsHide: true,
+        },
+        (error, stdout) => resolve({ code: error?.code ?? 0, text: stdout.trim() }),
+      );
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n");
+    },
+  );
+  assert.equal(result.code, 1);
+  assert.ok(result.text === (step === "capture" ? '{"request":"capture"}' : ""));
+  assert.equal(await readFile(scopeReceipt, "utf8"), step);
+  await removeFile(scopeReceipt);
+}
+
 async function removeFile(path: string) {
   assert.equal((await realpath(path)).toLowerCase(), path.toLowerCase());
   assert.ok((await lstat(path)).isFile());
@@ -171,6 +250,26 @@ async function cleanup() {
   store?.close();
   if (!created) return;
   assert.equal((await realpath(directory)).toLowerCase(), directory.toLowerCase());
+  if ((await readdir(directory)).includes("scope-probe")) {
+    assert.equal((await realpath(scopeRoot)).toLowerCase(), scopeRoot.toLowerCase());
+    for (const name of await readdir(scopeRoot)) {
+      if (name === "lib") {
+        assert.equal((await realpath(scopeLib)).toLowerCase(), scopeLib.toLowerCase());
+        for (const file of await readdir(scopeLib)) {
+          assert.match(
+            file,
+            /^owned-(private-journal-vault|native-journal-(copy-scope|wer))\.ps1$/,
+          );
+          await removeFile(join(scopeLib, file));
+        }
+        await rmdir(scopeLib);
+      } else {
+        assert.match(name, /^(run-owned-native-journal-archive\.ps1|recheck\.txt)$/);
+        await removeFile(join(scopeRoot, name));
+      }
+    }
+    await rmdir(scopeRoot);
+  }
   for (const root of [archiveRoot, keyRoot]) {
     assert.equal((await realpath(root)).toLowerCase(), root.toLowerCase());
     const archives = join(root, "archives");
@@ -278,6 +377,12 @@ try {
   const deleted = add("911.102", now - 65_000);
   const edited = add("911.103", now - 70_000);
   add("911.104", now - journalDays * 24 * hour + 60_000);
+  report.phase = "diagnostic_loss_before_archive_capture";
+  await prepareArchiveScopeProbe();
+  await archiveScopeProbe("capture");
+  assert.deepEqual(await readdir(archiveDir), []);
+  report.diagnosticLossRefusedCapture = true;
+  report.phase = "protected_capture";
   assert.equal((await archives.tick()).completed, true);
   const names = await readdir(archiveDir);
   assert.equal(names.length, 1);
@@ -289,6 +394,11 @@ try {
       !sealed.includes("311.997") &&
       !sealed.includes(owner),
   );
+  report.phase = "diagnostic_loss_before_archive_release";
+  await archiveScopeProbe("restore", archive);
+  assert.deepEqual(await readFile(join(archiveDir, archive)), sealed);
+  report.diagnosticLossWithheldRestoreFrame = true;
+  report.phase = "protected_capture";
   assert.equal((await archives.tick()).completed, true);
   assert.deepEqual(await readdir(archiveDir), names);
   report.protectedCaptureAndDailyLimit = true;

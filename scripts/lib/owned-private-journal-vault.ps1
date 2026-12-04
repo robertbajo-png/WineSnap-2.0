@@ -139,7 +139,7 @@ function Initialize-OwnedJournalVault([string]$Root, [string]$Installation, [scr
   finally { [Array]::Clear($key, 0, $key.Length) }
 }
 
-function Open-OwnedJournalVault([string]$Root, [string]$Installation, [switch]$Native) {
+function Open-OwnedJournalVault([string]$Root, [string]$Installation, [switch]$Native, [scriptblock]$AssertScope) {
   $binding = Get-OwnedJournalBinding $Installation -Native:$Native
   $directory = Assert-OwnedJournalPrivate $Root $true
   $archives = Assert-OwnedJournalPrivate (Join-Path $directory 'archives') $true
@@ -148,6 +148,7 @@ function Open-OwnedJournalVault([string]$Root, [string]$Installation, [switch]$N
   $lock = [IO.File]::Open($path, 'OpenOrCreate', 'ReadWrite', 'None')
   try {
     $protected = Read-OwnedJournalFile (Join-Path $directory 'anchor.dpapi') 4096
+    if ($AssertScope) { $null = & $AssertScope }
     $plain = [Security.Cryptography.ProtectedData]::Unprotect($protected, $binding, 'CurrentUser')
     try {
       if ($plain.Length -ne 40) { throw 'Unrecognized vault anchor.' }
@@ -157,7 +158,7 @@ function Open-OwnedJournalVault([string]$Root, [string]$Installation, [switch]$N
       [Array]::Copy($plain, $key, 32)
       $prefix = if ($Native) { 'winesnap-dev11-native-archive-v1:' } else { 'winesnap-dev11-v1:' }
       $aad = $script:JournalUtf8.GetBytes($prefix + $Installation)
-      return @{Root=$directory; Archives=$archives; Binding=$binding; Key=$key; Observed=$observed; Lock=$lock; Installation=$Installation; Aad=$aad; Native=[bool]$Native}
+      return @{Root=$directory; Archives=$archives; Binding=$binding; Key=$key; Observed=$observed; Lock=$lock; Installation=$Installation; Aad=$aad; Native=[bool]$Native; AssertScope=$AssertScope}
     } finally { [Array]::Clear($plain, 0, $plain.Length) }
   } catch { $lock.Dispose(); throw }
 }
@@ -225,8 +226,10 @@ function Get-OwnedJournalArchiveName([long]$Captured) {
 function Read-OwnedJournalEntry($Vault, [string]$Name) {
   if ($Name -cnotmatch $script:JournalArchiveName) { throw 'Unexpected journal backup ID.' }
   $cipher = Read-OwnedJournalFile (Join-Path $Vault.Archives $Name) ($script:JournalPayloadLimit + 28)
+  if ($Vault.AssertScope) { $null = & $Vault.AssertScope }
   $plain = Unprotect-OwnedJournalBytes $Vault $cipher
   try {
+    if ($Vault.AssertScope) { $null = & $Vault.AssertScope }
     $info = Get-OwnedJournalSnapshotInfo $plain $Vault.Installation -Native:($Vault.Native)
     if ($Name -cne (Get-OwnedJournalArchiveName $info.At)) { throw 'Journal backup name does not match its sealed time.' }
     return @{Captured=$info.At; Bytes=$plain}
@@ -269,7 +272,7 @@ function Invoke-OwnedJournalSweep($Vault, [long]$Now, $Report) {
 
 # Trusted adapters supply only the operator-only prune/capture calls, never browser input.
 function Invoke-OwnedJournalMaintenance([string]$Root, [string]$Installation, [scriptblock]$Prune, [scriptblock]$Capture,
-  [scriptblock]$Clock = { [DateTimeOffset]::UtcNow }, [switch]$Native) {
+  [scriptblock]$Clock = { [DateTimeOffset]::UtcNow }, [switch]$Native, [scriptblock]$AssertScope) {
   $report = @{completed=$false; databasePruned=$false; expiredArchivesRemoved=0; pendingRemoved=0; fileFailures=0; prunedReadings=0; archiveWritten=$false; phase='vault'}
   $vault = $null; $bytes = $null
   # Either store can be unavailable. Attempt both cleanups before considering capture.
@@ -281,7 +284,7 @@ function Invoke-OwnedJournalMaintenance([string]$Root, [string]$Installation, [s
     $report.databasePruned = $true
   } catch { $report.databasePruned = $false }
   try {
-    $vault = Open-OwnedJournalVault $Root $Installation -Native:$Native
+    $vault = Open-OwnedJournalVault $Root $Installation -Native:$Native -AssertScope $AssertScope
     $now = Update-OwnedJournalTime $vault $Clock
     $report.phase = 'retire_files'
     $latest = Invoke-OwnedJournalSweep $vault $now $report
@@ -292,12 +295,15 @@ function Invoke-OwnedJournalMaintenance([string]$Root, [string]$Installation, [s
       $bytes = & $Capture
       if ($null -ne $bytes) {
         if ($bytes -isnot [byte[]]) { throw 'Unverified private snapshot.' }
+        if ($AssertScope) { $null = & $AssertScope }
         $now = Update-OwnedJournalTime $vault $Clock
         $info = Get-OwnedJournalSnapshotInfo $bytes $Installation -Native:$Native
         if ($info.At -gt $now -or $info.At -le $now - $script:JournalCaptureIntervalMs) { throw 'Unexpected capture time.' }
         if ($info.HasContent) {
           $name = Get-OwnedJournalArchiveName $info.At
-          Write-OwnedJournalCipher (Join-Path $vault.Archives $name) (Protect-OwnedJournalBytes $vault $bytes)
+          $sealed = Protect-OwnedJournalBytes $vault $bytes
+          if ($AssertScope) { $null = & $AssertScope }
+          Write-OwnedJournalCipher (Join-Path $vault.Archives $name) $sealed
           $report.archiveWritten = $true
         }
       }
