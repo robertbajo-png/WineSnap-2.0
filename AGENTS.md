@@ -342,6 +342,9 @@ and rejects any rehearsal label even on matching source and manifest. The
 isolated fallback, ordinary writes, filtered restore and cleanup passed
 with the current pair. The restored 79 ordinary relations exclude all
 three private schemas. No native code or task starts in this refresh.
+The `--release-candidate` probe repeated the dormant Android boundary
+successfully on the same pair; it removed only its temporary APK and
+preserved WineSnap Test. No physical device or Android journal was tested.
 See `docs/owned-private-journal.md#pinned-dormant-installer-candidate`.
 Use `node scripts/check-owned-dev11-readiness.mjs` for a read-only review of
 that exact pair, the dormant baseline, loopback health, the paused tunnel

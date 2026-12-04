@@ -99,3 +99,11 @@ There were zero external requests or page errors. The test APK was removed
 and the original preview APK matched its previous digest. This replaces
 the older image evidence for the dormant candidate, not the active Windows
 journal tests or any physical-device acceptance.
+
+**December 4, current installer pair:** the `--release-candidate` probe
+passed on `020f490` and `sha256:c5402541cd9af4ac84b5475e23f40696817458e9c8279fd4af3942d9e8b04287`.
+At 411 CSS pixels, both real synthetic sign-ins, owner-only ordinary
+exports and private-route denial passed, with no external requests or
+page errors. The test APK and backend were removed and WineSnap Test
+was unchanged. The findings still do not cover private entry, Android
+downloads or physical hardware.
