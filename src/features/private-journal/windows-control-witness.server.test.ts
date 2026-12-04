@@ -171,7 +171,7 @@ describe.skipIf(process.platform !== "win32")("independent Windows journal witne
     });
   });
 
-  it.each(["reading", "readings opt-out", "goal opt-out"] as const)(
+  it.each(["reading", "readings opt-out", "goal opt-out", "both opt-outs"] as const)(
     "respects a %s request made after journal content loss",
     async (withdraw) => {
       const f = fixture();
@@ -235,6 +235,7 @@ describe.skipIf(process.platform !== "win32")("independent Windows journal witne
       });
 
       const reopened = f.store(false, f.witness(false));
+      expect(await reopened.releaseColdHold(owner)).toBe(false);
       const held = reopened.command(owner, { action: "read" });
       expect(held).toMatchObject({
         status: 200,
@@ -257,6 +258,8 @@ describe.skipIf(process.platform !== "win32")("independent Windows journal witne
       ).toBe(403);
       const beforeWithdrawal = reopened.prepareArchiveRestore(owner);
       assert.ok(beforeWithdrawal);
+      const startEmpty = withdraw === "both opt-outs";
+      const disableReadings = { action: "disable", feature: "readings", revision };
       const request = {
         reading: {
           action: "deleteReading",
@@ -264,17 +267,34 @@ describe.skipIf(process.platform !== "win32")("independent Windows journal witne
           id: deleteEntry.id,
           entryRevision: deleteEntry.revision,
         },
-        "readings opt-out": { action: "disable", feature: "readings", revision },
+        "readings opt-out": disableReadings,
         "goal opt-out": {
           action: "disable",
           feature: "goal",
           revision: held.state.goalChoice.revision,
         },
+        "both opt-outs": disableReadings,
       }[withdraw];
       expect(reopened.command(randomUUID(), request).status).toBe(403);
-      const updated = state(reopened, request);
-      expect(updated.goalChoice.enabled).toBe(withdraw !== "goal opt-out");
-      expect(updated.readingsChoice.enabled).toBe(withdraw !== "readings opt-out");
+      let updated = state(reopened, request);
+      if (startEmpty) {
+        expect(await reopened.releaseColdHold(owner)).toBe(false);
+        updated = state(reopened, {
+          action: "disable",
+          feature: "goal",
+          revision: updated.goalChoice.revision,
+        });
+        expect(await reopened.releaseColdHold(randomUUID())).toBe(false);
+        expect(await reopened.releaseColdHold(owner, () => false)).toBe(false);
+        expect(
+          await reopened.releaseColdHold(owner, async () => {
+            reopened.setHold(true);
+            return true;
+          }),
+        ).toBe(false);
+      }
+      expect(updated.goalChoice.enabled).toBe(withdraw !== "goal opt-out" && !startEmpty);
+      expect(updated.readingsChoice.enabled).toBe(withdraw !== "readings opt-out" && !startEmpty);
       expect(updated.readings).toEqual([]);
       expect(updated.goal).toBeNull();
       expect(reopened.confirm(owner, held.stamp, held.expiresAt)).toBe(false);
@@ -289,21 +309,32 @@ describe.skipIf(process.platform !== "win32")("independent Windows journal witne
         reading: [keepEntry],
         "readings opt-out": [],
         "goal opt-out": archive.state.readings,
+        "both opt-outs": [],
       }[withdraw];
-      const keptGoal = withdraw === "goal opt-out" ? null : savedGoal;
-      expect(reopened.restore(owner, archive, anchor)).toEqual({
-        goals: keptGoal ? 1 : 0,
-        readings: keptReadings.length,
-      });
+      const keptGoal = withdraw === "goal opt-out" || startEmpty ? null : savedGoal;
+      if (!startEmpty) {
+        expect(await reopened.releaseColdHold(owner)).toBe(false);
+        expect(reopened.restore(owner, archive, anchor)).toEqual({
+          goals: keptGoal ? 1 : 0,
+          readings: keptReadings.length,
+        });
+      }
       expect(await reopened.releaseColdHold(owner)).toBe(true);
       expect(state(reopened).readings).toEqual([]);
       expect(reopened.passMaintenance(prune(reopened))).toBe(true);
-      expect(state(reopened).goal).toEqual(keptGoal);
-      expect(state(reopened).readings).toEqual(keptReadings);
+      const ready = state(reopened);
+      expect(ready.goal).toEqual(keptGoal);
+      expect(ready.readings).toEqual(keptReadings);
+      if (startEmpty) {
+        expect(ready.goalChoice.enabled).toBe(false);
+        expect(ready.readingsChoice.enabled).toBe(false);
+        expect(ready.goalChoice.revision).not.toBe(updated.goalChoice.revision);
+        expect(ready.readingsChoice.revision).not.toBe(updated.readingsChoice.revision);
+      }
     },
   );
 
-  it("does not mistake an invalid content envelope for an absent slot", () => {
+  it("does not mistake an invalid content envelope for an absent slot", async () => {
     const f = fixture();
     const witness = f.witness(true);
     const store = f.store(true, witness);
@@ -340,6 +371,9 @@ describe.skipIf(process.platform !== "win32")("independent Windows journal witne
         revision: enabled.state.readingsChoice.revision,
       }),
     ).toThrow(/invalid native journal envelope/i);
+    await expect(reopened.releaseColdHold(f.owner)).rejects.toThrow(
+      /invalid native journal envelope/i,
+    );
     expect(reopened.prepareArchiveRestore(f.owner)?.authority).toBe(beforeLoss.authority);
     changeFixtureContent(f.storeDirectory, (db) => {
       expect(

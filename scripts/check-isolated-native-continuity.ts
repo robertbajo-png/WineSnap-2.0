@@ -145,6 +145,15 @@ function result(store: WindowsJournalStore, owner: string, input: object = { act
   return outcome;
 }
 
+function loseFixtureContent(file: string) {
+  const fixtureDb = new DatabaseSync(file);
+  try {
+    fixtureDb.exec("DELETE FROM journal WHERE slot = 'content'");
+  } finally {
+    fixtureDb.close();
+  }
+}
+
 function seed(store: WindowsJournalStore, owner: string) {
   assert.equal(store.setHold(false), true);
   tick(store);
@@ -378,12 +387,7 @@ if (process.argv[2] === "--interrupt-fixture") {
       assert.match(sealed, windowsJournalArchiveName);
       assert.deepEqual(rest, []);
       pair.close();
-      const fixtureDb = new DatabaseSync(file);
-      try {
-        fixtureDb.exec("DELETE FROM journal WHERE slot = 'content'");
-      } finally {
-        fixtureDb.close();
-      }
+      loseFixtureContent(file);
 
       pair = openPair(root, binding, false);
       const held = result(pair.store, owner);
@@ -419,6 +423,51 @@ if (process.argv[2] === "--interrupt-fixture") {
       assert.equal(recognized.readingsChoice.enabled, false);
       report.withdrewBeforeRestoringEncryptedBackup = true;
       report.encryptedBackupRestoredOnlyStillPermittedGoal = true;
+
+      report.phase = "start_empty_after_both_purposes_withdrawn";
+      pair.close();
+      loseFixtureContent(file);
+      pair = openPair(root, binding, false);
+      assert.equal(await pair.store.releaseColdHold(owner), false);
+      const readHeld = result(pair.store, owner);
+      const withdrawnGoal = result(pair.store, owner, {
+        action: "disable",
+        feature: "goal",
+        revision: readHeld.state.goalChoice.revision,
+      });
+      assert.equal(withdrawnGoal.state.goalChoice.enabled, false);
+      assert.equal(withdrawnGoal.state.readingsChoice.enabled, false);
+      assert.equal(await pair.store.releaseColdHold(owner), true);
+      assert.equal(result(pair.store, owner).maintenancePaused, true);
+      tick(pair.store);
+      const emptyState = result(pair.store, owner).state;
+      assert.equal(emptyState.goalChoice.enabled, false);
+      assert.equal(emptyState.readingsChoice.enabled, false);
+      assert.equal(emptyState.goal, null);
+      assert.deepEqual(emptyState.readings, []);
+      report.bothWithdrawalsAllowedAnEmptyRestartWithoutBackup = true;
+
+      for (const [feature, choice] of [
+        ["goal", emptyState.goalChoice],
+        ["readings", emptyState.readingsChoice],
+      ] as const) {
+        result(pair.store, owner, {
+          action: "enable",
+          feature,
+          revision: choice.revision,
+          notice: 1,
+        });
+      }
+      assert.equal(pair.store.setHold(true), true);
+      assert.deepEqual(await archive.restore(sealed), { completed: true, goals: 0, readings: 0 });
+      assert.equal(pair.store.setHold(false), true);
+      tick(pair.store);
+      const newChoices = result(pair.store, owner).state;
+      assert.equal(newChoices.goalChoice.enabled, true);
+      assert.equal(newChoices.readingsChoice.enabled, true);
+      assert.equal(newChoices.goal, null);
+      assert.deepEqual(newChoices.readings, []);
+      report.freshChoicesCouldNotRestoreWithdrawnBackup = true;
     } finally {
       pair.close();
     }

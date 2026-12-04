@@ -588,6 +588,20 @@ export function openWindowsJournalStore({
           !witnessAgrees(current, true)
         )
           return false;
+        if (load(true, current).contentMissing) {
+          // A verified, fully withdrawn journal has nothing left to recover.
+          if (
+            !witness ||
+            current.goal.since !== null ||
+            current.readings.since !== null ||
+            current.goalSaved ||
+            current.permits.length !== 0
+          )
+            return false;
+          current.goal = newChoice();
+          current.readings = newChoice();
+          write("content", empty());
+        }
         writeHold(current, false);
         return true;
       });

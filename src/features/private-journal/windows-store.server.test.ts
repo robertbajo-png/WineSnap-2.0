@@ -529,6 +529,13 @@ describe.skipIf(process.platform !== "win32")("native Windows journal store", ()
     expect(restore()).toBeUndefined();
   });
 
+  it("does not reinitialize missing content without a bound witness", async () => {
+    const f = fixture();
+    f.replaceContent();
+    expect(await f.store.releaseColdHold(f.owner, () => true)).toBe(false);
+    expect(f.store.prepareArchiveRestore(f.owner)).toBeDefined();
+  });
+
   it("holds before queuing and requires a durable purge before acknowledging Auth deletion", async () => {
     const f = fixture();
     expect(f.store.setHold(false)).toBe(true);
