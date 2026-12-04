@@ -216,6 +216,12 @@ without opening private access. An installed witness must have its own
 verified recovery scope and separate key; a directory split on the same
 PC is not that evidence. No installed, real-data or whole-host proof.
 See `docs/owned-private-journal.md#independent-control-across-interrupted-writes`.
+Version 6 of the staged test package requires a paired witness and its
+own purpose-bound DPAPI key. The 42-migration rehearsal refused a replayed
+journal before listening and kept the confirmed withdrawal on the
+current copy. Late witness ACL loss required a verified reopen. The
+test is not a real Windows reboot, independent-volume or installation
+check. See `docs/owned-private-journal.md#witness-bound-windows-test-package`.
 The WebView2 fixture verified a signed existing runtime, InPrivate profile,
 local deny proxy and private failure directory outside registered Cloud
 Files sync. It cleaned its profile after normal close and a deliberately

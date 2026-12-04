@@ -840,6 +840,50 @@ state. The operator must not treat a witness restored alongside the
 journal as independent or use a freshly created witness to approve an
 existing journal.
 
+#### Witness-Bound Windows Test Package
+
+The version 6 test launcher requires the exact paired witness root,
+separate from the store, key vault, archive and export. It checks both
+roots before opening their private session locks or forwarding the
+fixture frame. The witness key is independently generated and Windows
+CurrentUser-protected with a purpose binding to its owner and installation.
+The ordinary journal vault key cannot open that witness key. Before
+listening, the test host checks current Auth admission and the held store
+against the witness. The distinct, fixture-only cold resume still
+requires fresh checked maintenance before returning private data.
+
+The repeated witness scope checks run on read-only directory and file
+handles inside the already protected process. They check owner, ACL,
+private inheritance, links and the Cloud Files boundary, without spawning
+a PowerShell process for every witness read or commit. Startup and the
+ordinary store and export checks retain their existing restrictions.
+See the Windows references for [handle-based security descriptors](https://learn.microsoft.com/windows/win32/api/aclapi/nf-aclapi-getsecurityinfo)
+and [Cloud Files scope checks](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfgetsyncrootinfobyhandle).
+
+This is a packaged fixture, not an installed service or proof of a
+differently protected recovery volume. It does not enroll a real owner
+or offer a restore or resume command over HTTP. The existing dormant
+installer pair and separate owner-approval gates are unchanged.
+
+The December 4 version 6 package from
+`acb08bbf51116f29fcfaed67073a02b62b849389` (manifest
+`f0a36000addc08fb40b89df0f79326dc0845fa41f42f30d2aba7c4b3d28f2df9`)
+passed `check-isolated-native-host.mjs --verify-packaged-witness` with
+42 disposable migrations. No listener opened with a missing, unpaired
+or incorrect-purpose witness. After a successful witnessed withdrawal,
+restoring only the older journal refused startup and left the witness
+unchanged. Restoring the current journal kept the choice off. A late
+change to the witness directory's ACL stopped access, and restoring the
+ACL did not reopen that process; a verified reopen was required.
+
+The same package verified scheduled encrypted capture, protected export,
+older-session refusal, exact dormant rollback, and interrupted erasure
+retry. A fixture opt-in took 3,866 ms with existing API deadlines.
+The test backend, store and witness fixtures were removed. Typecheck,
+lint (two existing warnings), 2,502 tests, synthetic build, standalone
+runtime and client budget passed. This was not a Windows reboot or a
+test of the actual installation's backups or recovery destinations.
+
 ### Native Account Erasure Entry and Retry
 
 In the isolated Windows browser build, the ordinary Profile deletion

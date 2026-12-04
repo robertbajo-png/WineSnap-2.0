@@ -905,8 +905,11 @@ try {
         assert.equal(await refused.close(), 1);
         assert.equal(refused.reported("ready"), false);
         assert.equal(sha(await readFile(witnessFile)), beforeReplay);
+        report.olderJournalRefusedWithoutModifyingWitness = true;
+        report.phase = "reopen_current_witnessed_withdrawal";
         await writeFile(file, withdrawn);
         await reopen();
+        await checkedMaintenance();
         const response = await read();
         assert.equal(response.status, 200);
         const { maintenancePaused: paused, state: stillOff } = await response.json();
@@ -943,6 +946,7 @@ try {
       assert.equal((await read()).status, 503);
       assert.equal(await host.close(), 0);
       await reopen();
+      await checkedMaintenance();
       const reverified = await read();
       assert.equal(reverified.status, 200);
       assert.equal((await reverified.json()).maintenancePaused, true);
