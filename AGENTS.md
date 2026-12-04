@@ -222,6 +222,15 @@ journal before listening and kept the confirmed withdrawal on the
 current copy. Late witness ACL loss required a verified reopen. The
 test is not a real Windows reboot, independent-volume or installation
 check. See `docs/owned-private-journal.md#witness-bound-windows-test-package`.
+The same-source version 6 dormant web and the unchanged `147bd28`
+installer-pair rehearsals passed the new pre-switch image and environment
+checks. A synthetic witness setting refused replacement; late activation
+settings recovered the exact previous web. Both disposable database runs
+kept the journal closed and restored 79 ordinary relations without private
+schemas. The pin and installed instance are unchanged. Keep rehearsal
+images out of the installer and do not count this as an installed backup,
+activation or independent Windows recovery. See
+`docs/owned-private-journal.md#witnessed-pair-dormant-delivery`.
 The WebView2 fixture verified a signed existing runtime, InPrivate profile,
 local deny proxy and private failure directory outside registered Cloud
 Files sync. It cleaned its profile after normal close and a deliberately

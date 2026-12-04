@@ -78,6 +78,7 @@ import {
 } from "./lib/owned-private-journal-delivery.mjs";
 import {
   nativeDormantBuildLabels,
+  nativeDormantImageInspectFormat,
   nativeDormantStartup,
   nativeDormantWebMarker,
   nativeJournalUnboundQuery,
@@ -956,8 +957,8 @@ async function updateDormantPrivateJournal(previous, { originSettings, pilotUi, 
       });
       return inspectWebImage(candidateTag);
     },
-    readCandidateLabels: (id) =>
-      json(["image", "inspect", id, "--format", "{{json .Config.Labels}}"]),
+    readCandidateImage: (id) =>
+      json(["image", "inspect", id, "--format", nativeDormantImageInspectFormat]),
     retain: (id) => command(["image", "tag", id, rollback]),
     apply: sql,
     assess,

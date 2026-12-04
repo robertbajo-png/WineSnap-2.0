@@ -10,18 +10,12 @@ import {
   journalPriorWebImage,
 } from "./lib/owned-private-journal-delivery.mjs";
 import { ownedWebBuildFlags } from "./lib/owned-web-build.mjs";
-import {
-  candidateMode,
-  isolatedNativeDormantPair,
-} from "./lib/private-journal-dormant-candidate.mjs";
+import { isolatedNativeDormantPair } from "./lib/private-journal-dormant-candidate.mjs";
 
 assert.equal(process.platform, "win32");
 const mode = process.argv[2];
-assert.ok(
-  process.argv.length <= 3 &&
-    [undefined, "--protected-export", "--native-dormant", candidateMode].includes(mode),
-);
 const pair = isolatedNativeDormantPair(mode);
+assert.ok(process.argv.length <= 3 && (pair || [undefined, "--protected-export"].includes(mode)));
 const nativeDormant = Boolean(pair);
 const transition = journalDeliveryTransition(
   mode ? journalExportPriorWebImage : journalPriorWebImage,

@@ -1045,6 +1045,39 @@ Both ingress modes denied private routes. The separate restore reproduced
 79 ordinary relations and verified ordinary account erasure. All
 disposable resources were removed.
 
+### Witnessed Pair Dormant Delivery
+
+The December 4 isolated delivery rehearsal paired the version 6 staged
+manifest from [the Windows host test](#witness-bound-windows-test-package)
+with a dormant web built from the same Git source `acb08bb`. The web image
+`sha256:d2e8fbf136e1bd411a296e64cdd377c9375e1e24b1e7ef00f5c27af7089df064`
+uses a synthetic browser key and rehearsal labels. Repeat with:
+
+```powershell
+node scripts/build-isolated-private-journal-web.mjs --witnessed-native-dormant
+node scripts/check-isolated-private-journal-delivery.mjs --witnessed-native-dormant
+```
+
+The delivery controller now checks the inspected image ID, exact labels
+and environment before retaining or replacing the old web. It checks the
+started container again before accepting the switch. In the 42-migration
+fixture, an injected witness setting in the candidate inspection left the
+original container running without starting the candidate. A simulated
+activation setting in the started container triggered exact fallback to
+`e08facb38737`. Neither simulation started an enabled journal runtime.
+Mixed source and manifest were refused, and a separate forced failure
+preserved an ordinary write made after replacement started.
+
+The successful retry applied no DDL, launched no native host and denied
+the private routes in both isolated ingress modes. The ordinary PostgreSQL
+archive restored 79 matching relations without the three private schemas;
+ordinary account erasure still worked in the clone. All disposable
+containers were cleaned up. A second run with `--native-dormant` repeated
+the checks for the unchanged `147bd28` installer pair below. The normal
+delivery path refused both rehearsal images even with an injected owned
+build label. This proves neither a live backup nor independent Windows
+witness recovery and makes no installed change or real-use approval.
+
 ### Pinned Dormant Installer Candidate
 
 **December 4:** the guarded installer now selects

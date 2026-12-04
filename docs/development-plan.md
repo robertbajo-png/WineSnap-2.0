@@ -1183,6 +1183,15 @@ DEV-11 or real measurements.
   and stopped if witness permissions changed. The 42-migration test
   also passed protected export, dormant rollback and erasure retry.
   The installed app and its dormant installer pin are unchanged.
+- **Version 6 paired with the dormant web in isolation:** the
+  [new delivery rehearsal](owned-private-journal.md#witnessed-pair-dormant-delivery)
+  refused witness settings before replacement and restored the exact
+  previous image after simulated activation settings were observed after
+  start. Both the same-source version 6 and the unchanged `147bd28`
+  installer-pair rehearsals kept the journal closed, preserved an ordinary
+  write on fallback and restored 79 ordinary relations without private
+  schemas. No ordinary live backup, native host installation or test of
+  independent Windows witness recovery was performed.
 - **Earlier dormant pairing and exact fallback verified:** the
   [previous pairing](owned-private-journal.md#guarded-dormant-delivery-and-startup)
   used source `2793a3d` for both the web image and the staged version-5
@@ -1391,7 +1400,7 @@ runtime is not yet enrolled or qualified for use.
 | Default off, separate choices, method/unit/time and data separation | [Native source verification](owned-private-journal.md#native-windows-source-verification), [method-specific Forms journey](owned-private-journal.md#native-windows-forms-candidate) and [ordinary data and AI separation](owned-private-journal.md#separation-from-ordinary-data-and-ai). Native tests used marked local accounts only. |
 | Rights and recovery | [Selective recovery](owned-private-journal.md#native-windows-archive-verification) did not restore expired, withdrawn or deleted entries. [Archive recovery](owned-private-journal.md#recovery-bound-to-current-journal-control), [cold release](owned-private-journal.md#cold-reopen-requires-current-control) and the [packaged independent witness](owned-private-journal.md#witness-bound-windows-test-package) bind current control across recovery and process interruptions. [Native rights](owned-private-journal.md#native-rights-receipt-recovery) verified protected export, withdrawal and receipt checks with the verified test account. Actual witness provisioning and the private fallback for longer interruptions still require separate review. |
 | Mobile boundary | [Exact Android rehearsal](android-emulator-preview.md#dev-11-android-boundary-check) passed on `147bd28`: two independent ordinary account exports at 411 CSS pixels, no private access and no external network. The active journal was exercised separately at mobile width in the Windows fixture; no real phone or Android journal was approved. |
-| Prepared dormant delivery | [Exact pairing and rollback](owned-private-journal.md#pinned-dormant-installer-candidate) use `147bd28`. The current `e08facb38737` app stays dormant. A new approved window and a fresh exact encrypted backup restored in isolation are required before the live web change. The rehearsal image is not installable. |
+| Prepared dormant delivery | [Exact pairing and rollback](owned-private-journal.md#pinned-dormant-installer-candidate) use `147bd28`. The [pre-switch environment check and version 6 pairing](owned-private-journal.md#witnessed-pair-dormant-delivery) passed in isolation and did not change that installer pin. The current `e08facb38737` app stays dormant. A new approved window and a fresh exact encrypted backup restored in isolation are required before the live web change. The rehearsal images are not installable. |
 | Current development branch | On `024f5be`, [Quality](https://github.com/robertbajo-png/WineSnap-2.0/actions/runs/47263686025) and [Database Safety](https://github.com/robertbajo-png/WineSnap-2.0/actions/runs/47263686023) passed. This is source and synthetic database evidence, not an installed or activated runtime. |
 
 The next operator decision covers the **dormant refresh only**. Even after

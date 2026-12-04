@@ -16,6 +16,7 @@ import {
   nativeDormantWebRevision,
   requireExactNativeDormantBuildLabels,
   requireNativeDormantBuildLabels,
+  requireNativeDormantEnvironment,
 } from "./owned-native-journal-dormant.mjs";
 
 export const journalWebRevision = "e24c42d3d3b7d3606c20e4d1aeeb7b11818b512e";
@@ -241,7 +242,7 @@ async function replaceDormantJournal(
     nativeDormant = false,
     guard,
     build,
-    readCandidateLabels,
+    readCandidateImage,
     retain,
     apply,
     assess,
@@ -295,10 +296,12 @@ async function replaceDormantJournal(
   const candidate = await build();
   assert.match(candidate, imageId);
   assert.notEqual(candidate, previous.Image);
-  if (nativeDormant)
-    (rehearsal?.verifyLabels ?? requireNativeDormantBuildLabels)(
-      await readCandidateLabels(candidate),
-    );
+  if (nativeDormant) {
+    const image = await readCandidateImage(candidate);
+    assert.equal(image?.Id, candidate, "Candidate image inspection changed");
+    (rehearsal?.verifyLabels ?? requireNativeDormantBuildLabels)(image.Config?.Labels);
+    requireNativeDormantEnvironment(image.Config?.Env);
+  }
   assert.equal((await requireGuard(false)).schema, initial.schema, "Journal changed during build");
   await retain(previous.Image);
   const plan = await requireGuard(true);

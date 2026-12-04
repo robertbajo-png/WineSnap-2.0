@@ -34,6 +34,7 @@ import {
   candidateWebRevision,
   isolatedNativeDormantPair,
   journalCandidateStartup,
+  witnessedCandidateMode,
 } from "./private-journal-dormant-candidate.mjs";
 
 const installation = "1".repeat(32);
@@ -317,6 +318,18 @@ describe("dormant journal delivery safety", () => {
     expect(selected.verify).not.toBe(staged.verify);
   });
 
+  it("keeps the witnessed Windows package test separate from the configured installer", async () => {
+    const staged = isolatedNativeDormantPair(witnessedCandidateMode);
+    expect(staged.revision).not.toBe(nativeDormantWebRevision);
+    expect(staged.labels[nativeDormantSourceLabel]).toBe(staged.revision);
+    expect(staged.labels[nativeDormantLabel]).not.toBe(nativeDormantManifest);
+    expect(staged.labels[nativeDormantBuildLabel]).toBeUndefined();
+    expect(() => requireNativeDormantBuildLabels(staged.labels)).toThrow(
+      "refuses rehearsal images",
+    );
+    await expect(staged.verify("unused", nativeDormantManifest)).rejects.toThrow();
+  });
+
   it.each([undefined, "synthetic"])("requires the owned-build label, got %s", async (mark) => {
     const labels = { ...nativeDormantBuildLabels, [journalLabelKey]: journalDeliveryLabel };
     if (mark === undefined) delete labels[nativeDormantBuildLabel];
@@ -426,12 +439,61 @@ describe("dormant journal delivery safety", () => {
   );
 
   it.each([
-    { nativeDormant: false, tamper: false },
-    { nativeDormant: true, tamper: false },
-    { nativeDormant: true, tamper: true },
+    { unsafe: "witness root", env: ["WINESNAP_NATIVE_HOST_WITNESS_ROOT=fixture"] },
+    { unsafe: "runtime activation", env: ["WINESNAP_OWNED_DEV11_ENABLED=true"] },
+    { unsafe: "browser activation", env: ["VITE_PRIVATE_JOURNAL_ENABLED=true"] },
+    {
+      unsafe: "case and duplicate values",
+      env: ["VITE_OWNED_NATIVE_ERASURE_ENABLED=false", "vite_owned_native_erasure_enabled=true"],
+    },
+    { unsafe: "missing environment metadata", env: undefined },
+    { unsafe: "wrong image", env: [], wrongImage: true },
+  ])("rejects $unsafe before retaining or starting a candidate", async ({ env, wrongImage }) => {
+    const previous = {
+      Id: "1".repeat(64),
+      Image: journalExportPriorWebImage,
+      State: { Running: true },
+      Config: { Labels: { [journalLabelKey]: journalDeliveryLabel } },
+    };
+    const candidate = "sha256:" + "3".repeat(64);
+    const readCandidateImage = vi.fn(async () => ({
+      Id: wrongImage ? previous.Image : candidate,
+      Config: { Labels: nativeDormantBuildLabels, Env: env },
+    }));
+    const retain = vi.fn(),
+      removeWeb = vi.fn(),
+      startWeb = vi.fn(),
+      tagWeb = vi.fn(),
+      apply = vi.fn();
+    await expect(
+      deliverDormantJournal({
+        previous,
+        nativeDormant: true,
+        guard: async () => ({ schema: "dormant", nativeUnbound: true }),
+        build: async () => candidate,
+        readCandidateImage,
+        retain,
+        removeWeb,
+        startWeb,
+        tagWeb,
+        apply,
+        readWeb: async () => previous,
+        stage: vi.fn(),
+      }),
+    ).rejects.toThrow(wrongImage ? "Candidate image inspection changed" : "activation settings");
+    expect(readCandidateImage).toHaveBeenCalledExactlyOnceWith(candidate);
+    for (const effect of [retain, removeWeb, startWeb, tagWeb, apply])
+      expect(effect).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { nativeDormant: false, drift: undefined, failure: "injected refresh failure" },
+    { nativeDormant: true, drift: undefined, failure: "injected refresh failure" },
+    { nativeDormant: true, drift: "rehearsal label", failure: "refuses rehearsal images" },
+    { nativeDormant: true, drift: "activation setting", failure: "activation settings" },
   ])(
-    "restores the exact baseline on refresh failure ($nativeDormant, $tamper)",
-    async ({ nativeDormant, tamper }) => {
+    "restores the exact baseline on refresh failure ($nativeDormant, $failure)",
+    async ({ nativeDormant, drift, failure }) => {
       const previous = {
         Id: "1".repeat(64),
         Image: journalExportPriorWebImage,
@@ -453,9 +515,15 @@ describe("dormant journal delivery safety", () => {
             Labels: {
               [journalLabelKey]: label,
               ...(Image === candidate && nativeDormant ? nativeDormantBuildLabels : {}),
-              ...(Image === candidate && tamper ? { "winesnap.rehearsal": "dev11" } : {}),
+              ...(Image === candidate && drift === "rehearsal label"
+                ? { "winesnap.rehearsal": "dev11" }
+                : {}),
             },
-            Env: ["VITE_PRIVATE_JOURNAL_ENABLED=false"],
+            Env: [
+              Image === candidate && drift === "activation setting"
+                ? "VITE_PRIVATE_JOURNAL_ENABLED=true"
+                : "VITE_PRIVATE_JOURNAL_ENABLED=false",
+            ],
           },
         };
       });
@@ -468,7 +536,10 @@ describe("dormant journal delivery safety", () => {
           nativeDormant,
           guard: dormant,
           build: async () => candidate,
-          readCandidateLabels: async () => nativeDormantBuildLabels,
+          readCandidateImage: async () => ({
+            Id: candidate,
+            Config: { Labels: nativeDormantBuildLabels, Env: [] },
+          }),
           retain: vi.fn(),
           apply,
           assess: dormant,
@@ -483,7 +554,7 @@ describe("dormant journal delivery safety", () => {
           recovery,
           stage: vi.fn(),
         }),
-      ).rejects.toThrow(tamper ? "refuses rehearsal images" : "injected refresh failure");
+      ).rejects.toThrow(failure);
       expect(startWeb.mock.calls).toEqual([
         [candidate, journalDeliveryLabel],
         [previous.Image, journalDeliveryLabel],

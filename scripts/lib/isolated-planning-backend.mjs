@@ -47,6 +47,7 @@ import {
   journalPriorWebImage,
   journalWebRevision,
 } from "./owned-private-journal-delivery.mjs";
+import { nativeDormantImageInspectFormat } from "./owned-native-journal-dormant.mjs";
 import { openCompiledJournalExportBridge } from "./private-journal-export-fixture.mjs";
 
 const scope = "planning-database-check";
@@ -1261,10 +1262,10 @@ export function isolatedPlanningBackend(
           assert.equal(await output(["image", "inspect", prior, "--format", "{{.Id}}"]), prior);
           return { prior, candidate: await rehearsalJournalImage(webRevision) };
         },
-        async readCandidateLabels(id) {
+        async readCandidateImage(id) {
           assert.equal(id, await rehearsalJournalImage(webRevision));
           return JSON.parse(
-            await output(["image", "inspect", id, "--format", "{{json .Config.Labels}}"]),
+            await output(["image", "inspect", id, "--format", nativeDormantImageInspectFormat]),
           );
         },
         async verifyGuardedRuntime(image) {

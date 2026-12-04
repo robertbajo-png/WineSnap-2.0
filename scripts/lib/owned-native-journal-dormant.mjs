@@ -12,6 +12,8 @@ export const nativeDormantLabel = "winesnap.native-journal-stage";
 export const nativeDormantSourceLabel = "winesnap.native-journal-web-source";
 export const nativeDormantBuildLabel = "winesnap.native-journal-build";
 export const nativeDormantRehearsalLabel = "winesnap.rehearsal-native-candidate";
+export const nativeDormantImageInspectFormat =
+  '{"Id":{{json .Id}},"Config":{"Labels":{{json .Config.Labels}},"Env":{{json .Config.Env}}}}';
 export const nativeDormantBuildLabels = Object.freeze({
   [nativeDormantLabel]: nativeDormantManifest,
   [nativeDormantSourceLabel]: nativeDormantWebRevision,
@@ -122,17 +124,21 @@ export function nativeDormantWebMarker(web) {
 function assertNativeDormantRuntime(web) {
   const { Labels: labels, Env: env } = web.Config;
   assert.equal(labels["winesnap.private-journal"], "dev11-dormant");
-  assert.ok(Array.isArray(env));
+  requireNativeDormantEnvironment(env);
+}
+
+export function requireNativeDormantEnvironment(env) {
   assert.ok(
-    env.every((setting) => {
-      if (typeof setting !== "string") return false;
-      const equals = setting.indexOf("=");
-      const key = (equals < 0 ? setting : setting.slice(0, equals)).toUpperCase();
-      if (/^(WINESNAP_OWNED_DEV11_|WINESNAP_NATIVE_HOST_)/.test(key)) return false;
-      if (["VITE_PRIVATE_JOURNAL_ENABLED", "VITE_OWNED_NATIVE_ERASURE_ENABLED"].includes(key))
-        return equals >= 0 && setting.slice(equals + 1) === "false";
-      return true;
-    }),
+    Array.isArray(env) &&
+      env.every((setting) => {
+        if (typeof setting !== "string") return false;
+        const equals = setting.indexOf("=");
+        const key = (equals < 0 ? setting : setting.slice(0, equals)).toUpperCase();
+        if (/^(WINESNAP_OWNED_DEV11_|WINESNAP_NATIVE_HOST_)/.test(key)) return false;
+        if (["VITE_PRIVATE_JOURNAL_ENABLED", "VITE_OWNED_NATIVE_ERASURE_ENABLED"].includes(key))
+          return equals >= 0 && setting.slice(equals + 1) === "false";
+        return true;
+      }),
     "Dormant native journal cannot accept activation settings",
   );
 }

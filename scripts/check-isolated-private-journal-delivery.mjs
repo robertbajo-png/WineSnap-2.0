@@ -26,25 +26,18 @@ import {
   ordinaryJournalExclusions,
 } from "./lib/owned-dev11-archive.mjs";
 import {
-  candidateMode,
   isolatedNativeDormantPair,
   journalCandidateStartup,
 } from "./lib/private-journal-dormant-candidate.mjs";
 
 assert.equal(process.platform, "win32");
 const mode = process.argv[2];
+const pair = isolatedNativeDormantPair(mode);
 assert.ok(
   process.argv.length <= 3 &&
-    [
-      undefined,
-      "--ordinary-recovery-only",
-      "--protected-export",
-      "--native-dormant",
-      candidateMode,
-    ].includes(mode),
+    (pair || [undefined, "--ordinary-recovery-only", "--protected-export"].includes(mode)),
 );
 const archiveOnly = mode === "--ordinary-recovery-only";
-const pair = isolatedNativeDormantPair(mode);
 const nativeDormant = Boolean(pair);
 const refresh = mode === "--protected-export" || nativeDormant;
 const base = refresh ? journalExportPriorWebImage : journalPriorWebImage;
@@ -163,7 +156,8 @@ async function rehearse() {
   let retained,
     tagged = prior,
     recovery,
-    applied = 0;
+    applied = 0,
+    candidateStarts = 0;
   const verifyBackend = async () => {
     assert.deepEqual(await fixture.services(), ordinary);
     assert.deepEqual((await assess()).ledger, baseline.ledger);
@@ -226,15 +220,18 @@ async function rehearse() {
         };
       },
       build: async () => candidate,
-      async readCandidateLabels(id) {
-        const labels = await fixture.readCandidateLabels(id);
+      async readCandidateImage(id) {
+        const image = await fixture.readCandidateImage(id);
+        const { Labels: labels, Env: env } = image.Config;
         if (mode === "source_mismatch_before_switch")
-          return { ...labels, [nativeDormantSourceLabel]: "a".repeat(40) };
+          image.Config.Labels = { ...labels, [nativeDormantSourceLabel]: "a".repeat(40) };
         if (mode === "manifest_mismatch_before_switch")
-          return { ...labels, [nativeDormantLabel]: "b".repeat(64) };
+          image.Config.Labels = { ...labels, [nativeDormantLabel]: "b".repeat(64) };
         if (mode === "owned_label_on_rehearsal")
-          return { ...labels, [nativeDormantBuildLabel]: "owned" };
-        return labels;
+          image.Config.Labels = { ...labels, [nativeDormantBuildLabel]: "owned" };
+        if (mode === "witness_before_switch")
+          image.Config.Env = [...env, "WINESNAP_NATIVE_HOST_WITNESS_ROOT=synthetic-fixture"];
+        return image;
       },
       async retain(id) {
         retained = id;
@@ -249,17 +246,18 @@ async function rehearse() {
       verifyBackend,
       async readWeb() {
         const web = await fixture.readWeb();
-        if (mode !== "source_mismatch" || web?.Image !== candidate) return web;
-        return {
-          ...web,
-          Config: {
-            ...web.Config,
-            Labels: { ...web.Config.Labels, [nativeDormantSourceLabel]: "a".repeat(40) },
-          },
-        };
+        if (web?.Image !== candidate) return web;
+        if (mode === "source_mismatch")
+          web.Config.Labels[nativeDormantSourceLabel] = "a".repeat(40);
+        if (mode === "activation_after_switch")
+          web.Config.Env.push("VITE_OWNED_NATIVE_ERASURE_ENABLED=true");
+        return web;
       },
       removeWeb: fixture.removeWeb,
-      startWeb: fixture.startWeb,
+      startWeb(id, label) {
+        if (id === candidate) candidateStarts++;
+        return fixture.startWeb(id, label);
+      },
       async verifyWeb(id, label) {
         await verifyWeb(id, label);
         if (mode === "web_failure" && id === candidate) {
@@ -320,13 +318,18 @@ async function rehearse() {
   }
 
   if (nativeDormant) {
-    const labels = await fixture.readCandidateLabels(candidate);
+    const {
+      Id: inspectedId,
+      Config: { Labels: labels },
+    } = await fixture.readCandidateImage(candidate);
+    assert.equal(inspectedId, candidate);
     assert.equal(labels[nativeDormantLabel], pair.labels[nativeDormantLabel]);
     assert.equal(labels[nativeDormantSourceLabel], webRevision);
-    stage("installer_guard_refuses_rehearsal_with_matching_source_and_manifest");
+    report.syntheticCandidateManifest = labels[nativeDormantLabel];
+    stage("installer_guard_refuses_rehearsal_even_with_owned_label");
     await assert.rejects(runner("owned_selection"), /refuses rehearsal images/);
     await assert.rejects(runner("owned_label_on_rehearsal"), /refuses rehearsal images/);
-    report.installerGuardRefusedRehearsalWithMatchingPair = true;
+    report.installerGuardRefusedRehearsalEvenWithOwnedLabel = true;
     stage("reject_a_mixed_manifest_before_web_switch");
     await assert.rejects(runner("manifest_mismatch_before_switch"), /build labels do not match/);
     report.mixedManifestRefusedBeforeSwitch = true;
@@ -338,6 +341,15 @@ async function rehearse() {
     assert.equal(applied, 0);
     report.sourceMismatchRefusedBeforeSwitch = true;
 
+    stage("refuse_candidate_with_witness_settings_before_web_switch");
+    await assert.rejects(runner("witness_before_switch"), /cannot accept activation settings/);
+    assert.equal((await fixture.readWeb()).Id, originalId);
+    assert.equal(candidateStarts, 0);
+    assert.equal(retained, undefined);
+    assert.equal(tagged, prior);
+    assert.equal(applied, 0);
+    report.witnessSettingsRefusedBeforeSwitch = true;
+
     stage("simulate_candidate_source_mismatch");
     await assert.rejects(runner("source_mismatch"), /web source does not match the reviewed pair/);
     assert.equal(recovery, "exact_web_fallback_verified");
@@ -347,6 +359,18 @@ async function rehearse() {
     await checkData(["A synthetic before update"]);
     await verifyBackend();
     report.sourceMismatchRestoredPreviousImage = true;
+
+    stage("simulate_activation_setting_after_web_switch");
+    recovery = undefined;
+    await assert.rejects(runner("activation_after_switch"), /cannot accept activation settings/);
+    assert.equal(candidateStarts, 2);
+    assert.equal(recovery, "exact_web_fallback_verified");
+    assert.equal((await fixture.readWeb()).Image, prior);
+    assert.equal(tagged, prior);
+    assert.equal(applied, 0);
+    await checkData(["A synthetic before update"]);
+    await verifyBackend();
+    report.activationSettingRestoredPreviousImage = true;
   }
 
   stage("simulate_failure_after_candidate_started");
