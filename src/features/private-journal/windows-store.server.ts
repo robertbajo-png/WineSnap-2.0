@@ -353,14 +353,15 @@ export function openWindowsJournalStore({
       return false;
     }
   }
-  function load(recoverMissingContent = false, control = readControl()): State {
+  function load(allowMissingContent = false, control = readControl()) {
     const raw = read("content");
-    const content = recoverMissingContent && raw === undefined ? empty() : contentSchema.parse(raw);
+    const contentMissing = raw === undefined;
+    const content = allowMissingContent && contentMissing ? empty() : contentSchema.parse(raw);
     if (!control.goalSaved || content.goalRevision !== control.goal.revision) {
       content.goal = null;
       content.goalRevision = null;
     }
-    return { control, content };
+    return { control, content, contentMissing };
   }
   const save = ({ control, content }: State) => {
     write("control", controlSchema.parse(control));
@@ -422,8 +423,7 @@ export function openWindowsJournalStore({
     if (!parsed.success) return { status: 400 };
     const request = parsed.data;
     return transaction<CommandResult>(() => {
-      const state = load();
-      const { control, content } = state;
+      const control = readControl();
       if (!witnessAgrees(control)) throw new Error("Native journal continuity unavailable");
       if (control.erasure) return { status: 403 };
       const at = clock();
@@ -431,6 +431,9 @@ export function openWindowsJournalStore({
       const action = request.action;
       if (deadline === null && !["read", "disable", "deleteGoal", "deleteReading"].includes(action))
         return { status: 403 };
+      // Held rights can use verified current control even if the content slot is absent.
+      const state = load(Boolean(witness) && deadline === null, control);
+      const { content, contentMissing } = state;
       const pruned = prune(state, at);
       if (action === "export") {
         if (
@@ -507,7 +510,11 @@ export function openWindowsJournalStore({
         }
         renew(control);
       }
-      if (pruned || (action !== "read" && action !== "export")) save(state);
+      if (pruned || (action !== "read" && action !== "export")) {
+        // Keep the absence explicit; only a verified restore may repopulate the slot.
+        if (contentMissing) write("control", controlSchema.parse(control));
+        else save(state);
+      }
       const until =
         deadline === null
           ? null

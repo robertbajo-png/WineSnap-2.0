@@ -96,6 +96,15 @@ afterEach(() => {
   for (const dispose of fixtures.splice(0)) dispose();
 });
 
+function changeFixtureContent(directory: string, change: (db: DatabaseSync) => void) {
+  const db = new DatabaseSync(join(directory, "journal-native.sqlite"));
+  try {
+    change(db);
+  } finally {
+    db.close();
+  }
+}
+
 describe.skipIf(process.platform !== "win32")("independent Windows journal witness", () => {
   it("persists only the expected next proof across close and refuses stale writers", () => {
     const f = fixture();
@@ -162,71 +171,180 @@ describe.skipIf(process.platform !== "win32")("independent Windows journal witne
     });
   });
 
-  it("recovers only still-permitted entries when the witnessed content slot is lost", async () => {
+  it.each(["reading", "readings opt-out", "goal opt-out"] as const)(
+    "respects a %s request made after journal content loss",
+    async (withdraw) => {
+      const f = fixture();
+      const witness = f.witness(true);
+      const store = f.store(true, witness);
+      const owner = f.owner;
+      const state = (on: WindowsJournalStore, input: object = { action: "read" }) => {
+        const result = on.command(owner, input);
+        assert.equal(result.status, 200);
+        return result.state;
+      };
+      const prune = (on: WindowsJournalStore) => {
+        const attempt = on.beginMaintenance();
+        assert.ok(attempt);
+        assert.equal(on.pruneMaintenance(attempt), 0);
+        return attempt;
+      };
+      expect(store.setHold(false)).toBe(true);
+      expect(store.passMaintenance(prune(store))).toBe(true);
+      const goal = state(store, {
+        action: "enable",
+        feature: "goal",
+        revision: state(store).goalChoice.revision,
+        notice: 1,
+      });
+      const savedGoal = { period: "meal", grams: "30" };
+      state(store, {
+        action: "setGoal",
+        revision: goal.goalChoice.revision,
+        goal: savedGoal,
+      });
+      const enabled = state(store, {
+        action: "enable",
+        feature: "readings",
+        revision: state(store).readingsChoice.revision,
+        notice: 1,
+      });
+      const revision = enabled.readingsChoice.revision;
+      for (const value of ["354.173", "354.174"]) {
+        state(store, {
+          action: "addReading",
+          revision,
+          reading: {
+            method: "breath",
+            unit: "ppm",
+            value,
+            at: new Date(Date.now() - 15000).toISOString().replace(/\.\d{3}Z$/, "Z"),
+          },
+        });
+      }
+      const attempt = prune(store);
+      const archive = store.capture(owner, attempt);
+      assert.ok(archive);
+      expect(store.passMaintenance(attempt)).toBe(true);
+      const [deleteEntry, keepEntry] = archive.state.readings;
+      assert.ok(deleteEntry && keepEntry);
+      store.close();
+      witness.close();
+      changeFixtureContent(f.storeDirectory, (db) => {
+        db.exec("DELETE FROM journal WHERE slot = 'content'");
+      });
+
+      const reopened = f.store(false, f.witness(false));
+      const held = reopened.command(owner, { action: "read" });
+      expect(held).toMatchObject({
+        status: 200,
+        maintenancePaused: true,
+        state: {
+          goalChoice: { enabled: true },
+          readingsChoice: { enabled: true, revision },
+          goal: null,
+          readings: [],
+        },
+      });
+      assert.equal(held.status, 200);
+      expect(reopened.confirm(owner, held.stamp, held.expiresAt)).toBe(true);
+      expect(
+        reopened.command(owner, {
+          action: "export",
+          goalRevision: held.state.goalChoice.revision,
+          readingsRevision: revision,
+        }).status,
+      ).toBe(403);
+      const beforeWithdrawal = reopened.prepareArchiveRestore(owner);
+      assert.ok(beforeWithdrawal);
+      const request = {
+        reading: {
+          action: "deleteReading",
+          revision,
+          id: deleteEntry.id,
+          entryRevision: deleteEntry.revision,
+        },
+        "readings opt-out": { action: "disable", feature: "readings", revision },
+        "goal opt-out": {
+          action: "disable",
+          feature: "goal",
+          revision: held.state.goalChoice.revision,
+        },
+      }[withdraw];
+      expect(reopened.command(randomUUID(), request).status).toBe(403);
+      const updated = state(reopened, request);
+      expect(updated.goalChoice.enabled).toBe(withdraw !== "goal opt-out");
+      expect(updated.readingsChoice.enabled).toBe(withdraw !== "readings opt-out");
+      expect(updated.readings).toEqual([]);
+      expect(updated.goal).toBeNull();
+      expect(reopened.confirm(owner, held.stamp, held.expiresAt)).toBe(false);
+      expect(reopened.restore(owner, archive, beforeWithdrawal)).toBeUndefined();
+      changeFixtureContent(f.storeDirectory, (db) => {
+        expect(db.prepare("SELECT 1 FROM journal WHERE slot = 'content'").get()).toBeUndefined();
+      });
+      const anchor = reopened.prepareArchiveRestore(owner);
+      assert.ok(anchor);
+      expect(anchor.authority).not.toBe(beforeWithdrawal.authority);
+      const keptReadings = {
+        reading: [keepEntry],
+        "readings opt-out": [],
+        "goal opt-out": archive.state.readings,
+      }[withdraw];
+      const keptGoal = withdraw === "goal opt-out" ? null : savedGoal;
+      expect(reopened.restore(owner, archive, anchor)).toEqual({
+        goals: keptGoal ? 1 : 0,
+        readings: keptReadings.length,
+      });
+      expect(await reopened.releaseColdHold(owner)).toBe(true);
+      expect(state(reopened).readings).toEqual([]);
+      expect(reopened.passMaintenance(prune(reopened))).toBe(true);
+      expect(state(reopened).goal).toEqual(keptGoal);
+      expect(state(reopened).readings).toEqual(keptReadings);
+    },
+  );
+
+  it("does not mistake an invalid content envelope for an absent slot", () => {
     const f = fixture();
     const witness = f.witness(true);
     const store = f.store(true, witness);
-    const owner = f.owner;
-    const state = (on: WindowsJournalStore, input: object = { action: "read" }) => {
-      const result = on.command(owner, input);
-      assert.equal(result.status, 200);
-      return result.state;
-    };
-    const prune = (on: WindowsJournalStore) => {
-      const attempt = on.beginMaintenance();
-      assert.ok(attempt);
-      assert.equal(on.pruneMaintenance(attempt), 0);
-      return attempt;
-    };
     expect(store.setHold(false)).toBe(true);
-    expect(store.passMaintenance(prune(store))).toBe(true);
-    const enabled = state(store, {
+    const attempt = store.beginMaintenance();
+    assert.ok(attempt);
+    expect(store.pruneMaintenance(attempt)).toBe(0);
+    expect(store.passMaintenance(attempt)).toBe(true);
+    const initial = store.command(f.owner, { action: "read" });
+    assert.equal(initial.status, 200);
+    const enabled = store.command(f.owner, {
       action: "enable",
       feature: "readings",
-      revision: state(store).readingsChoice.revision,
+      revision: initial.state.readingsChoice.revision,
       notice: 1,
     });
-    const revision = enabled.readingsChoice.revision;
-    for (const value of ["354.173", "354.174"]) {
-      state(store, {
-        action: "addReading",
-        revision,
-        reading: {
-          method: "breath",
-          unit: "ppm",
-          value,
-          at: new Date(Date.now() - 15000).toISOString().replace(/\.\d{3}Z$/, "Z"),
-        },
-      });
-    }
-    const attempt = prune(store);
-    const archive = store.capture(owner, attempt);
-    assert.ok(archive);
-    expect(store.passMaintenance(attempt)).toBe(true);
-    const [deleteEntry, keepEntry] = archive.state.readings;
-    assert.ok(deleteEntry && keepEntry);
-    state(store, {
-      action: "deleteReading",
-      revision,
-      id: deleteEntry.id,
-      entryRevision: deleteEntry.revision,
-    });
+    assert.equal(enabled.status, 200);
+    expect(store.setHold(true)).toBe(true);
+    const beforeLoss = store.prepareArchiveRestore(f.owner);
+    assert.ok(beforeLoss);
     store.close();
     witness.close();
-    const db = new DatabaseSync(join(f.storeDirectory, "journal-native.sqlite"));
-    try {
-      db.exec("DELETE FROM journal WHERE slot = 'content'");
-    } finally {
-      db.close();
-    }
-
+    changeFixtureContent(f.storeDirectory, (db) => {
+      db.exec("UPDATE journal SET envelope = zeroblob(4) WHERE slot = 'content'");
+    });
     const reopened = f.store(false, f.witness(false));
-    const anchor = reopened.prepareArchiveRestore(owner);
-    assert.ok(anchor);
-    expect(reopened.restore(owner, archive, anchor)).toEqual({ goals: 0, readings: 1 });
-    expect(await reopened.releaseColdHold(owner)).toBe(true);
-    expect(state(reopened).readings).toEqual([]);
-    expect(reopened.passMaintenance(prune(reopened))).toBe(true);
-    expect(state(reopened).readings).toEqual([keepEntry]);
+    expect(() => reopened.command(f.owner, { action: "read" })).toThrow(
+      /invalid native journal envelope/i,
+    );
+    expect(() =>
+      reopened.command(f.owner, {
+        action: "disable",
+        feature: "readings",
+        revision: enabled.state.readingsChoice.revision,
+      }),
+    ).toThrow(/invalid native journal envelope/i);
+    expect(reopened.prepareArchiveRestore(f.owner)?.authority).toBe(beforeLoss.authority);
+    changeFixtureContent(f.storeDirectory, (db) => {
+      expect(
+        db.prepare("SELECT length(envelope) AS bytes FROM journal WHERE slot = 'content'").get(),
+      ).toMatchObject({ bytes: 4 });
+    });
   });
 });

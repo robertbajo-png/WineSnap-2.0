@@ -14,9 +14,14 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { uuid } from "../src/features/private-journal/domain";
+import {
+  createWindowsJournalArchive,
+  windowsJournalArchiveName,
+} from "../src/features/private-journal/windows-archive.server";
 import { openWindowsControlWitness } from "../src/features/private-journal/windows-control-witness.server";
 import {
   openWindowsJournalStore,
@@ -112,6 +117,7 @@ function openPair(root: string, binding: Binding, initialize: boolean, mode?: Mo
     });
     return {
       store,
+      witness: journalEvidence,
       close() {
         store.close();
         journalEvidence.close();
@@ -236,36 +242,52 @@ if (process.argv[2] === "--interrupt-fixture") {
     ".cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe",
   );
   const vault = join(repo, "scripts", "lib", "owned-private-journal-vault.ps1");
-  const native = (root: string) =>
+  const native = (root: string, archiveInstallation = "") =>
     execFileSync(
       ps,
       [
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "$ErrorActionPreference='Stop'; . $env:FIXTURE_LIB; $null=New-OwnedJournalDirectory $env:FIXTURE_ROOT; foreach ($name in 'store','witness') { $null=New-OwnedJournalDirectory (Join-Path $env:FIXTURE_ROOT $name) }",
+        `
+        $ErrorActionPreference='Stop'
+        . $env:FIXTURE_LIB
+        $null=New-OwnedJournalDirectory $env:FIXTURE_ROOT
+        foreach ($name in 'store','witness') { $null=New-OwnedJournalDirectory (Join-Path $env:FIXTURE_ROOT $name) }
+        if ($env:FIXTURE_ARCHIVE_INSTALLATION) {
+          Initialize-OwnedJournalVault (Join-Path $env:FIXTURE_ROOT 'vault') $env:FIXTURE_ARCHIVE_INSTALLATION -Native
+        }
+      `,
       ],
       {
         cwd: repo,
-        env: { ...testEnv, FIXTURE_LIB: vault, FIXTURE_ROOT: root },
+        env: {
+          ...testEnv,
+          FIXTURE_LIB: vault,
+          FIXTURE_ROOT: root,
+          FIXTURE_ARCHIVE_INSTALLATION: archiveInstallation,
+        },
         timeout: 15_000,
         windowsHide: true,
         stdio: "ignore",
       },
     );
+  function createFixture(withArchive = false) {
+    const root = join(out, "dev11-continuity-fixture-" + randomUUID().replaceAll("-", ""));
+    const binding = {
+      owner: randomUUID(),
+      installation: randomUUID(),
+      storeKey: randomBytes(32).toString("hex"),
+      witnessKey: randomBytes(32).toString("hex"),
+    };
+    roots.push(root);
+    native(root, withArchive ? binding.installation : "");
+    return { root: fixtureRoot(root), binding, file: join(root, "store", "journal-native.sqlite") };
+  }
   try {
     for (const mode of modeSchema.options) {
       report.phase = mode;
-      const root = join(out, "dev11-continuity-fixture-" + randomUUID().replaceAll("-", ""));
-      roots.push(root);
-      native(root);
-      const binding = {
-        owner: randomUUID(),
-        installation: randomUUID(),
-        storeKey: randomBytes(32).toString("hex"),
-        witnessKey: randomBytes(32).toString("hex"),
-      };
-      const file = join(root, "store", "journal-native.sqlite");
+      const { root, binding, file } = createFixture();
       let pair = openPair(root, binding, true);
       let prior: Buffer | undefined;
       let committed: Buffer | undefined;
@@ -322,6 +344,84 @@ if (process.argv[2] === "--interrupt-fixture") {
         pair.close();
       }
     }
+    report.phase = "withdraw_without_restoring_lost_content";
+    const { root, binding, file } = createFixture(true);
+    const { owner, installation } = binding;
+    let pair = openPair(root, binding, true);
+    try {
+      seed(pair.store, owner);
+      const goal = result(pair.store, owner, {
+        action: "enable",
+        feature: "goal",
+        notice: 1,
+        revision: result(pair.store, owner).state.goalChoice.revision,
+      });
+      const savedGoal = { period: "meal", grams: "30" };
+      result(pair.store, owner, {
+        action: "setGoal",
+        revision: goal.state.goalChoice.revision,
+        goal: savedGoal,
+      });
+      const vaultRoot = join(root, "vault");
+      const archive = createWindowsJournalArchive({
+        powershell: ps,
+        worker: join(repo, "scripts", "run-owned-native-journal-archive.ps1"),
+        vaultRoot,
+        owner,
+        installation,
+        currentStore: () => pair.store,
+        verifyCurrentControl: (authority) => pair.witness.isCurrent(authority),
+      });
+      const capture = await archive.tick();
+      assert.ok(capture.healthPublished && "archiveWritten" in capture && capture.archiveWritten);
+      const [sealed, ...rest] = readdirSync(join(vaultRoot, "archives"));
+      assert.match(sealed, windowsJournalArchiveName);
+      assert.deepEqual(rest, []);
+      pair.close();
+      const fixtureDb = new DatabaseSync(file);
+      try {
+        fixtureDb.exec("DELETE FROM journal WHERE slot = 'content'");
+      } finally {
+        fixtureDb.close();
+      }
+
+      pair = openPair(root, binding, false);
+      const held = result(pair.store, owner);
+      assert.equal(held.maintenancePaused, true);
+      assert.equal(held.state.goal, null);
+      assert.deepEqual(held.state.readings, []);
+      const previous = pair.store.prepareArchiveRestore(owner);
+      assert.ok(previous && pair.witness.isCurrent(previous.authority));
+      const withdrawn = result(pair.store, owner, {
+        action: "disable",
+        feature: "readings",
+        revision: held.state.readingsChoice.revision,
+      });
+      assert.equal(withdrawn.maintenancePaused, true);
+      assert.equal(withdrawn.state.readingsChoice.enabled, false);
+      assert.equal(pair.witness.isCurrent(previous.authority), false);
+      const readback = new DatabaseSync(file, { readOnly: true });
+      try {
+        assert.equal(
+          readback.prepare("SELECT 1 FROM journal WHERE slot = 'content'").get(),
+          undefined,
+        );
+      } finally {
+        readback.close();
+      }
+      assert.deepEqual(await archive.restore(sealed), { completed: true, goals: 1, readings: 0 });
+      assert.equal(await pair.store.releaseColdHold(owner), true);
+      assert.equal(result(pair.store, owner).maintenancePaused, true);
+      tick(pair.store);
+      const recognized = result(pair.store, owner).state;
+      assert.deepEqual(recognized.goal, savedGoal);
+      assert.deepEqual(recognized.readings, []);
+      assert.equal(recognized.readingsChoice.enabled, false);
+      report.withdrewBeforeRestoringEncryptedBackup = true;
+      report.encryptedBackupRestoredOnlyStillPermittedGoal = true;
+    } finally {
+      pair.close();
+    }
     report.completed = true;
   } catch (error) {
     report.completed = false;
@@ -338,6 +438,8 @@ if (process.argv[2] === "--interrupt-fixture") {
         for (const [part, stem] of [
           ["store", /^journal-native\.sqlite(?:-wal|-shm|-journal)?$/],
           ["witness", /^journal-witness\.sqlite(?:-wal|-shm|-journal)?$/],
+          [join("vault", "archives"), windowsJournalArchiveName],
+          ["vault", /^(anchor\.dpapi|operation\.lock|pending-[a-f0-9]{32}\.sealed)$/],
         ] as const) {
           const directory = join(root, part);
           if (!lstatSync(directory, { throwIfNoEntry: false })) continue;
