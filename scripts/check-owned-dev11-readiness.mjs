@@ -28,9 +28,9 @@ import { readBoundedJson } from "./lib/release-readiness.mjs";
 
 // Evidence from the exact isolated delivery run, independent of the installer selection.
 const reviewedPair = {
-  revision: "020f490ac1c4e7ce59e98c0a8fed49c9849151cd",
-  manifest: "af2c907df2f8fd32bf832cb8aa34cb40b915e447b099b1190c0b0184a1dbc89b",
-  image: "sha256:c5402541cd9af4ac84b5475e23f40696817458e9c8279fd4af3942d9e8b04287",
+  revision: "3bd9a3571a48aa6dc5c6ed55037abeb937e4c10b",
+  manifest: "9b3e3451f108195c32457c040b824913adb7dce78313e8b04ff039ed026529d3",
+  image: "sha256:789aa5dfd029b82ea43134ff63caa2a8c8961d8893d1c258bade19a8298e39ab",
 };
 const destinations = ["store", "storeKey", "archiveVault", "export"];
 const protection = hostVolumeEvidence.pick({ status: true, evidence: true });

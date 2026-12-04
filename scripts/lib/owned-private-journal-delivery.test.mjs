@@ -422,6 +422,12 @@ describe("dormant journal delivery safety", () => {
       "owned",
     ],
     ["147bd28 owned build", candidateManifest, candidateWebRevision, "owned"],
+    [
+      "020f490 owned build",
+      "af2c907df2f8fd32bf832cb8aa34cb40b915e447b099b1190c0b0184a1dbc89b",
+      "020f490ac1c4e7ce59e98c0a8fed49c9849151cd",
+      "owned",
+    ],
   ])(
     "verifies the historical dormant pair (%s) without selecting it for refresh",
     async (_, historical, source, build) => {

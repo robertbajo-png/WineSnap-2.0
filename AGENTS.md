@@ -185,6 +185,14 @@ disposable migrations and cleanup. This does not verify
 memory erasure, crash capture or independent copy policies; the installed
 app and dormant pin are unchanged.
 See `docs/owned-private-journal.md#archive-worker-diagnostic-recheck`.
+The [final archive authorization](docs/owned-private-journal.md#final-authorization-before-archive-publication)
+rehearsal blocked publication of an encrypted staged file after
+withdrawal and removed its temporary name. The version-3 pipe publishes
+only through a current, single-use store check. Already published or
+independently copied files are a separate retention and recovery issue.
+The exact `3bd9a35` package also passed scheduled archive, held expiry,
+protected export and empty restart after withdrawal on 42 disposable
+migrations. It did not change the installed app or qualify real use.
 The earlier dormant web rehearsal and staged version-5 package used the same
 source `2793a3d`. The updated guard requires the exact web source beside
 the package digest before and after the switch. Simulated source drift
@@ -241,8 +249,8 @@ test now uses the verified witness and a real sealed fixture archive.
 With only the content slot absent, held withdrawal changes current
 permission without recreating that slot. The still-permitted goal
 returned on recovery; the withdrawn reading did not. Damaged content
-and unverified witness scope are not treated as absence. The
-`020f490` dormant installer pair remains unchanged.
+and unverified witness scope are not treated as absence. At that point
+the `020f490` dormant installer selection stayed unchanged.
 The [empty restart](docs/owned-private-journal.md#empty-restart-after-withdrawal)
 needs a current witness, both choices off and no remaining permit.
 Verified cold release can then create an empty encrypted slot without
@@ -353,8 +361,8 @@ but no private schemas or native binding did. The journal denied the
 restored scope and the delivery guard refused to treat the surviving
 SQL fence as an empty installation. See
 `docs/owned-private-journal.md#ordinary-recovery-with-an-older-auth-session`.
-The configured dormant installer pair pins `020f490` and its version-6
-manifest. The `147bd28` and `69a73dc` pairs remain historical. Use
+The configured dormant installer pair pins `3bd9a35` and its version-6
+manifest. The `020f490`, `147bd28` and `69a73dc` pairs remain historical. Use
 `--native-dormant` or `--native-dormant-candidate` only with the isolated
 builder and verifier. The normal updater requires its owned build label
 and rejects any rehearsal label even on matching source and manifest. The
@@ -362,8 +370,9 @@ isolated fallback, ordinary writes, filtered restore and cleanup passed
 with the current pair. The restored 79 ordinary relations exclude all
 three private schemas. No native code or task starts in this refresh.
 The `--release-candidate` probe repeated the dormant Android boundary
-successfully on the same pair; it removed only its temporary APK and
-preserved WineSnap Test. No physical device or Android journal was tested.
+successfully on the then-current `020f490` pair. It removed only its
+temporary APK and preserved WineSnap Test. No physical device or Android
+journal was tested.
 See `docs/owned-private-journal.md#pinned-dormant-installer-candidate`.
 Use `node scripts/check-owned-dev11-readiness.mjs` for a read-only review of
 that exact pair, the dormant baseline, loopback health, the paused tunnel

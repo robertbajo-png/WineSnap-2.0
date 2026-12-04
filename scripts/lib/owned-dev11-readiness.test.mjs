@@ -46,7 +46,7 @@ function evidence(destination = ancestor) {
     tunnelPaused: true,
     health: true,
     image: {
-      id: "sha256:c5402541cd9af4ac84b5475e23f40696817458e9c8279fd4af3942d9e8b04287",
+      id: "sha256:789aa5dfd029b82ea43134ff63caa2a8c8961d8893d1c258bade19a8298e39ab",
       labels: {
         ...releasePair.labels,
         "winesnap.rehearsal": "dev11",
@@ -131,7 +131,7 @@ describe("read-only owned DEV-11 delivery review", () => {
     [
       "superseded rehearsal image identity even with current labels",
       (input) => {
-        input.image.id = "sha256:ad407e9f2711c65fb49b8f055399ecc760b4ab68ee8d95e40986cc2163a660e3";
+        input.image.id = "sha256:c5402541cd9af4ac84b5475e23f40696817458e9c8279fd4af3942d9e8b04287";
       },
       "exactRehearsalImageAvailable",
     ],

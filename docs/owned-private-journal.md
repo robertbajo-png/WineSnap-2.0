@@ -1258,10 +1258,11 @@ witness recovery and makes no installed change or real-use approval.
 ### Pinned Dormant Installer Candidate
 
 **December 4, current selection:** the guarded installer selects
-`020f490ac1c4e7ce59e98c0a8fed49c9849151cd` and its seven-file version-6 manifest
-`af2c907df2f8fd32bf832cb8aa34cb40b915e447b099b1190c0b0184a1dbc89b`, including the
-[archive worker recheck](#archive-worker-diagnostic-recheck). The exact
-same-source synthetic web image was `sha256:c5402541cd9af4ac84b5475e23f40696817458e9c8279fd4af3942d9e8b04287`.
+`3bd9a3571a48aa6dc5c6ed55037abeb937e4c10b` and its seven-file version-6 manifest
+`9b3e3451f108195c32457c040b824913adb7dce78313e8b04ff039ed026529d3`, including the
+[final check before archive publication](#final-authorization-before-archive-publication).
+The exact same-source synthetic web image was
+`sha256:789aa5dfd029b82ea43134ff63caa2a8c8961d8893d1c258bade19a8298e39ab`.
 The rehearsal verified the configured pair without installing it:
 
 ```powershell
@@ -1281,11 +1282,13 @@ in the clone, and the fixture was removed. The installed `e08facb38737`
 baseline and paused tunnel did not change.
 
 The installer must build an owned image from the reviewed Git revision
-in an approved window. The earlier `147bd28` pair and its
-`2211888d` manifest remain verifiable for historical startup, but cannot
-be selected for a new refresh. `--native-dormant-candidate` still rehearses
-that reference pair for reproducibility. `69a73dc` and `2793a3d` also
-remain historical. No rehearsal image is installable.
+in an approved window. The previous `020f490` pair and its `af2c907d`
+manifest remain verifiable for historical startup, but a new refresh must
+use the current pair. The [exact Android WebView boundary check](android-emulator-preview.md#dev-11-android-boundary-check)
+used `020f490`, not this new package; it did not use private journal values.
+`--native-dormant-candidate` still rehearses the `147bd28` reference pair
+for reproducibility. `69a73dc` and `2793a3d` also remain historical. No
+rehearsal image is installable.
 
 **Next operator decision:** separately approve a maintenance window for
 the dormant web refresh only. Before switching, take a fresh encrypted
@@ -1893,6 +1896,46 @@ process memory when a check fails. The rehearsal changed no Windows
 setting, did not crash the system, and did not verify effective crash,
 paging or independent-copy protection. Both installed choices remain off
 and this archive-only rehearsal did not itself re-pin the dormant pair.
+
+### Final Authorization Before Archive Publication
+
+The native archive worker stages encrypted bytes before the final
+filename exists. In the version-3 pipe, only the journal process can
+publish that file. It checks the bound store, exact maintenance attempt,
+one-use capture reference, current control and expiry again. The
+non-replacing file publication is synchronous under that store
+transaction. A completed withdrawal before this check cannot be
+followed by publication of the older staged capture. A refusal consumes
+the capture authorization without reporting backup success; the worker
+removes its staging name on that path.
+
+The isolated Windows archive run revoked measurements after the
+encrypted staging file appeared and before the publication request was
+honored. No completed archive or pending file remained, and the next
+valid tick could still run. Normal protected capture, expiry,
+diagnostic refusal and selective recovery passed. Focused store tests
+also rejected a peer, a copied or reused capture reference, and a
+capture that expired before publication. The older vault self-test,
+typecheck, lint (two existing warnings), 2,522 tests, synthetic build,
+standalone runtime and client budget passed.
+
+The exact version-6 Windows package from `3bd9a35` separately passed on
+42 disposable migrations with the version-3 pipe. The normal scheduled
+archive and protected export worked. The held worker removed an expired
+archive without publishing journal health while its content slot was
+missing. After authorized withdrawal, a fresh process started empty;
+even a new opt-in did not restore values from the earlier archive. The
+witness, Windows fixtures and disposable backend were removed. The race
+at publication was injected in the archive run above, not in this run.
+
+```powershell
+node scripts/check-isolated-native-host.mjs 3bd9a3571a48aa6dc5c6ed55037abeb937e4c10b 9b3e3451f108195c32457c040b824913adb7dce78313e8b04ff039ed026529d3 --verify-packaged-empty-restart
+```
+
+This is not retroactive deletion of an already authorized archive or
+an independent copy. Those remain subject to the recovery checks and
+expiry policy. No whole-host interruption or real witness placement
+was verified in this test, and no installed setting was changed.
 
 ### WebView2 Protected Profile Rehearsal
 
