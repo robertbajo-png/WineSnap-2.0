@@ -349,14 +349,16 @@ export async function verifyPrivateJournalForms({
   report,
 }) {
   assert.equal(process.platform, "win32");
-  const open = (authorize) =>
+  const open = (authorize, mode = "journal", transport = post) =>
     createPrivateJournalFormsSession({
       authorize,
-      post: (path, body, signal) => post(path, owner.token, body, signal),
+      mode,
+      post: (path, body, signal) => transport(path, owner.token, body, signal),
     });
   assert.equal(await open(() => verifyViewer(peer.token)), undefined);
   assert.equal(await open(() => verifyViewer(ordinaryToken)), undefined);
   assert.equal(await open(() => verifyWrongInstallation(owner.token)), undefined);
+  assert.equal(await open((mode) => verifyViewer(owner.token, mode), "erasure-status"), undefined);
   report.formsPeerUnmarkedAndWrongInstallationDeniedBeforeLaunch = true;
   const recipe = await prepareRecipePortion({ backend, owner, peer, report });
   const scratch = await openPrivateJournalFormsScratch(join(root, "dist"));
@@ -456,6 +458,31 @@ export async function verifyPrivateJournalForms({
     assert.equal(held.erasureReconciledWithoutReplay, true);
     report.formsHeldWithdrawalAndErasureQueued = true;
     report.formsLostRightsRepliesReconciledWithoutReplay = true;
+
+    // The full viewer exited. A new process gets only receipt status for the same live session.
+    assert.equal(await open(() => verifyViewer(owner.token)), undefined);
+    for (const token of [peer.token, ordinaryToken])
+      assert.equal(await open((mode) => verifyViewer(token, mode), "erasure-status"), undefined);
+    assert.equal(
+      await open((mode) => verifyWrongInstallation(owner.token, mode), "erasure-status"),
+      undefined,
+    );
+    let statusRequests = 0;
+    const reopened = await open(
+      (mode) => verifyViewer(owner.token, mode),
+      "erasure-status",
+      (path, token, body, signal) => {
+        assert.equal(++statusRequests, 1);
+        assert.equal(path, "account-erasure");
+        assert.deepEqual(body, { action: "check_delete_account" });
+        return post(path, token, body, signal);
+      },
+    );
+    assert.ok(reopened);
+    const status = await show("erasure_status", reopened, undefined, null);
+    assert.equal(status.reopenedWithReceiptOnly, true);
+    assert.equal(statusRequests, 1);
+    report.formsReopenedDurableErasureReceiptWithoutJournalAccess = true;
     report.formsParentOnlyAuthenticationPassed = true;
     report.formsVerifiedWerOwnProcessWithoutObservedChildRenderer = true;
     report.isolatedFormsPassed = true;

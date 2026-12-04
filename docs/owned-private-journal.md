@@ -1784,8 +1784,19 @@ check returned no confirmed receipt and did not invoke the retry path.
 Only the separate maintenance retry later queued it after a verified
 reopen. An ended session remained unable to check status after deletion.
 
-This verifies reconciliation in an already open authorized native
-session, not recovery of a closed session or an approved private rights
+The December 4 follow-up closed the original authorized form after the
+request was queued. The same still-valid signed session opened a fresh
+Windows process with just a status label and check button; opening the
+normal journal was refused. This mode requires the bound owner, recent
+sign-in and an existing pending receipt. It sends exactly one read-only
+status operation in the rehearsal. It has no portion input, data display,
+export or erasure button. The parent refuses all non-status commands and
+withholds a prepared receipt when the account changes. A queued receipt
+does not attest deletion. The 42-migration fixture also denied a peer,
+wrong installation, stale sign-in and ended session and cleaned up.
+
+This verifies reopening the form with a still-valid session, not
+recovering a login, restarting Windows or supplying an approved fallback
 contact. The `147bd28` dormant installer pin is unchanged. No native
 viewer, erasure route, job or real-use notice was installed.
 

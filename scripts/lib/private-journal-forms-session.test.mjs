@@ -138,6 +138,60 @@ describe("private Forms session", () => {
     );
   });
 
+  it("locks a reopened view to pending-only status and sends no portion, session or journal state", async () => {
+    const queued = { complete: false, queued: true };
+    const authorize = vi.fn((mode) => mode === "erasure-status");
+    const post = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(queued))
+      .mockResolvedValueOnce(Response.json({ complete: false, queued: false }));
+    const mode = "erasure-status";
+    const session = await createPrivateJournalFormsSession({ authorize, post, mode });
+    expect(authorize).toHaveBeenCalledExactlyOnceWith(mode);
+    expect(() => session.launch("owner", null)).toThrow("Invalid Forms launch");
+    expect(() => session.launch("erasure_status", 24)).toThrow("Invalid Forms launch");
+    expect(session.launch("erasure_status", null)).toEqual({
+      kind: "launch",
+      protocol: "winesnap-native-forms-fixture-v3",
+      step: "erasure_status",
+      portionEstimate: null,
+    });
+    const status = (seq) => request(seq, "account-erasure", { action: "check_delete_account" });
+    await expect(session.respond(status(1))).resolves.toMatchObject({ status: 200, body: queued });
+    await expect(session.respond(status(2))).resolves.toMatchObject({ status: 503, body: null });
+    expect(post).toHaveBeenNthCalledWith(
+      1,
+      "account-erasure",
+      status(1).body,
+      expect.any(AbortSignal),
+    );
+    expect(post).toHaveBeenCalledTimes(2);
+    session.close();
+    const ordinary = await send(post);
+    expect(() => ordinary.launch("erasure_status", null)).toThrow("Invalid Forms launch");
+    ordinary.close();
+  });
+
+  it.each([
+    request(),
+    request(1, "export", { action: "export" }),
+    request(1, "account-erasure", { action: "delete_account", confirm: "delete_account" }),
+    request(1, "account-erasure", { action: "check_delete_account", owner: "peer" }),
+  ])("blocks non-status commands before any post from a reopened view", async (frame) => {
+    const post = vi.fn();
+    const session = await createPrivateJournalFormsSession({
+      authorize: () => true,
+      post,
+      mode: "erasure-status",
+    });
+    session.launch("erasure_status", null);
+    await expect(session.respond(frame)).rejects.toThrow("Invalid Forms status request");
+    await expect(
+      session.respond(request(1, "account-erasure", { action: "check_delete_account" })),
+    ).rejects.toThrow();
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it("suppresses late private replies on viewer exit or parent scope loss", async () => {
     for (const reason of ["exit", "owner"]) {
       const { promise, resolve } = Promise.withResolvers();
@@ -192,7 +246,7 @@ describe("private Forms account scope", () => {
     await expect(watched.open(post)).resolves.toBeUndefined();
     emit("INITIAL_SESSION", first);
     const view = await watched.open(post);
-    expect(verify).toHaveBeenCalledExactlyOnceWith(first.access_token);
+    expect(verify).toHaveBeenCalledExactlyOnceWith(first.access_token, "journal");
     expect(view.session.launch("owner", 12)).not.toHaveProperty("token");
     emit("SIGNED_IN", first);
     expect(view.signal.aborted).toBe(false);
@@ -209,6 +263,29 @@ describe("private Forms account scope", () => {
     await expect(watched.open(post)).resolves.toBeUndefined();
     watched.close();
     expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it("drops a prepared erasure status when the owner session changes during a reopened view", async () => {
+    const { promise, resolve } = Promise.withResolvers();
+    const post = vi.fn(() => promise);
+    const { watched, emit, verify } = watch(vi.fn((_token, mode) => mode === "erasure-status"));
+    emit("INITIAL_SESSION", first);
+    await expect(watched.open(post)).resolves.toBeUndefined();
+    const view = await watched.open(post, "erasure-status");
+    expect(verify).toHaveBeenLastCalledWith(first.access_token, "erasure-status");
+    view.session.launch("erasure_status", null);
+    const received = view.session.respond(
+      request(1, "account-erasure", { action: "check_delete_account" }),
+    );
+    const denied = expect(received).rejects.toThrow();
+    emit("SIGNED_IN", peer);
+    const response = Response.json({ complete: false, queued: true });
+    resolve(response);
+    await denied;
+    expect(view.signal.aborted).toBe(true);
+    expect(response.bodyUsed).toBe(true);
+    await expect(watched.open(post, "erasure-status")).resolves.toBeUndefined();
+    watched.close();
   });
 
   it("ignores an old initial event after sign-out and closes on same-user session replacement", async () => {

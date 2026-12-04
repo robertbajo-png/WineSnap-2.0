@@ -940,6 +940,15 @@ try {
   assert.equal((await call("journal", token, { action: "read" })).status, 401);
   assert.equal(await sql(`SELECT public.privacy_account_active('${owner.id}');`), "f");
   assert.equal(await (await access(token)).json(), "erasing");
+  assert.equal(await verifyViewer(token), false);
+  assert.equal(await verifyViewer(token, "erasure-status"), true);
+  assert.equal(await verifyViewer(signedOut, "erasure-status"), false);
+  await sql(
+    `UPDATE auth.users SET last_sign_in_at=now() - interval '20 minutes' WHERE id='${owner.id}';`,
+  );
+  assert.equal(await verifyViewer(token, "erasure-status"), false);
+  await sql(`UPDATE auth.users SET last_sign_in_at=now() WHERE id='${owner.id}';`);
+  report.erasureStatusViewerRequiresPendingAndRecentLiveSession = true;
   const callsBeforeStatus = queueCalls;
   const queuedStatus = await call("account-erasure", token, checkErasure);
   assert.equal(queuedStatus.status, 200);
@@ -979,6 +988,7 @@ try {
   const deletedStatus = await call("account-erasure", token, checkErasure);
   assert.ok([401, 503].includes(deletedStatus.status));
   assert.equal(await deletedStatus.text(), "");
+  assert.equal(await verifyViewer(token, "erasure-status"), false);
   report.erasureAndRestartPassed = true;
   report.phase = "complete";
   report.completed = true;

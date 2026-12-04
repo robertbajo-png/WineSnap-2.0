@@ -154,8 +154,10 @@ public static class WineSnapFormsFixtureWindow {
   Assert-FormsCheck ($launch.Count -eq 4 -and $launch.ContainsKey('portionEstimate') -and
     $launch.kind -ceq 'launch' -and $launch.protocol -ceq 'winesnap-native-forms-fixture-v3' -and
     $launch.step -is [string] -and
-    $launch.step -cin @('owner','without_estimate','held','parent_exit','sign_out','switch_account'))
+    $launch.step -cin @('owner','without_estimate','held','parent_exit','sign_out','switch_account','erasure_status'))
   $portion = $launch.portionEstimate
+  $statusOnly = $launch.step -ceq 'erasure_status'
+  Assert-FormsCheck (-not $statusOnly -or $null -eq $portion)
   if ($null -ne $portion) {
     Assert-FormsCheck (($portion -is [int] -or $portion -is [long] -or $portion -is [double] -or $portion -is [decimal]) -and
       [double]::IsFinite([double]$portion) -and $portion -ge 0)
@@ -164,7 +166,7 @@ public static class WineSnapFormsFixtureWindow {
   Add-Type -AssemblyName System.Windows.Forms
   $report.phase = 'build_forms'
   . (Join-Path $PSScriptRoot 'lib/owned-native-journal-forms.ps1')
-  $ui = New-FormsJournal $portion
+  $ui = if ($statusOnly) { New-FormsErasureStatus } else { New-FormsJournal $portion }
   Clear-FormsJournal
   $ui.timer.Start()
   $report.phase = 'verify_forms_process'
@@ -175,7 +177,8 @@ public static class WineSnapFormsFixtureWindow {
   . (Join-Path $PSScriptRoot 'lib/owned-native-journal-forms-journey.ps1')
   Invoke-FormsJournalJourney $launch.step
   Confirm-FormsProcess
-  $report.nativeFormsControls = $ui.tabs -is [Windows.Forms.TabControl]
+  $report.nativeFormsControls = if ($statusOnly) { $ui.checkErasure -is [Windows.Forms.Button] }
+    else { $ui.tabs -is [Windows.Forms.TabControl] }
   $report.werHostRestricted = $true
   $report.noChildRendererObserved = $true
   $report.phase = 'complete'

@@ -13,6 +13,23 @@ function Set-FormsFixtureReading([int]$Method, [string]$Number, [string]$At, [in
 }
 
 function Invoke-FormsJournalJourney([string]$Step) {
+  if ($Step -ceq 'erasure_status') {
+    $report.phase = 'reopened_erasure_status'
+    Assert-FormsCheck ($ui.statusOnly -and -not $ui.tabs -and -not $ui.portionEstimate -and
+      -not $ui.erase -and -not $ui.export -and -not $ui.state -and $ui.checkErasure.Visible -and
+      $ui.form.Controls.Count -eq 1 -and $ui.checkErasure.Parent.Controls.Count -eq 2)
+    Submit-FormsAction 'journal' @{ action='read' }
+    Submit-FormsAction 'export' @{ action='export' }
+    Submit-FormsAction 'account-erasure' @{ action='delete_account'; confirm='delete_account' }
+    Assert-FormsCheck ($script:formsRequestSequence -eq 0)
+    $ui.checkErasure.PerformClick()
+    Assert-FormsCheck ($script:formsRequestSequence -eq 1 -and $ui.lastStatus -eq 200 -and
+      $ui.erasureQueued -and -not $ui.state -and -not $ui.exportReceipt -and
+      $ui.status.Text -cmatch 'inte bekräftat raderat' -and
+      $ui.status.Parent.ClientRectangle.Contains($ui.status.Bounds))
+    $report.reopenedWithReceiptOnly = $true
+    return
+  }
   $report.phase = 'read_state'
   Read-FormsFixtureState
   Assert-FormsCheck ($ui.lastStatus -eq 200)

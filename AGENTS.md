@@ -230,6 +230,8 @@ validity. See
 `docs/owned-private-journal.md#auth-scoped-forms-revocation`.
 The native Forms interruption rehearsal recovered a lost withdrawal reply
 and checked the durable erasure receipt without resubmitting either action.
+The follow-up opened only receipt status after the original form closed,
+using the same eligible session. The normal journal remained unavailable.
 Unknown or ended sessions are not proof of deletion. A private fallback
 contact and the installed rights process still need separate review;
 see `docs/owned-private-journal.md#native-rights-receipt-recovery`.

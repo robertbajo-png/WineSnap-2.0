@@ -1302,8 +1302,12 @@ DEV-11 or real measurements.
   distinguished a lost reply from confirmed withdrawal or a queued
   request while the journal remained held. The same verified owner checked
   the durable erasure status without submitting again; peer, mismatched
-  installation and ended-session checks were refused. No installed change
-  or private fallback contact was approved. The dormant pin is unchanged.
+  installation and ended-session checks were refused. The follow-up ran
+  a separate status-only Windows process after the original window exited.
+  The pending owner could check the receipt with the same live login;
+  reopening the full journal and sending export or erasure commands from
+  the status window were refused. No installed change or private fallback
+  contact was approved. The dormant pin is unchanged.
 - Next: keep both choices off. A dormant refresh has an isolated rollback
   proof, but still requires separate approval, a fresh ordinary backup
   and its exact isolated restore. Do not install a synthetic host or

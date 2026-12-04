@@ -54,6 +54,32 @@ function New-FormsTab($Tabs, [string]$Title) {
   return $panel
 }
 
+function Set-FormsLifetime($View) {
+  $View.timer = [Windows.Forms.Timer]::new(); $View.timer.Interval = 250
+  $View.timer.add_Tick({ if (Test-FormsLauncher) { Test-FormsExpiry } })
+  $View.form.add_Deactivate({ Clear-FormsJournal })
+}
+
+function New-FormsErasureStatus {
+  $form = [Windows.Forms.Form]::new()
+  $form.Text = 'WineSnap - Raderingsstatus (test)'
+  $form.ShowInTaskbar = $false; $form.Opacity = 0
+  $form.ClientSize = [Drawing.Size]::new(360, 185)
+  $form.MinimumSize = [Drawing.Size]::new(330, 160)
+  $form.Font = [Drawing.Font]::new('Segoe UI', 10)
+  $panel = [Windows.Forms.FlowLayoutPanel]::new()
+  $panel.Dock = 'Fill'; $panel.FlowDirection = 'TopDown'; $panel.WrapContents = $false
+  $panel.AutoScroll = $true; $panel.Padding = [Windows.Forms.Padding]::new(12)
+  $form.Controls.Add($panel)
+  $g = @{ form=$form; statusOnly=$true; lastStatus=0 }
+  $g.status = Add-FormsLabel $panel 'Raderingsstatus har inte kontrollerats.'
+  $g.checkErasure = Add-FormsButton $panel 'Kontrollera raderingsstatus' {
+    Submit-FormsAction 'account-erasure' @{ action='check_delete_account' }
+  }
+  Set-FormsLifetime $g
+  return $g
+}
+
 function New-FormsJournal($PortionEstimate) {
   $form = [Windows.Forms.Form]::new()
   $form.Text = 'WineSnap - Privata uppgifter (test)'
@@ -133,9 +159,7 @@ function New-FormsJournal($PortionEstimate) {
     }
     Sync-FormsButtons
   })
-  $g.timer = [Windows.Forms.Timer]::new(); $g.timer.Interval = 250
-  $g.timer.add_Tick({ if (Test-FormsLauncher) { Test-FormsExpiry } })
-  $form.add_Deactivate({ Clear-FormsJournal })
+  Set-FormsLifetime $g
   return $g
 }
 
@@ -184,6 +208,7 @@ function Clear-FormsJournal {
   if (-not $ui) { return }
   $ui.state = $null; $ui.deadline = $null; $ui.paused = $true
   $ui.exportReceipt = $null; $ui.erasureQueued = $false
+  if ($ui.statusOnly) { $ui.status.Text = 'Raderingsstatus har inte kontrollerats.'; return }
   $ui.goalAccept.Checked = $false; $ui.readingsAccept.Checked = $false; $ui.eraseConfirm.Checked = $false
   $ui.grams.Clear(); $ui.period.SelectedIndex = 0
   Update-FormsComparison
@@ -202,7 +227,7 @@ function Test-FormsLauncher {
     $ui.form.Hide()
     $ui.portionEstimate = $null
     Clear-FormsJournal
-    $ui.tabs.Enabled = $false
+    $ui.form.Enabled = $false
   } finally { $ui.form.Close() }
   return $false
 }
@@ -257,6 +282,7 @@ function Restore-FormsView($Reply) {
 
 function Submit-FormsAction([string]$Path, [hashtable]$Body) {
   if (-not (Test-FormsLauncher)) { return }
+  if ($ui.statusOnly -and ($Path -cne 'account-erasure' -or $Body.action -cne 'check_delete_account' -or $Body.Count -ne 1)) { return }
   Test-FormsExpiry
   if ($Body.action -cnotin @('read','check_delete_account') -and -not $ui.state) { return }
   Clear-FormsJournal

@@ -110,17 +110,20 @@ function fixtureOwner({ owner, ...options }: IdentityConfig & { owner: string })
   const identity = fixtureIdentity(options);
   if (!identity) return;
   uuid.parse(owner);
-  return async (token: string) => {
+  return async (token: string, expected: "active" | "erasing" = "active") => {
     const user = await identity.user(token);
-    if (user?.id === owner && (await identity.access(token)) === "active") return user.id;
+    if (user?.id !== owner) return;
+    if (expected === "erasing" && !recentSignIn(user.last_sign_in_at ?? undefined)) return;
+    if ((await identity.access(token)) === expected) return user.id;
   };
 }
 
 export function createWindowsJournalViewerBinding(options: IdentityConfig & { owner: string }) {
   const verify = fixtureOwner(options);
-  return async (token: string) => {
+  return async (token: string, mode: "journal" | "erasure-status" = "journal") => {
     try {
-      return verify !== undefined && (await verify(token)) === options.owner;
+      if (!verify || (mode !== "journal" && mode !== "erasure-status")) return false;
+      return (await verify(token, mode === "journal" ? "active" : "erasing")) === options.owner;
     } catch {
       return false;
     }

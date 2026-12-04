@@ -11,6 +11,7 @@ const steps = new Set([
   "parent_exit",
   "sign_out",
   "switch_account",
+  "erasure_status",
 ]);
 const emptyStatuses = new Set([204, 400, 401, 403, 404, 409, 429, 503]);
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -40,8 +41,15 @@ async function readViewerBody(response, signal) {
 }
 
 // Only the parent can supply an authenticated transport. The worker sends no identity.
-export async function createPrivateJournalFormsSession({ authorize, post, signal }) {
-  if (signal?.aborted || (await authorize()) !== true || signal?.aborted) return;
+export async function createPrivateJournalFormsSession({
+  authorize,
+  post,
+  signal,
+  mode = "journal",
+}) {
+  if (mode !== "journal" && mode !== "erasure-status") throw new Error("Invalid Forms scope");
+  const statusOnly = mode === "erasure-status";
+  if (signal?.aborted || (await authorize(mode)) !== true || signal?.aborted) return;
   const lifetime = new AbortController();
   const scope = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
   let launched = false;
@@ -54,6 +62,8 @@ export async function createPrivateJournalFormsSession({ authorize, post, signal
       if (
         launched ||
         !steps.has(step) ||
+        statusOnly !== (step === "erasure_status") ||
+        (statusOnly && portionEstimate !== null) ||
         !(portionEstimate === null || (Number.isFinite(portionEstimate) && portionEstimate >= 0))
       )
         throw new Error("Invalid Forms launch");
@@ -83,6 +93,10 @@ export async function createPrivateJournalFormsSession({ authorize, post, signal
       }
       const { path, seq, body } = frame;
       const checkingErasure = path === "account-erasure" && body.action === "check_delete_account";
+      if (statusOnly && (!checkingErasure || Object.keys(body).length !== 1)) {
+        lifetime.abort();
+        throw new Error("Invalid Forms status request");
+      }
       const expectedStatus = path === "account-erasure" && !checkingErasure ? 202 : 200;
       next++;
       busy = true;
@@ -115,7 +129,7 @@ export async function createPrivateJournalFormsSession({ authorize, post, signal
             (Object.keys(value).length !== 2 ||
               value.complete !== false ||
               typeof value.queued !== "boolean" ||
-              (!checkingErasure && !value.queued)))
+              ((statusOnly || !checkingErasure) && !value.queued)))
         )
           return reply(503);
         return reply(status, value);
@@ -155,14 +169,15 @@ export function watchPrivateJournalFormsAccount({ auth, owner, verify }) {
     if (!stopped && token) observed = { token, lifetime: new AbortController() };
   });
   return {
-    async open(post) {
+    async open(post, mode = "journal") {
       if (!observed) return;
       const { token, lifetime } = observed;
       const { signal } = lifetime;
       const session = await createPrivateJournalFormsSession({
-        authorize: () => verify(token),
+        authorize: (requestedMode) => verify(token, requestedMode),
         post: (path, body, requestSignal) => post(path, token, body, requestSignal),
         signal,
+        mode,
       });
       if (session && !signal.aborted) return { session, signal };
     },
