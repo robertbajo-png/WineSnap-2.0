@@ -834,6 +834,44 @@ and a fresh exact backup with isolated restore can authorize a real
 dormant refresh. Even that refresh does not enroll or activate either
 private choice.
 
+### Read-Only DEV-11 Delivery Review
+
+Run the combined check from the local Windows checkout:
+
+```powershell
+node scripts/check-owned-dev11-readiness.mjs
+```
+
+It checks that the rehearsed source is in a clean checkout, the exact
+synthetic image still has its reviewed labels and digest, and the staged
+seven-file package still matches its manifest. It also checks the running
+owned web image and dormant settings, loopback health, the recorded tunnel
+controls and that the named connector is not running. It does not read
+account rows, journal data, dumps or backup files. It emits no secrets,
+private paths or raw container settings.
+Exit `2` means do not install or activate from this report, even when
+every technical check passes. The check is not an installer or a restore.
+
+**December 4:** the exact rehearsal image and package were present. The
+owned app replied on loopback and still ran its `e08facb38737` dormant
+baseline. The tunnel was paused. The four proposed journal destinations
+still had only an existing ancestor. The standard Windows token could
+not verify volume protection for the observed paths; reported paging,
+a configured small system dump and no observed LocalDumps overrides do
+not establish what an actual crash or independent copy would capture.
+
+- **Dormant refresh:** review a new installer pairing for the rehearsed
+  source. The installer remains pinned to `2793a3d`; do not install the
+  synthetic image. In a separately approved maintenance window, take
+  and restore the fresh encrypted ordinary backup of the exact current
+  installation before switching only the web image. Retain the exact old
+  image for fallback, and check ordinary health and private-route denial.
+- **Real use:** separately verify the exact native paths, host crash and
+  independent copy protections, and actual restart recovery. Resolve the
+  [notice, rights and risk decisions](dev-11-safety-and-data-protection.md#first-use-decision-sheet-native-windows-journal),
+  then verify the installed owner binding and rights paths with synthetic
+  entries. No host report approves activation or replaces either opt-in.
+
 ### Installation-Bound Access and Notice Versions
 
 The newer Windows source verifies the exact owner and journal installation

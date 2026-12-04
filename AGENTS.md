@@ -230,6 +230,13 @@ Windows manifest and rollback proof. Use `--native-dormant-candidate`
 only with the isolated builder and verifier. The approved updater
 still rejects this synthetic image and has not been repinned.
 See `docs/owned-private-journal.md#same-source-dormant-delivery-candidate`.
+Use `node scripts/check-owned-dev11-readiness.mjs` for a read-only review of
+that exact pair, the dormant baseline, loopback health, the paused tunnel
+and redacted Windows path metadata. Even a technical pass returns exit 2:
+the synthetic pair is not an installable image, the prior installer pin is
+unchanged and no separate approval, fresh backup/restore or real-use gate
+is satisfied by this report. See the December 4 delivery review in the
+same document.
 The retirement rehearsal requires a matching group-exit event before
 sealing a receipt. A new process recovered the closed fixture; missing,
 copied and redirected states did not authorize deletion. A surviving viewer

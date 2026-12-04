@@ -1236,6 +1236,15 @@ DEV-11 or real measurements.
   route denial and restore of 79 ordinary relations. The normal delivery
   guard rejected this synthetic pair and still selects `2793a3d`.
   No new image or package was installed.
+- **The installed baseline and staged artifacts were checked without changes:**
+  the [December 4 delivery review](owned-private-journal.md#read-only-dev-11-delivery-review)
+  verified the exact rehearsal image and manifest, the dormant `e08facb38737`
+  baseline, loopback health and a paused connector. None of the four exact
+  native destinations was present, and the standard token could not verify
+  volume protection for their observed ancestor. A technical pass still
+  needs a reviewed installer pair, approval and a fresh exact backup/restore
+  for dormant delivery. The host, rights and consent decisions for real use
+  are separate. No backups, Windows settings or installed services changed.
 - **Deferred test-profile retirement passed:** the [retirement rehearsal](owned-private-journal.md#deferred-webview2-profile-retirement)
   recovered the exact protected profile in a new process after a matched
   WebView2 shutdown and a sealed receipt. It held an unverified profile,
