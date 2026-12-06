@@ -57,7 +57,7 @@ similar weights, so pages lack an editorial voice.
 5. **Recipe as living document**: sticky "Start cooking" bottom bar, visible "your version"
    note from memory/revisions, inline cellar pairing.
 
-## Two directions (same Home / Recipe / Cook / Cellar)
+## Three directions (same Home / Recipe / Cook / Cellar)
 
 **A — Glöd (evolution of approved dark B).** Warmer charcoal `#13120F`, surface `#1D1B17`,
 text `#F4EFE7`, muted `#ABA396`, sage `#A3C4A8` (kitchen), wine text `#D9A0AE` / fill
@@ -70,7 +70,15 @@ near-black high-contrast "stove mode" with amber timers `#F2B544`. Display serif
 Newsreader, OFL) + Inter. Stronger, more distinctive identity; larger change to the approved
 dark design, needs explicit owner approval, more screens to retheme.
 
-Both are design proposals only. Colours are candidates; contrast will be verified per token
+**C — Meny (free exploration, added on owner request).** The app speaks the language of a
+restaurant: the chef composes tonight's *menu* (dish + glass + reason from memory), a recipe
+is a *recipe card* with mise en place, Cook Mode is *kitchen tickets on a rail* (timers on the
+rail, one ticket per step, swipe or 80 px button to complete), the cellar is a typographic
+*wine list*. Newsprint `#F7F3EC`, ink `#141210`, tomato `#C8381F`, wine `#6E1F2E`; Cook Mode on
+the dark pass `#141210` with coral timers `#FF7A5C`. Display: condensed grotesque (candidate:
+Bricolage Grotesque, OFL) + Inter. Most distinctive, largest change; same data and flows.
+
+All three are design proposals only. Colours are candidates; contrast will be verified per token
 in the Dec 10 design-system delivery. Font candidates must ship locally like current fonts.
 
 ## Collaboration protocol with Codex
