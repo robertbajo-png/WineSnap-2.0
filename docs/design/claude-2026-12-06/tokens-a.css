@@ -1,0 +1,64 @@
+/*
+ * WineSnap direction A "Glöd" — proposed tokens (design only, 2026-12-12).
+ * Drop-in replacement for the `:root.pilot-ui` variable block in
+ * src/features/pilot/pilot.css. Same variable names as today, so existing
+ * Tailwind/shadcn classes keep working. New variables are additive.
+ * Contrast ratios (WCAG 2.x) are against --background #13120F unless noted.
+ */
+:root.pilot-ui {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --background: #13120f;          /* app ground */
+  --card: #1d1b17;                /* cards, inputs, sheets */
+  --popover: #26231e;             /* raised: menus, dialogs, pressed */
+  --cook-background: #0f0e0c;     /* NEW: Cook Mode ground */
+  --nav-background: #191815;      /* NEW: bottom nav */
+
+  /* Text */
+  --foreground: #f4efe7;          /* 16.4:1 */
+  --card-foreground: #f4efe7;     /* 15.0:1 on card */
+  --popover-foreground: #f4efe7;  /* 13.7:1 on raised */
+  --muted-foreground: #aba396;    /* 7.5:1; 6.3:1 on raised */
+  --subtle-foreground: #938a7d;   /* NEW: 5.5:1; captions only, >=12px */
+
+  /* Lines */
+  --border: #34302a;              /* decorative dividers only (1.4:1) */
+  --input: #746c60;               /* control boundaries, 3.6:1 bg / 3.3:1 card */
+
+  /* Domain accents: one per world */
+  --kitchen: #a3c4a8;             /* NEW: sage, 9.8:1 */
+  --kitchen-fill: #2f4a39;        /* NEW: resume strip, active timer; text 8.5:1 */
+  --wine: #d9a0ae;                /* NEW: wine text/icons, 8.6:1 */
+  --wine-fill: #5e2534;           /* NEW: selected wine controls; text 10.3:1 */
+  --ai: #d2b272;                  /* NEW: brass, AI chef voice ONLY, 9.2:1 */
+
+  /* Semantic (mapped to existing names) */
+  --primary: var(--kitchen);              /* primary CTA = kitchen action */
+  --primary-foreground: #13120f;          /* 9.8:1 on sage */
+  --secondary: #26231e;
+  --secondary-foreground: #f4efe7;
+  --muted: #1d1b17;
+  --accent: #26231e;
+  --accent-foreground: #f4efe7;
+  --ring: #a3c4a8;
+  --destructive: #e59a8f;                 /* text/icons, 8.3:1 */
+  --destructive-foreground: #13120f;
+  --success: #a3c4a8;
+  --timer-alert: #f2b544;                 /* NEW: finished timer, 10.5:1 on cook */
+
+  /* Legacy names kept for existing components */
+  --gold: var(--ai);
+  --burgundy: var(--wine);
+  --cream: #f4efe7;
+
+  /* Shape */
+  --radius: 0.75rem;              /* 12px controls; cards use 16px */
+  --radius-card: 16px;            /* NEW */
+  --tap-min: 48px;                /* NEW: minimum touch target */
+  --tap-cook: 72px;               /* NEW: Cook Mode primary controls */
+
+  /* Type */
+  --font-display: "Fraunces", Georgia, serif;     /* OFL-1.1, ship locally */
+  --font-sans: "Inter", "SF Pro Text", system-ui, sans-serif;
+}
